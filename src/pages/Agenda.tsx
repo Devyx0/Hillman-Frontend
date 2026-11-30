@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Ban, CalendarOff, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Card, Empty, Page, PageHeader, RepAvatar, Tabs } from '../components/ui'
+import { Ban, CalendarCheck2, CalendarDays, CalendarOff, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, HardHat, List, Search } from 'lucide-react'
+import { Card, Empty, Page, PageHeader, Tabs } from '../components/ui'
 import { Loading } from '../components/states'
 import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { quoteById, quoteByNo, request, useStore } from '../data/store'
 import { ABSENCES, dayDate, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
-import { cn } from '../lib/utils'
+import { normalize } from '../lib/utils'
+import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
+import { AppointmentsList, JobsListView, JobsMonthView, JobsWeekView } from './agenda/split'
+import { APPOINTMENT_TYPES } from './agenda/drawers'
+import { JOB_STAGES } from '../data/calendar'
+import { COMPANIES } from '../data/mock'
 import { locale, t } from '../i18n'
-import { agendaReps, DayView, MonthView, TODAY_INDEX, WeekView, calendarEvents, capitalize, type CalEvent } from './agenda/calendar'
+import { agendaReps, DayView, MonthView, TODAY_INDEX, WeekView, calendarEvents, capitalize, personOf, type CalEvent } from './agenda/calendar'
 import { AppointmentDrawer, AppointmentForm, prefillFromQuote, type AppointmentPrefill } from './agenda/drawers'
 import { AbsenceDrawer, AbsencesPanel, JobDrawer, ScheduleDrawer, UnscheduledPanel, WorkOrderDrawer, type ScheduleTarget } from './agenda/jobs'
 
-type View = 'jour' | 'semaine' | 'mois'
+type View = 'jour' | 'semaine' | 'mois' | 'liste'
+/** Two calendars: estimates (appointments) and jobs (work days of signed quotes). */
+type CalendarKind = 'estimations' | 'travaux'
 
 let loadedOnce = false
 
@@ -35,7 +42,15 @@ export default function Agenda() {
   const [selected, setSelected] = useState<CalEvent | null>(null)
   const [form, setForm] = useState<{ prefill: AppointmentPrefill | null; editing: AppointmentRecord | null } | null>(null)
   const [formKey, setFormKey] = useState(0)
-  const [showJobs, setShowJobs] = useState(true)
+  const calendar: CalendarKind = params.get('calendrier') === 'travaux' ? 'travaux' : 'estimations'
+  const setCalendar = (c: CalendarKind) => {
+    params.set('calendrier', c)
+    setParams(params, { replace: true })
+    // The jobs calendar has no hour grid: its day view is the week.
+    if (c === 'travaux' && view === 'jour') setView('semaine')
+  }
+  const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState<FilterValues>({ rep: '', type: '', company: '', stage: '' })
   const [job, setJob] = useState<JobRecord | null>(null)
   const [schedule, setSchedule] = useState<ScheduleTarget | null>(null)
   const [workOrder, setWorkOrder] = useState<JobRecord | null>(null)
@@ -43,16 +58,27 @@ export default function Agenda() {
 
   const allReps = can('calendar.allReps')
   const reps = allReps ? agendaReps().filter((r) => r.company === 'all' || inScope(scope, r.company)) : agendaReps().filter((r) => r.id === user?.repId)
-  const [hidden, setHidden] = useState<Set<string>>(new Set())
-  const visibleRepIds = reps.filter((r) => !hidden.has(r.id)).map((r) => r.id)
-  const evts = calendarEvents(visibleRepIds)
-  const toggleRep = (id: string) =>
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const visibleRepIds = reps.filter((r) => !filters.rep || r.id === filters.rep).map((r) => r.id)
+  const q = normalize(query.trim())
+  // Estimates: appointments of the shown reps, by type and search; absences / busy blocks only when not narrowing.
+  const evts = calendarEvents(visibleRepIds).filter((e) => {
+    if (e.kind !== 'appt') return !q && !filters.type
+    if (filters.type && e.type !== filters.type) return false
+    return !q || normalize([personOf(e), e.title, e.city, e.type, e.quoteNo].filter(Boolean).join(' ')).includes(q)
+  })
+  // Jobs: company, stage and search.
+  const jobFilter = (j: JobRecord) =>
+    (!filters.company || j.company === filters.company) && (!filters.stage || j.stage === filters.stage) && (!q || normalize(`${j.client} ${j.quoteNo} ${j.city} ${j.work}`).includes(q))
+  const filterFields: FilterField[] =
+    calendar === 'estimations'
+      ? [
+          ...(reps.length > 1 ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: reps.map((r) => ({ value: r.id, label: r.name })) }] : []),
+          { key: 'type', label: 'Type de rendez-vous', all: 'Tous les types', options: APPOINTMENT_TYPES.map((x) => ({ value: x, label: t(x) })) },
+        ]
+      : [
+          ...(scope === 'all' ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.map((c) => ({ value: c.id as string, label: c.name })) }] : []),
+          { key: 'stage', label: 'Étape', all: 'Toutes les étapes', options: JOB_STAGES.map((x) => ({ value: x, label: t(x) })) },
+        ]
 
   useEffect(() => {
     if (loadedOnce) return
@@ -91,21 +117,22 @@ export default function Agenda() {
     if (e.kind === 'busy') return
     setSelected(e)
   }
+  const weekly = view === 'semaine' || view === 'liste'
   const step = (dir: -1 | 1) => {
-    if (view === 'semaine') setWeekStart((w) => w + 7 * dir)
+    if (weekly) setWeekStart((w) => w + 7 * dir)
     else goTo(day + dir)
   }
-  const isToday = view === 'semaine' ? weekStart === 0 : view === 'jour' ? day === TODAY_INDEX : true
+  const isToday = weekly ? weekStart === 0 : view === 'jour' ? day === TODAY_INDEX : true
 
   const fmt = (d: number, o: Intl.DateTimeFormatOptions) => dayDate(d).toLocaleDateString(locale(), o)
   const label =
     view === 'mois'
       ? capitalize(fmt(TODAY_INDEX, { month: 'long', year: 'numeric' }))
-      : view === 'semaine'
+      : weekly
         ? `${fmt(weekStart, { day: 'numeric', month: 'short' })} – ${fmt(weekStart + 6, { day: 'numeric', month: 'short', year: 'numeric' })}`
         : capitalize(fmt(day, { weekday: 'long', day: 'numeric', month: 'long' }))
 
-  const viewProps = { evts, onOpen: openEvent, showJobs, onOpenJob: setJob }
+  const viewProps = { evts, onOpen: openEvent, showJobs: false, onOpenJob: setJob }
   const rangeFrom = view === 'jour' ? day : weekStart
   const rangeTo = view === 'jour' ? day : weekStart + 6
   const connectedHint = user && reps.some((r) => r.id === user.repId)
@@ -115,7 +142,7 @@ export default function Agenda() {
       <PageHeader
         title={allReps ? t('Agenda') : t('Votre agenda')}
         actions={
-          <>
+          calendar === 'estimations' && <>
             <button className="btn btn-sm btn-secondary" onClick={() => setAbsence('new')}>
               <Ban className="w-4 h-4" />
               <span className="hidden sm:inline">{t('Absence')}</span>
@@ -127,19 +154,27 @@ export default function Agenda() {
           </>
         }
       />
+      <Tabs<CalendarKind>
+        value={calendar}
+        onChange={setCalendar}
+        tabs={[
+          { value: 'estimations', label: t('Estimations'), icon: CalendarCheck2 },
+          { value: 'travaux', label: t('Travaux'), icon: HardHat },
+        ]}
+      />
       <Card pad={false}>
         <div className="px-4 py-3 border-b border-hairline space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               {view !== 'mois' && (
                 <>
-                  <button className="btn btn-xs btn-quiet" aria-label={view === 'semaine' ? t('Semaine précédente') : t('Jour précédent')} onClick={() => step(-1)}>
+                  <button className="btn btn-xs btn-quiet" aria-label={weekly ? t('Semaine précédente') : t('Jour précédent')} onClick={() => step(-1)}>
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
-                  <button className="btn btn-xs btn-secondary" disabled={isToday} onClick={() => (view === 'semaine' ? setWeekStart(0) : goTo(TODAY_INDEX))}>
+                  <button className="btn btn-xs btn-secondary" disabled={isToday} onClick={() => (weekly ? setWeekStart(0) : goTo(TODAY_INDEX))}>
                     {t("Aujourd'hui")}
                   </button>
-                  <button className="btn btn-xs btn-quiet" aria-label={view === 'semaine' ? t('Semaine suivante') : t('Jour suivant')} onClick={() => step(1)}>
+                  <button className="btn btn-xs btn-quiet" aria-label={weekly ? t('Semaine suivante') : t('Jour suivant')} onClick={() => step(1)}>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </>
@@ -153,35 +188,28 @@ export default function Agenda() {
                 setView(v)
               }}
               tabs={[
-                { value: 'jour', label: t('Jour') },
-                { value: 'semaine', label: t('Semaine') },
-                { value: 'mois', label: t('Mois') },
+                ...(calendar === 'estimations' ? [{ value: 'jour' as View, label: t('Jour') }] : []),
+                { value: 'semaine', label: t('Semaine'), icon: CalendarRange },
+                { value: 'mois', label: t('Mois'), icon: CalendarDays },
+                { value: 'liste', label: t('Liste'), icon: List },
               ]}
             />
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {reps.length > 1 && (
-              <button onClick={() => setHidden(new Set())} className={cn('h-7 px-2.5 rounded-full text-xs font-semibold border', hidden.size === 0 ? 'bg-ink text-white border-ink' : 'border-hairline text-ink-mute hover:text-ink')}>
-                {t('Tous')}
-              </button>
-            )}
-            {reps.map((r) => (
-              <button
-                key={r.id}
-                onClick={() => toggleRep(r.id)}
-                aria-pressed={!hidden.has(r.id)}
-                className={cn('h-7 pl-1 pr-2.5 rounded-full text-xs font-semibold border flex items-center gap-1.5 transition-opacity', hidden.has(r.id) ? 'border-hairline text-ink-faint opacity-60' : `border-${r.color}-edge bg-${r.color} text-${r.color}-ink`)}
-              >
-                <RepAvatar id={r.id} size="xs" />
-                {reps.length > 3 ? r.first : r.name}
-              </button>
-            ))}
-            <button onClick={() => setShowJobs((s) => !s)} aria-pressed={showJobs} className={cn('h-7 px-2.5 rounded-full text-xs font-semibold border flex items-center gap-1.5', showJobs ? 'border-hairline-strong bg-sand text-ink' : 'border-hairline text-ink-faint opacity-60')}>
-              <CalendarRange className="w-3.5 h-3.5" />
-              {t('Jours de travaux')}
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[12rem] max-w-md">
+              <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={calendar === 'estimations' ? t('Rechercher un rendez-vous (client, ville, no)…') : t('Rechercher des travaux (client, ville, no)…')}
+                aria-label={calendar === 'estimations' ? t('Rechercher un rendez-vous') : t('Rechercher des travaux')}
+                className="form-input pl-9"
+              />
+            </div>
+            <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
           </div>
-          {connectedHint && (
+          <FilterChips fields={filterFields} value={filters} onChange={setFilters} />
+          {calendar === 'estimations' && connectedHint && (
             <p className="text-2xs text-ink-mute flex items-center gap-1.5">
               <CalendarOff className="w-3 h-3" />
               {t('Les plages occupées de Google Agenda ou Outlook bloquent la réservation (Paramètres → Agendas connectés).')}
@@ -190,6 +218,21 @@ export default function Agenda() {
         </div>
         {loading ? (
           <Loading label={t('Chargement de l’agenda…')} />
+        ) : calendar === 'travaux' ? (
+          <>
+            {view === 'semaine' && <JobsWeekView days={Array.from({ length: 7 }, (_, i) => weekStart + i)} onOpenJob={setJob} filter={jobFilter} />}
+            {view === 'mois' && (
+              <JobsMonthView
+                filter={jobFilter}
+                onOpenJob={setJob}
+                onPickDay={(d) => {
+                  goTo(d)
+                  setView('semaine')
+                }}
+              />
+            )}
+            {view === 'liste' && <JobsListView from={weekStart} to={weekStart + 6} onOpenJob={setJob} filter={jobFilter} />}
+          </>
         ) : reps.length === 0 ? (
           <Empty icon={CalendarOff} title={t('Aucun agenda à afficher')}>
             {t('Votre compte n’a pas d’agenda de représentant. Demandez à un administrateur l’accès aux agendas de l’équipe.')}
@@ -202,18 +245,27 @@ export default function Agenda() {
               <MonthView
                 evts={evts}
                 onPickDay={(d) => {
+                  // A day of the month opens that day.
                   goTo(d)
-                  setView('semaine')
+                  setView('jour')
                 }}
               />
             )}
+            {view === 'liste' && <AppointmentsList evts={evts} from={weekStart} to={weekStart + 6} onOpen={openEvent} />}
           </>
         )}
       </Card>
-      <div className={cn('grid gap-4 mt-4', can('jobs.schedule') && 'lg:grid-cols-2')}>
-        {can('jobs.schedule') && <UnscheduledPanel onPlan={setSchedule} />}
-        <AbsencesPanel from={view === 'mois' ? 0 : rangeFrom} to={view === 'mois' ? 30 : rangeTo} repIds={reps.map((r) => r.id)} onOpen={setAbsence} onAdd={() => setAbsence('new')} />
-      </div>
+      {calendar === 'travaux' ? (
+        can('jobs.schedule') && (
+          <div className="mt-4">
+            <UnscheduledPanel onPlan={setSchedule} />
+          </div>
+        )
+      ) : (
+        <div className="mt-4">
+          <AbsencesPanel from={view === 'mois' ? 0 : rangeFrom} to={view === 'mois' ? 30 : rangeTo} repIds={reps.map((r) => r.id)} onOpen={setAbsence} onAdd={() => setAbsence('new')} />
+        </div>
+      )}
 
       <AppointmentDrawer
         a={selected}
@@ -251,7 +303,7 @@ export default function Agenda() {
         target={schedule}
         onClose={() => setSchedule(null)}
         onSaved={(j) => {
-          setShowJobs(true)
+          setCalendar('travaux')
           if (j.startDay !== undefined) {
             setWeekStart(Math.floor(j.startDay / 7) * 7)
             if (view === 'mois') setView('semaine')

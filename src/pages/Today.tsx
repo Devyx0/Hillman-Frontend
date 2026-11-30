@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Bot, CalendarCheck2, CalendarDays, Check, Eye, Phone, PhoneCall } from 'lucide-react'
-import { MessageButton } from '../components/messaging'
 import { AccentText, Card, Empty, Page, RepAvatar, Stat } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -9,12 +8,12 @@ import { useAccess } from '../auth/access'
 import { firstName } from '../auth/session'
 import { useStore } from '../data/store'
 import { openCreate } from '../lib/create'
-import { APPOINTMENTS, LEADS, ME, QUOTES, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
+import { TODAY_DAY } from '../data/calendar'
+import { APPOINTMENTS, LEADS, ME, QUOTES, REPS, clientById, fullName, repById } from '../data/mock'
 import { API_MODE } from '../api/config'
 import { scopeReps as scopeRepsOf } from '../data/reps'
 import { GroupSummaryCard } from '../components/GroupSummary'
-import { getLang, inLang, t, tx } from '../i18n'
-import { toast } from '../lib/toast'
+import { t, tx } from '../i18n'
 import { cn, formatHour, money } from '../lib/utils'
 
 /**
@@ -39,7 +38,9 @@ export default function Today() {
   const canSeeQuote = (q: (typeof QUOTES)[number]) => mineOrTeam(q.company, q.repId) && access.quote(q)
   const showRep = mode === 'team'
 
-  const appointments = APPOINTMENTS.filter((a) => a.day === 2 && a.type !== 'Non dispo' && (mine ? a.repId === myRepId : scopeReps.includes(a.repId) && access.appointment(a))).sort((a, b) => a.start - b.start)
+  // Today's appointments: always the user's own (an admin booking an unassigned lead books in their own calendar),
+  // plus, in team / company views, those of the reps in scope.
+  const appointments = APPOINTMENTS.filter((a) => a.day === TODAY_DAY && a.type !== 'Non dispo' && (a.repId === myRepId || (!mine && scopeReps.includes(a.repId) && access.appointment(a)))).sort((a, b) => a.start - b.start)
 
   const followUps = (() => {
     const pending = QUOTES.filter((q) => (q.status === 'À rappeler' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
@@ -86,18 +87,19 @@ export default function Today() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3 md:gap-4">
-        <Stat label={tx('plural', 'Rendez-vous')} value={appointments.length} icon={CalendarDays} />
-        <Stat label={t('Suivis à faire')} value={followUps.length - done.size} icon={PhoneCall} />
-        <Stat label={t('Ouvertes')} value={opened.length} icon={Eye} />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
+        <Stat iconSide label={tx('plural', 'Rendez-vous')} value={appointments.length} icon={CalendarDays} />
+        <Stat iconSide label={t('Suivis à faire')} value={followUps.length - done.size} icon={PhoneCall} />
+        <Stat iconSide label={t('Ouvertes')} value={opened.length} icon={Eye} />
       </div>
 
       {/* Vue Groupe: admins, on the all-companies scope (GET /group/summary). */}
       {API_MODE && scope === 'all' && user?.role === 'admin' && <GroupSummaryCard />}
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 md:gap-6">
+        {/* Appointments carry the most detail: the wider card. */}
         <Card
-          className="lg:col-span-2"
+          className="lg:col-span-3"
           title={tx('plural', 'Rendez-vous')}
           icon={CalendarDays}
           pad={false}
@@ -107,90 +109,163 @@ export default function Today() {
             </Link>
           }
         >
-          {appointments.length === 0 && <Empty icon={CalendarCheck2} title={t("Aucun rendez-vous aujourd'hui")} />}
-          <ul className="divide-y divide-hairline">
-            {appointments.map((a) => (
-              <li key={a.id} className="px-5 py-3.5 flex items-center gap-4">
-                <span className={cn('shrink-0 text-sm font-semibold text-ink tnum', getLang() === 'en' ? 'w-[4.5rem] whitespace-nowrap' : 'w-14')}>{formatHour(a.start)}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink truncate">{t(a.title)}</p>
-                  <p className="text-xs text-ink-mute truncate">
-                    {showRep ? `${repById(a.repId)?.name} · ` : ''}
-                    {a.city}
-                    {a.quoteNo ? ` · ${a.quoteNo}` : ''}
-                  </p>
-                </div>
-                {!mine && <RepAvatar id={a.repId} size="xs" />}
-                {a.clientId && (
-                  <MessageButton
-                    kind="reminder"
-                    size="xs"
-                    variant="quiet"
-                    label={t('Rappel')}
-                    ctx={{ first: clientById(a.clientId)!.first, name: fullName(clientById(a.clientId)!), lang: clientLang(clientById(a.clientId)), date: inLang(clientLang(clientById(a.clientId)), () => t("aujourd'hui à {time}", { time: formatHour(a.start) })) }}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
+          {appointments.length === 0 ? (
+            <Empty icon={CalendarCheck2} title={t("Aucun rendez-vous aujourd'hui")} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="border-b border-hairline">
+                  <tr>
+                    <th className="th">{t('Heure')}</th>
+                    <th className="th">{t('Client')}</th>
+                    <th className="th">{t('Téléphone')}</th>
+                    <th className="th">{t('Rendez-vous')}</th>
+                    <th className="th hidden md:table-cell">{t('Ville')}</th>
+                    {!mine && <th className="th">{t('Représentant')}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {appointments.map((a) => {
+                    const client = a.clientId ? clientById(a.clientId) : undefined
+                    return (
+                      <tr key={a.id}>
+                        <td className="td font-semibold text-ink tnum whitespace-nowrap">{formatHour(a.start)}</td>
+                        <td className="td">
+                          <span className="block text-ink font-medium truncate max-w-[12rem]">{client ? fullName(client) : '—'}</span>
+                          {a.quoteNo && <span className="block text-xs text-ink-mute tnum">{a.quoteNo}</span>}
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          <PhoneLink phone={client?.phone} />
+                        </td>
+                        <td className="td">
+                          <span className="line-clamp-1">{t(a.title)}</span>
+                        </td>
+                        <td className="td hidden md:table-cell">{a.city || '—'}</td>
+                        {!mine && (
+                          <td className="td">
+                            <RepCell id={a.repId} />
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
 
-        <Card className="lg:col-span-3" title={t('Suivis à faire')} icon={PhoneCall} pad={false}>
-          {followUps.length === 0 && <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />}
-          <ul className="divide-y divide-hairline">
-            {followUps.map((q) => {
-              const client = clientById(q.clientId)!
-              const isDone = done.has(q.id)
-              return (
-                <li key={q.id} className={cn('px-5 py-3 flex items-center gap-3', isDone && 'opacity-50')}>
-                  <button
-                    aria-label={t('Marquer fait')}
-                    onClick={() => toggleDone(q.id)}
-                    className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0', isDone ? 'bg-tone-good border-tone-good text-white' : 'border-hairline-strong hover:border-ink')}
-                  >
-                    {isDone && <Check className="w-3 h-3" />}
-                  </button>
-                  <Link to={`/soumissions/${q.id}`} className="min-w-0 flex-1">
-                    <p className={cn('text-sm font-semibold text-ink truncate', isDone && 'line-through')}>
-                      {fullName(client)} <span className="font-normal text-ink-mute">· {q.no}</span>
-                    </p>
-                    <p className="text-xs text-ink-mute truncate">{q.id === 'q64320' ? t('Ouverte 3 fois · question sur le contreplaqué') : t(q.workType)}</p>
-                  </Link>
-                  {showRep && <RepAvatar id={q.repId} size="xs" />}
-                  <button className="p-2 rounded-md text-ink-mute hover:bg-sand hover:text-ink" aria-label={t('Appeler')} onClick={() => toast(t('Appel vers {phone}', { phone: client.phone }))}>
-                    <Phone className="w-4 h-4" />
-                  </button>
-                  <MessageButton kind="sms" size="xs" variant="quiet" label={t('Texto')} ctx={{ first: client.first, name: fullName(client), quoteNo: q.no, company: companyById(q.company).name, lang: clientLang(client) }} />
-                </li>
-              )
-            })}
-          </ul>
+        <Card className="lg:col-span-2" title={t('Suivis à faire')} icon={PhoneCall} pad={false}>
+          {followUps.length === 0 ? (
+            <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="border-b border-hairline">
+                  <tr>
+                    <th className="th w-10">
+                      <span className="sr-only">{t('Fait')}</span>
+                    </th>
+                    <th className="th">{t('Client')}</th>
+                    <th className="th">{t('Téléphone')}</th>
+                    {showRep && <th className="th">{t('Représentant')}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {followUps.map((q) => {
+                    const client = clientById(q.clientId)
+                    const isDone = done.has(q.id)
+                    return (
+                      <tr key={q.id} className={cn(isDone && 'opacity-50')}>
+                        <td className="td pr-0">
+                          <button
+                            aria-label={t('Marquer fait')}
+                            onClick={() => toggleDone(q.id)}
+                            className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0', isDone ? 'bg-tone-good border-tone-good text-white' : 'border-hairline-strong hover:border-ink')}
+                          >
+                            {isDone && <Check className="w-3 h-3" />}
+                          </button>
+                        </td>
+                        <td className="td">
+                          <Link to={`/soumissions/${q.id}`} className="block min-w-0 hover:underline">
+                            <span className={cn('block text-ink font-medium truncate max-w-[14rem]', isDone && 'line-through')}>{client ? fullName(client) : '—'}</span>
+                            <span className="block text-xs text-ink-mute truncate max-w-[14rem]">
+                              <span className="tnum">{q.no}</span> · {q.id === 'q64320' ? t('Ouverte 3 fois · question sur le contreplaqué') : t(q.workType)}
+                            </span>
+                          </Link>
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          <PhoneLink phone={client?.phone} />
+                        </td>
+                        {showRep && (
+                          <td className="td">
+                            <RepCell id={q.repId} />
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 md:gap-6">
         <Card className="lg:col-span-3" title={tx('today', 'Soumissions ouvertes')} icon={Eye} pad={false}>
-          {opened.length === 0 && <Empty icon={Eye} title={t('Aucune soumission ouverte récemment')} />}
-          <ul className="divide-y divide-hairline">
-            {opened.map((q) => {
-              const client = clientById(q.clientId)!
-              return (
-                <li key={q.id}>
-                  <Link to={`/soumissions/${q.id}`} className="px-5 py-3 flex items-center gap-3 hover:bg-sand/60">
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-ink truncate">{fullName(client)}</span>
-                      <span className="block text-xs text-ink-mute">{showRep ? `${q.no} · ${repById(q.repId)?.name}` : q.no}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-sm text-primary-press font-semibold tnum">
-                      <Eye className="w-3.5 h-3.5" />
-                      {q.views}
-                    </span>
-                    <span className="w-24 text-right text-sm font-semibold text-ink tnum">{money(q.amount, false)}</span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
+          {opened.length === 0 ? (
+            <Empty icon={Eye} title={t('Aucune soumission ouverte récemment')} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="border-b border-hairline">
+                  <tr>
+                    <th className="th">{t('Client')}</th>
+                    <th className="th">{t('Soumission')}</th>
+                    <th className="th">{t('Téléphone')}</th>
+                    <th className="th text-right" title={t('Nombre de fois que le client a ouvert la soumission')}>{t('Ouvertures')}</th>
+                    <th className="th text-right">{t('Montant')}</th>
+                    {showRep && <th className="th">{t('Représentant')}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {opened.map((q) => {
+                    const client = clientById(q.clientId)
+                    return (
+                      <tr key={q.id} className="hover:bg-sand/60">
+                        <td className="td">
+                          <Link to={`/soumissions/${q.id}`} className="block text-ink font-medium truncate max-w-[14rem] hover:underline">
+                            {client ? fullName(client) : '—'}
+                          </Link>
+                        </td>
+                        <td className="td tnum whitespace-nowrap">
+                          <Link to={`/soumissions/${q.id}`} className="hover:underline">
+                            {q.no}
+                          </Link>
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          <PhoneLink phone={client?.phone} />
+                        </td>
+                        <td className="td text-right">
+                          <span className="inline-flex items-center gap-1 text-primary-press font-semibold tnum">
+                            <Eye className="w-3.5 h-3.5" />
+                            {q.views}
+                          </span>
+                        </td>
+                        <td className="td text-right font-semibold text-ink tnum whitespace-nowrap">{money(q.amount, false)}</td>
+                        {showRep && (
+                          <td className="td">
+                            <RepCell id={q.repId} />
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
 
         <Card
@@ -204,23 +279,63 @@ export default function Today() {
             </Link>
           }
         >
-          {newLeads.length === 0 && <Empty icon={Bot} title={t('Aucun nouveau lead')} />}
-          <ul className="divide-y divide-hairline">
-            {newLeads.slice(0, 4).map((l) => (
-              <li key={l.id}>
-                <Link to={`/leads/${l.id}`} className="px-5 py-3 flex items-center gap-3 hover:bg-sand/60">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-ink truncate">{l.name}</span>
-                    <span className="block text-xs text-ink-mute truncate">{l.booked ? t('RDV · {date}', { date: t(l.booked) }) : l.city}</span>
-                  </span>
-                  {showRep && l.repId && <RepAvatar id={l.repId} size="xs" />}
-                  <ArrowRight className="w-4 h-4 text-ink-faint shrink-0" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {newLeads.length === 0 ? (
+            <Empty icon={Bot} title={t('Aucun nouveau lead')} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="border-b border-hairline">
+                  <tr>
+                    <th className="th">{t('Nom')}</th>
+                    <th className="th">{t('Téléphone')}</th>
+                    <th className="th">{t('Ville / RDV')}</th>
+                    {showRep && <th className="th">{t('Représentant')}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {newLeads.slice(0, 4).map((l) => (
+                    <tr key={l.id} className="hover:bg-sand/60">
+                      <td className="td">
+                        <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate max-w-[12rem] hover:underline">
+                          {l.name}
+                        </Link>
+                      </td>
+                      <td className="td whitespace-nowrap">
+                        <PhoneLink phone={l.phone} />
+                      </td>
+                      <td className="td">
+                        <span className="line-clamp-1">{l.booked ? t('RDV · {date}', { date: t(l.booked) }) : l.city || '—'}</span>
+                      </td>
+                      {showRep && <td className="td">{l.repId ? <RepCell id={l.repId} /> : '—'}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
     </Page>
+  )
+}
+
+/** A phone number that dials on tap (« — » when there is none). */
+function PhoneLink({ phone }: { phone?: string }) {
+  if (!phone) return <span className="text-ink-faint">—</span>
+  return (
+    <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-primary-press tnum">
+      <Phone className="w-3.5 h-3.5 shrink-0 text-ink-mute" />
+      {phone}
+    </a>
+  )
+}
+
+function RepCell({ id }: { id: string }) {
+  const rep = repById(id)
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <RepAvatar id={id} size="xs" />
+      <span className="truncate">{rep?.first ?? '—'}</span>
+    </span>
   )
 }

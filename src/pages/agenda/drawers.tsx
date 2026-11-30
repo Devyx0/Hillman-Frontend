@@ -14,9 +14,11 @@ import { dayDate, dayFromIso, hourFromIso, isoAt, repConflicts, type Appointment
 import { useAccess } from '../../auth/access'
 import { toast } from '../../lib/toast'
 import { cn, formatHour, money } from '../../lib/utils'
-import { DAY_END, DAY_NAMES, DAY_START, TODAY_INDEX, capitalize, type CalEvent } from './calendar'
+import { DAY_END, DAY_START, TODAY_INDEX, capitalize, type CalEvent } from './calendar'
 import { Select } from '../../components/filters'
 import { inLang, locale, t } from '../../i18n'
+import { API_MODE } from '../../api/config'
+import { leadById } from '../../data/leads'
 
 /** "Mardi 20 octobre" for a day index. */
 export const longDay = (day: number) => capitalize(dayDate(day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }))
@@ -31,12 +33,18 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
       </Drawer>
     )
   }
-  const rep = repById(a.repId)!
+  const rep = repById(a.repId) ?? { id: a.repId, name: t('Non assigné'), first: '', color: 'data-9', company: 'all' as const }
   const quote = a.quoteNo ? QUOTES.find((q) => q.no === a.quoteNo) : a.clientId ? QUOTES.find((q) => q.clientId === a.clientId) : undefined
   const isAiLead = a.id === 'a6'
   const isNew = !!a.notes // booked in the app: show what was typed instead of guessing a client
-  const client = a.clientId ? clientById(a.clientId) : quote ? clientById(quote.clientId) : isAiLead || isNew ? undefined : (CLIENTS.find((c) => c.city === a.city) ?? CLIENTS[(a.id.charCodeAt(1) * 7) % CLIENTS.length])
-  const name = client ? fullName(client) : isAiLead ? 'Catherine Drolet' : (a.notes?.split('\n')[0] ?? '—')
+  const lead = a.leadId ? leadById(a.leadId) : undefined
+  // Demo data only: the mockup's appointments carry no client, so one is picked to fill the drawer. With the
+  // backend an appointment never shows a client it isn't linked to.
+  const guess = !API_MODE && !isAiLead && !isNew && !lead ? (CLIENTS.find((c) => c.city === a.city) ?? CLIENTS[(a.id.charCodeAt(1) * 7) % CLIENTS.length]) : undefined
+  const client = a.clientId ? clientById(a.clientId) : quote ? clientById(quote.clientId) : guess
+  const name = client ? fullName(client) : lead ? lead.name : isAiLead ? 'Catherine Drolet' : (a.notes?.split('\n')[0] ?? '—')
+  const phone = client ? [client.phone, client.mobile].filter(Boolean).join(' · ') : (lead?.phone ?? '')
+  const address = client ? [`${client.no} ${client.street}`.trim(), client.city, client.postal].filter(Boolean).join(', ') : lead ? [lead.address, lead.city].filter(Boolean).join(', ') : a.city ? `${a.city}, QC` : ''
   // Own appointments always; other reps' with `calendar.moveOthers`.
   const canEdit = access.moveAppointment(a)
   const ctx: MessageCtx = {
@@ -46,7 +54,7 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
     rep: rep.first,
     quoteNo: quote?.no,
     lang: clientLang(client),
-    date: inLang(clientLang(client), () => t('{day} {d} oct. à {time}', { day: t(DAY_NAMES[dayDate(a.day).getDay()]), d: dayDate(a.day).getDate(), time: formatHour(a.start) })),
+    date: inLang(clientLang(client), () => t('{date} à {time}', { date: dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(a.start) })),
   }
   const cancel = async () => {
     const ok = await confirmAction({
@@ -102,21 +110,21 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
             <p className="label-caps mb-1">{t('Client')}</p>
             <p className="font-semibold text-ink truncate">{name}</p>
           </div>
-          {(client || !isNew) && (
+          {address && (
             <div className="col-span-2">
               <p className="label-caps mb-1">{t('Adresse')}</p>
-              <p className="text-ink-secondary flex items-center gap-1.5">
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" className="text-ink-secondary flex items-center gap-1.5 hover:text-primary-press hover:underline">
                 <MapPin className="w-4 h-4 text-ink-mute shrink-0" />
-                {client ? `${client.no}, ${client.street}, ${client.city} ${client.postal}` : `${a.city}, QC`}
-              </p>
+                {address}
+              </a>
             </div>
           )}
-          {client && (
+          {phone && (
             <div className="col-span-2">
               <p className="label-caps mb-1">{t('Téléphone')}</p>
-              <a href={`tel:${client.mobile ?? client.phone}`} className="text-ink-secondary flex items-center gap-1.5 hover:text-primary">
+              <a href={`tel:${(client?.mobile ?? client?.phone ?? lead?.phone ?? '').replace(/[^\d+]/g, '')}`} className="text-ink-secondary flex items-center gap-1.5 hover:text-primary-press">
                 <Phone className="w-4 h-4 text-ink-mute" />
-                {[client.phone, client.mobile].filter(Boolean).join(' · ')}
+                {phone}
               </a>
             </div>
           )}
@@ -143,10 +151,18 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
         <div className="flex flex-wrap gap-2">
           <MessageButton kind="reminder" ctx={ctx} label={t('Rappel')} />
           <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
-          <button className="btn btn-sm btn-secondary" onClick={() => toast(t('Itinéraire ouvert dans Google Maps'))}>
-            <Navigation className="w-3.5 h-3.5" />
-            {t('Itinéraire')}
-          </button>
+          {address && (
+            <a className="btn btn-sm btn-secondary" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer">
+              <Navigation className="w-3.5 h-3.5" />
+              {t('Itinéraire')}
+            </a>
+          )}
+          {lead && (
+            <Link to={`/leads/${lead.id}`} className="btn btn-sm btn-ghost">
+              <UserRound className="w-3.5 h-3.5" />
+              {t('Fiche du lead')}
+            </Link>
+          )}
           {client && access.client(client) && (
             <Link to={`/clients/${client.id}`} className="btn btn-sm btn-ghost">
               <UserRound className="w-3.5 h-3.5" />
@@ -218,7 +234,7 @@ export function prefillFromQuote(q: Quote, repId = q.repId): AppointmentPrefill 
     start: isoAt(day, h),
     end: isoAt(day, h + 1),
     description: `${fullName(c)}${c.company ? ` (${c.company})` : ''}\n${c.no}, ${c.street}, ${c.city} ${c.postal}\n${phones}`,
-    slotNote: t('Prochaine plage libre : {day} {d} oct., {time}', { day: t(DAY_NAMES[dayDate(day).getDay()]), d: dayDate(day).getDate(), time: formatHour(h) }),
+    slotNote: t('Prochaine plage libre : {date}, {time}', { date: dayDate(day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(h) }),
   }
 }
 

@@ -5,6 +5,7 @@
  *
  * NOTE: the order of PRNG calls matters — do not reorder generators.
  */
+import { findIndexed } from './indexed'
 import { GUTTER_SEEDS, costForFeet, seedGutterQuote } from './gutter-quantities'
 import { JOB_QUOTES } from './job-quotes'
 import { API_MODE } from '../api/config'
@@ -198,7 +199,7 @@ for (const i of [3, 11, 20]) CLIENTS[i].language = 'en'
 
 /** "First Last"; an organisation-only client (no person's name) shows the organisation. */
 export const fullName = (c: { first: string; last: string; company?: string }) => `${c.first} ${c.last}`.trim() || c.company || '—'
-export const clientById = (id?: string): Client | undefined => CLIENTS.find((c) => c.id === id)
+export const clientById = (id?: string): Client | undefined => findIndexed(CLIENTS, 'id', (c) => c.id, id)
 
 // ── Quotes (soumissions) ────────────────────────────────────────────────────
 export interface Quote {
@@ -456,6 +457,8 @@ export interface Appointment {
   type: string
   quoteNo?: string
   clientId?: string
+  /** Booked from a lead's record (the lead's name and phone show on the appointment). */
+  leadId?: string
   aiBooked?: boolean
 }
 

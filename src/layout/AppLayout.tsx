@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, BookOpen, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Columns3, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { Bell, BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Columns3, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
 import { inScope, useApp, type Scope } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -8,6 +8,7 @@ import { useAccess } from '../auth/access'
 import { ACCOUNTS, ROLE_LABELS, type Account, type Permission } from '../auth/permissions'
 import { setViewAsOrigin, viewAsOrigin } from '../auth/session'
 import { useStore } from '../data/store'
+import { REF, retrySync } from '../data/api-sync'
 import { API_MODE } from '../api/config'
 import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId } from '../data/mock'
 import { t } from '../i18n'
@@ -533,6 +534,7 @@ export default function AppLayout() {
             <kbd className="hidden sm:inline text-2xs text-ink-mute bg-white px-1.5 py-0.5 rounded border border-hairline">⌘ K</kbd>
           </button>
           <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
+            {API_MODE && <SyncBadge />}
             <LanguageSwitch />
             {/* Notifications have no API yet: with real data the bell has no demo message and no unread dot. */}
             <button className="relative p-2 rounded-md text-ink-mute hover:bg-sand" aria-label={t('Notifications')} onClick={() => toast(API_MODE ? t('Aucune notification pour le moment') : t("Isabelle Gagnon vient d'ouvrir H64320 (3e fois)"))}>
@@ -559,5 +561,26 @@ export default function AppLayout() {
       <ConfirmHost />
       <Toaster />
     </div>
+  )
+}
+
+/** Background loading of the data (API mode): first load still filling in, refresh in progress, or refresh failed. */
+function SyncBadge() {
+  useStore()
+  const { state } = REF.sync
+  if (state === 'idle') return null
+  if (state === 'error')
+    return (
+      <button onClick={retrySync} title={t('Les données affichées sont celles enregistrées sur cet appareil.')} className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-tone-warn-soft text-tone-warn-ink text-xs font-semibold hover:opacity-90">
+        <CloudOff className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">{t('Mise à jour impossible · Réessayer')}</span>
+        <RefreshCw className="w-3.5 h-3.5 sm:hidden" />
+      </button>
+    )
+  return (
+    <span role="status" title={state === 'loading' ? t('Les listes se complètent en arrière-plan.') : t('Les données de cet appareil sont affichées pendant la mise à jour.')} className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-sand text-ink-mute text-xs font-medium">
+      <LoaderCircle className="w-3.5 h-3.5 animate-spin" />
+      <span className="hidden sm:inline">{state === 'loading' ? t('Chargement des données…') : t('Mise à jour…')}</span>
+    </span>
   )
 }

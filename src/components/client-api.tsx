@@ -10,8 +10,9 @@ import { errorMessage } from '../api/http'
 import { isValidPhone } from '../api/mappers'
 import type { ApiConsents, ApiDocument, ConsentChannel, ManualConsentSource } from '../api/types'
 import { recordConsent, updateClient } from '../data/actions'
-import type { Client, Quote } from '../data/mock'
-import { locale, t } from '../i18n'
+import { updateClient as setLocalClientFields } from '../data/store'
+import { clientLang, type Client, type Quote } from '../data/mock'
+import { langName, locale, t, type Lang } from '../i18n'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 import { SideCard } from './record'
@@ -212,6 +213,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const POSTAL_RE = /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/
 
 export function EditClientDrawer({ client, onClose }: { client: Client; onClose: () => void }) {
+  // The communication language has no API field yet: it is kept on this device, saved with the rest of the form.
+  const [language, setLanguage] = useState<Lang>(clientLang(client))
   const [f, setF] = useState({
     first: client.first,
     last: client.last,
@@ -248,6 +251,7 @@ export function EditClientDrawer({ client, onClose }: { client: Client; onClose:
     setError(null)
     try {
       await updateClient(client.id, f)
+      if (language !== clientLang(client)) setLocalClientFields(client.id, { language })
       toast(t('Fiche client enregistrée'))
       onClose()
     } catch (err) {
@@ -300,6 +304,13 @@ export function EditClientDrawer({ client, onClose }: { client: Client; onClose:
           </Field>
           <Field label={t('Code postal')}>
             <input className="form-input uppercase" value={f.postal} onChange={(e) => set('postal', e.target.value)} />
+          </Field>
+          <Field label={t('Langue de communication')} className="sm:col-span-2">
+            <Dropdown className="form-input" value={language} onChange={(e) => setLanguage(e.target.value as Lang)}>
+              <option value="fr">{langName('fr')}</option>
+              <option value="en">{langName('en')}</option>
+            </Dropdown>
+            <span className="text-2xs text-ink-mute">{t('Textos, courriels, PDF et portail dans cette langue.')}</span>
           </Field>
         </div>
         {error && (

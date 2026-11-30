@@ -9,10 +9,21 @@
 import { APPOINTMENTS, CLIENTS, JOBS, QUOTES, type Appointment, type CompanyId, type Job, type Quote } from './mock'
 import { commit, quoteByNo } from './store'
 import { depositStep, quoteSchedule } from './quote-builder'
+import { API_MODE } from '../api/config'
 
 // ── Dates ───────────────────────────────────────────────────────────────────
-/** Day 0 of the mock calendar (Sunday 18 October 2026). */
-const BASE = { y: 2026, m: 9, d: 18 }
+/**
+ * Day 0 of the calendar. Demo data: Sunday 18 October 2026 (today = day 2). With the backend: the Sunday of the
+ * real current week, so « today » is the real date (day 0–6) and the agenda opens on this week.
+ */
+const BASE = API_MODE
+  ? (() => {
+      const now = new Date()
+      return { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() - now.getDay() }
+    })()
+  : { y: 2026, m: 9, d: 18 }
+/** Day index of today. */
+export const TODAY_DAY = API_MODE ? new Date().getDay() : 2
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
 /** Calendar date for a day index. */

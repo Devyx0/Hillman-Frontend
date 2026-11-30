@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Ellipsis, MessageSquare, Pause, Phone } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone } from 'lucide-react'
 import { useAccess } from '../auth/access'
-import { FilterBar, FilterField, Select, type SelectOption } from '../components/filters'
+import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { ComposeDrawer, type MessageCtx, type MessageKind } from '../components/messaging'
-import { HoverTip, useChangeStatus } from '../components/quote-status'
+import { useChangeStatus } from '../components/quote-status'
 import { ErrorState, Loading } from '../components/states'
 import { Page, PageHeader, RepAvatar } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
-import { REPS, clientById, clientLang, companyById } from '../data/mock'
-import { quoteByNo } from '../data/store'
+import { COMPANIES, REPS, clientById, clientLang, companyById, repById } from '../data/mock'
+import { quoteById, quoteByNo } from '../data/store'
 import { leadById } from '../data/leads'
 import { AMOUNT_RANGES, COLUMN_STATUS, PIPELINE_COLUMNS as COLUMNS, QUOTE_COLUMNS, ageTone, buildDeals, inAmountRange as matchesAmount, type AmountRange, type PipelineColumnId as ColumnId } from '../data/pipeline'
+import { leadById as findLead } from '../data/leads'
 import { request, useStore } from '../data/store'
 import { t } from '../i18n'
 import { API_MODE } from '../api/config'
@@ -21,6 +22,21 @@ import { toast } from '../lib/toast'
 import { cn, money, moneyShort } from '../lib/utils'
 
 /** Pipeline kanban (mockup: `V3`). Quote cards follow the store; moving one changes the quote's status. */
+/** Cards drawn per column before « Afficher plus ». */
+const CARDS_PER_COLUMN = 50
+
+/** One colour per stage: the column's top stripe and dot, and each card's left edge. */
+const STAGE_TONE: Record<ColumnId, { bar: string; edge: string; soft: string; ink: string }> = {
+  lead: { bar: 'bg-violet-500', edge: 'border-l-violet-500', soft: 'bg-violet-50', ink: 'text-violet-700' },
+  visite: { bar: 'bg-teal-500', edge: 'border-l-teal-500', soft: 'bg-teal-50', ink: 'text-teal-700' },
+  soumission: { bar: 'bg-primary', edge: 'border-l-primary', soft: 'bg-primary-wash', ink: 'text-primary-press' },
+  suivi: { bar: 'bg-tone-warn', edge: 'border-l-tone-warn', soft: 'bg-tone-warn-soft', ink: 'text-tone-warn-ink' },
+  signe: { bar: 'bg-tone-good', edge: 'border-l-tone-good', soft: 'bg-tone-good-soft', ink: 'text-tone-good-ink' },
+  annee: { bar: 'bg-data-9-ink', edge: 'border-l-data-9-ink', soft: 'bg-data-9', ink: 'text-data-9-ink' },
+  refuse: { bar: 'bg-tone-critical', edge: 'border-l-tone-critical', soft: 'bg-tone-critical-soft', ink: 'text-tone-critical-ink' },
+}
+const EMPTY_FILTERS: FilterValues = { rep: '', amount: '', company: '', kind: '', age: '' }
+
 export default function Pipeline() {
   const { scope } = useApp()
   const navigate = useNavigate()
@@ -32,15 +48,16 @@ export default function Pipeline() {
   const [params] = useSearchParams()
   const forceError = params.get('erreur') === '1'
   const [attempt, setAttempt] = useState(0)
-  const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading')
+  // API mode: the lists are already in memory (cached on this device and refreshed in the background).
+  const [load, setLoad] = useState<'loading' | 'ready' | 'error'>(API_MODE ? 'ready' : 'loading')
   /** Lead cards moved by hand (leads keep their local behaviour). */
   const [leadMoves, setLeadMoves] = useState<Record<string, ColumnId>>({})
-  const [rep, setRep] = useState('all')
-  const [amountRange, setAmountRange] = useState<AmountRange>('all')
+  const [filters, setFilters] = useState<FilterValues>(EMPTY_FILTERS)
   useEffect(() => {
-    setRep('all')
+    setFilters((f) => ({ ...f, rep: '', company: '' }))
   }, [scope])
   useEffect(() => {
+    if (API_MODE) return
     let live = true
     setLoad('loading')
     request(null, { ms: 350, fail: forceError && attempt === 0 }).then(
@@ -52,9 +69,11 @@ export default function Pipeline() {
     }
   }, [attempt, forceError])
   const [showRefused, setShowRefused] = useState(false)
+  // Big pipelines: each column shows its first cards and grows on demand (the count and total cover them all).
+  const [shown, setShown] = useState<Partial<Record<ColumnId, number>>>({})
+  const limitOf = (col: ColumnId) => shown[col] ?? CARDS_PER_COLUMN
   const [dragId, setDragId] = useState<string | null>(null)
   const [overCol, setOverCol] = useState<ColumnId | null>(null)
-  const [menuId, setMenuId] = useState<string | null>(null)
   const [compose, setCompose] = useState<{ kind: MessageKind; ctx: MessageCtx } | null>(null)
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -65,19 +84,20 @@ export default function Pipeline() {
         (d) =>
           inScope(scope, d.company) &&
           (d.quoteId ? access.quote(d) : access.lead({ repId: d.repId, company: d.company, createdBy: leadById(d.id)?.createdBy })) &&
-          (rep === 'all' || d.repId === rep) &&
-          matchesAmount(d.amount, amountRange),
+          (!filters.rep || d.repId === filters.rep) &&
+          matchesAmount(d.amount, (filters.amount || 'all') as AmountRange) &&
+          (!filters.company || d.company === filters.company) &&
+          (!filters.kind || (filters.kind === 'quote' ? !!d.quoteId : !d.quoteId)) &&
+          (!filters.age || d.days > Number(filters.age)),
       ),
-    [deals, scope, access, rep, amountRange],
+    [deals, scope, access, filters],
   )
   const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => a.days - b.days || b.amount - a.amount)
   const canDrag = (d: { quoteId?: string }) => !d.quoteId || status.canChange
-  // API mode: a lead only moves between « Nouveau lead » and « Visite planifiée » (its stage on the server).
-  const targets = (d: { quoteId?: string; col: ColumnId }) =>
-    COLUMNS.filter((c) => c.id !== d.col && (d.quoteId ? QUOTE_COLUMNS.includes(c.id) : !API_MODE || c.id === 'lead' || c.id === 'visite'))
+  /** The client's (quote) or the lead's phone, for the card's call button. */
+  const phoneOf = (d: { id: string; quoteId?: string }) => (d.quoteId ? clientById(quoteById(d.quoteId)?.clientId)?.phone : findLead(d.id)?.phone) || ''
 
   const move = async (id: string, col: ColumnId) => {
-    setMenuId(null)
     const deal = deals.find((d) => d.id === id)
     if (!deal || deal.col === col) return
     if (!deal.quoteId) {
@@ -117,22 +137,21 @@ export default function Pipeline() {
 
   const open = visible.filter((d) => !['signe', 'refuse'].includes(d.col))
   const reps = REPS.filter((r) => r.company !== 'all' && (scope === 'all' || r.company === scope))
-  const repOptions: SelectOption[] = [{ value: 'all', label: t('Tous les représentants') }, ...reps.map((r) => ({ value: r.id, label: r.name }))]
+  const filterFields: FilterField[] = [
+    ...(viewAll && reps.length > 1 ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: reps.map((r) => ({ value: r.id, label: r.name })) }] : []),
+    { key: 'amount', label: 'Montant', all: 'Tous les montants', options: AMOUNT_RANGES.filter((r) => r.value !== 'all').map((r) => ({ value: r.value, label: t(r.label) })) },
+    ...(scope === 'all' ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.map((c) => ({ value: c.id, label: c.name })) }] : []),
+    { key: 'kind', label: 'Type', all: 'Leads et soumissions', options: [{ value: 'lead', label: t('Leads') }, { value: 'quote', label: t('Soumissions') }] },
+    { key: 'age', label: "Temps dans l'étape", all: 'Toute durée', options: [{ value: '7', label: t('Plus de 7 jours') }, { value: '30', label: t('Plus de 30 jours') }, { value: '90', label: t('Plus de 90 jours') }] },
+  ]
   const columns = COLUMNS.filter((c) => c.id !== 'refuse' || showRefused)
 
   return (
     <Page wide>
       <PageHeader title={viewAll ? t('Pipeline') : t('Votre pipeline')} />
-      <FilterBar>
-        {viewAll && reps.length > 1 && (
-          <FilterField label={t('Représentant')}>
-            <Select value={rep} onChange={setRep} options={repOptions} className="w-52" />
-          </FilterField>
-        )}
-        <FilterField label={t('Montant')}>
-          <Select value={amountRange} onChange={setAmountRange} options={AMOUNT_RANGES.map((r) => ({ ...r, label: t(r.label) }))} className="w-48" />
-        </FilterField>
-        <div className="col-span-2 md:ml-auto flex flex-wrap items-end gap-x-6 gap-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
           <div>
             <p className="label-caps">{t('Pipeline ouvert')}</p>
             <p className="text-lg font-semibold tnum">{moneyShort(open.reduce((n, d) => n + d.amount, 0))}</p>
@@ -142,7 +161,8 @@ export default function Pipeline() {
             <p className="text-lg font-semibold tnum text-tone-good-ink">{moneyShort(visible.filter((d) => d.col === 'signe').reduce((n, d) => n + d.amount, 0))}</p>
           </div>
         </div>
-      </FilterBar>
+      </div>
+      <FilterChips fields={filterFields} value={filters} onChange={setFilters} />
       <div className="overflow-x-auto -mx-4 px-4 md:-mx-8 md:px-8 pb-2">
         <div className="flex gap-3 min-w-max items-start">
           {columns.map((col) => {
@@ -162,19 +182,22 @@ export default function Pipeline() {
                   setDragId(null)
                   setOverCol(null)
                 }}
-                className={cn('w-[17.5rem] shrink-0 rounded-xl bg-stone/60 flex flex-col max-h-[calc(100vh-17rem)] transition-shadow', overCol === col.id && 'ring-2 ring-primary bg-primary-wash')}
+                className={cn('w-[18.5rem] shrink-0 rounded-xl bg-stone/60 flex flex-col max-h-[calc(100vh-17rem)] overflow-hidden transition-shadow', overCol === col.id && 'ring-2 ring-primary bg-primary-wash')}
               >
-                <div className="px-3 pt-3 pb-2">
+                <div className={cn('h-1 shrink-0', STAGE_TONE[col.id].bar)} />
+                <div className="px-3 pt-2.5 pb-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ink flex items-center gap-2">
-                      {t(col.label)}
-                      <span className="text-2xs font-bold bg-white text-ink-mute px-1.5 rounded-full tnum">{items.length}</span>
+                    <p className="text-sm font-semibold text-ink flex items-center gap-2 min-w-0">
+                      <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', STAGE_TONE[col.id].bar)} />
+                      <span className="truncate">{t(col.label)}</span>
+                      <span className={cn('text-2xs font-bold px-1.5 rounded-full tnum', STAGE_TONE[col.id].soft, STAGE_TONE[col.id].ink)}>{items.length}</span>
                     </p>
-                    <p className="text-xs font-semibold tnum text-ink-secondary">{moneyShort(total)}</p>
+                    <p className="text-xs font-semibold tnum text-ink-secondary shrink-0">{moneyShort(total)}</p>
                   </div>
+                  <p className="text-2xs text-ink-mute mt-0.5 truncate">{t(col.hint)}</p>
                 </div>
                 <div className="px-2 pb-2 space-y-2 overflow-y-auto nav-scroll">
-                  {items.map((d) => (
+                  {items.slice(0, limitOf(col.id)).map((d) => (
                     <article
                       key={d.id}
                       draggable={canDrag(d)}
@@ -184,80 +207,62 @@ export default function Pipeline() {
                         setOverCol(null)
                       }}
                       onClick={() => (d.quoteId ? navigate(`/soumissions/${d.quoteId}`) : navigate(`/leads/${d.id}`))}
-                      className={cn('group relative bg-white rounded-lg shadow-card p-3 hover:shadow-elevated transition-shadow', canDrag(d) ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', dragId === d.id && 'opacity-40')}
+                      className={cn('relative bg-white rounded-lg shadow-card border-l-[3px] p-3 hover:shadow-elevated transition-shadow', STAGE_TONE[d.col].edge, canDrag(d) ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', dragId === d.id && 'opacity-40')}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-ink truncate">{d.name}</p>
-                          <p className="text-2xs text-ink-mute tnum flex items-center gap-1.5">
-                            {d.no}
-                            {d.paused && d.col !== 'signe' && d.col !== 'refuse' && (
-                              <HoverTip tip={t('Relance en pause')}>
-                                <Pause className="w-3 h-3 text-tone-warn-ink" />
-                              </HoverTip>
-                            )}
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink truncate" title={d.name}>
+                            {d.name}
+                          </p>
+                          <p className="text-2xs text-ink-mute truncate">
+                            <span className="tnum">{d.no === 'Lead' ? t('Lead') : d.no}</span>
+                            {d.work ? ` · ${t(d.work)}` : ''}
                           </p>
                         </div>
-                        {canDrag(d) && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setMenuId(menuId === d.id ? null : d.id)
-                          }}
-                          className="p-1 -mr-1 rounded text-ink-faint hover:text-ink hover:bg-sand"
-                          aria-label={t('Déplacer vers')}
-                        >
-                          <Ellipsis className="w-4 h-4" />
-                        </button>
-                        )}
+                        {/* Always visible (no hover overlay): call and text the client. */}
+                        <div className="flex gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          {phoneOf(d) && (
+                            <a href={`tel:${phoneOf(d).replace(/[^\d+]/g, '')}`} draggable={false} className="w-7 h-7 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary" aria-label={t('Appeler {name}', { name: d.name })} title={phoneOf(d)}>
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            draggable={false}
+                            onClick={() => setCompose({ kind: 'sms', ctx: { name: d.name, first: d.name.split(' ')[0], quoteNo: d.no === 'Lead' ? undefined : d.no, company: companyById(d.company).name, lang: clientLang(clientById(quoteByNo(d.no)?.clientId)) } })}
+                            className="w-7 h-7 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary"
+                            aria-label={t('Texto à {name}', { name: d.name })}
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      {d.col === 'refuse' && d.reason && <p className="text-2xs text-tone-critical-ink mt-1 truncate" title={t(d.reason)}>{t(d.reason)}</p>}
-                      <div className="flex items-center justify-between mt-2.5">
-                        <div className="flex items-center gap-2">
+                      {d.col === 'refuse' && d.reason && <p className="text-2xs text-tone-critical-ink mt-1.5 truncate" title={t(d.reason)}>{t(d.reason)}</p>}
+                      {d.paused && d.col !== 'signe' && d.col !== 'refuse' && (
+                        <p className="mt-1.5 inline-flex items-center gap-1 text-2xs font-semibold text-tone-warn-ink bg-tone-warn-soft rounded px-1.5 py-0.5">
+                          <Pause className="w-3 h-3" />
+                          {t('Relance en pause')}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between gap-2 mt-3">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <RepAvatar id={d.repId} size="xs" />
-                          <span className={cn('text-2xs font-semibold px-1.5 py-0.5 rounded-full tnum', ageTone(d.days))} title={t("Jours dans l'étape")}>
+                          <span className="text-2xs text-ink-mute truncate max-w-[6rem]">{repById(d.repId)?.first ?? t('Non assigné')}</span>
+                          <span className={cn('text-2xs font-semibold px-1.5 py-0.5 rounded-full tnum shrink-0', ageTone(d.days))} title={t("Jours dans l'étape")}>
                             {t('{n} j', { n: d.days })}
                           </span>
                         </div>
-                        <p className="text-sm font-semibold tnum text-ink">
-                          {d.no === 'Lead' ? '≈ ' : ''}
-                          {money(d.amount, false)}
+                        <p className="text-sm font-semibold tnum text-ink shrink-0">
+                          {d.no === 'Lead' ? (d.amount ? '≈ ' + money(d.amount, false) : '—') : money(d.amount, false)}
                         </p>
                       </div>
-                      <div className="absolute right-2 top-9 hidden group-hover:flex gap-1">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setCompose({ kind: 'sms', ctx: { name: d.name, first: d.name.split(' ')[0], quoteNo: d.no === 'Lead' ? undefined : d.no, company: companyById(d.company).name, lang: clientLang(clientById(quoteByNo(d.no)?.clientId)) } })
-                          }}
-                          className="w-7 h-7 rounded-md bg-white shadow-card flex items-center justify-center text-ink-mute hover:text-primary-press"
-                          aria-label={t('Texto')}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            toast(t('Appel vers {name}…', { name: d.name }))
-                          }}
-                          className="w-7 h-7 rounded-md bg-white shadow-card flex items-center justify-center text-ink-mute hover:text-primary-press"
-                          aria-label={t('Appeler')}
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      {menuId === d.id && (
-                        <div onClick={(e) => e.stopPropagation()} className="absolute right-2 top-8 z-20 w-52 bg-white rounded-lg border border-hairline shadow-xl py-1 menu-in cursor-default">
-                          <p className="label-caps px-3 py-1.5">{t('Déplacer vers')}</p>
-                          {targets(d).map((c) => (
-                            <button key={c.id} onClick={() => move(d.id, c.id)} className="w-full text-left px-3 py-1.5 text-sm text-ink-secondary hover:bg-sand">
-                              {t(c.label)}
-                            </button>
-                          ))}
-                        </div>
-                      )}
                     </article>
                   ))}
+                  {items.length > limitOf(col.id) && (
+                    <button onClick={() => setShown((m) => ({ ...m, [col.id]: limitOf(col.id) + CARDS_PER_COLUMN }))} className="w-full btn btn-xs btn-ghost justify-center">
+                      {t('Afficher {n} de plus', { n: Math.min(CARDS_PER_COLUMN, items.length - limitOf(col.id)) })}
+                    </button>
+                  )}
                   {items.length === 0 && <p className="text-xs text-ink-faint text-center py-6 border-2 border-dashed border-hairline-strong rounded-lg">{t('Vide')}</p>}
                 </div>
               </div>

@@ -384,7 +384,7 @@ export function RecordHeader({ back, name, chips, actions }: { back: { to: strin
 }
 
 /** Clickable stage progress bar (mockup: `E3`). */
-export function StageBar({ stages, current, onPick }: { stages: string[]; current: number; onPick?: (index: number) => void }) {
+export function StageBar({ stages, current, onPick, size }: { stages: string[]; current: number; onPick?: (index: number) => void; size?: 'lg' }) {
   return (
     <div className="flex rounded-lg overflow-hidden bg-white shadow-card" role="list">
       {stages.map((s, i) => {
@@ -398,7 +398,8 @@ export function StageBar({ stages, current, onPick }: { stages: string[]; curren
             aria-current={active ? 'step' : undefined}
             className={cn(
               active ? 'flex-[3] sm:flex-1' : 'flex-1',
-              'min-w-0 h-10 px-2 text-xs font-semibold flex items-center justify-center gap-1.5 border-r border-white last:border-0 transition-colors',
+              'min-w-0 px-2 font-semibold flex items-center justify-center gap-1.5 border-r border-white last:border-0 transition-colors',
+              size === 'lg' ? 'h-12 text-sm' : 'h-10 text-xs',
               active ? 'bg-primary text-white' : past ? 'bg-primary-wash text-primary-press' : 'bg-white text-ink-mute hover:bg-sand',
             )}
           >

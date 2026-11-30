@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, FilePenLine, FileText, Flame, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, RotateCcw, SearchX, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
+import { Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, ExternalLink, FilePenLine, FileText, Flame, History, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, RotateCcw, SearchX, Settings2, StickyNote, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { NoAccessPage } from '../auth/guards'
@@ -12,7 +12,8 @@ import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, StatusBadge, Tabs 
 import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, leadById, leadStage, threadForLead } from '../data/leads'
 import { ME, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { addAppointment, quoteById, updateLead, useStore } from '../data/store'
-import { t, tIn } from '../i18n'
+import { locale, t, tIn } from '../i18n'
+import { TODAY_DAY, dayDate } from '../data/calendar'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
@@ -27,6 +28,9 @@ import { cacheLead, roleIn } from '../data/api-sync'
 import { companyReps } from '../data/reps'
 import { activeSources } from '../data/settings'
 import { Dropdown } from '../components/dropdown'
+import { MenuButton, type MenuItem } from '../components/menu'
+import { STATUS_FR, toNum } from '../api/mappers'
+import { money } from '../lib/utils'
 
 /** Bookable estimate slots (mockup: `T3`). */
 const SLOTS = [
@@ -42,6 +46,24 @@ const slotHour = (time: string) => {
   return h + (m || 0) / 60
 }
 
+/** With the backend: the next three working days from today (today only for the times still ahead). */
+const SLOT_TIMES = ['8 h 30', '10 h 00', '13 h 30', '15 h 00']
+function upcomingSlots(): { day: string; index: number; times: string[] }[] {
+  const now = new Date()
+  const nowHour = now.getHours() + now.getMinutes() / 60
+  const out: { day: string; index: number; times: string[] }[] = []
+  for (let offset = 0; out.length < 3 && offset < 14; offset++) {
+    const index = TODAY_DAY + offset
+    const date = dayDate(index)
+    if (date.getDay() === 0 || date.getDay() === 6) continue
+    const times = offset === 0 ? SLOT_TIMES.filter((x) => slotHour(x) > nowHour + 1) : SLOT_TIMES
+    if (!times.length) continue
+    const label = date.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
+    out.push({ day: label.charAt(0).toUpperCase() + label.slice(1), index, times })
+  }
+  return out
+}
+
 type Tab = 'conversation' | 'activite' | 'notes'
 
 /** Lead record (mockup: `z3`). */
@@ -53,8 +75,10 @@ export default function LeadDetail() {
   const access = useAccess()
   const [tab, setTab] = useState<Tab>('conversation')
   const [booking, setBooking] = useState(false)
+  // Demo: the fixed slots of the mockup week; with the backend: the real coming days (recomputed when opened).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed each time the drawer opens
+  const slots = useMemo(() => (API_MODE ? upcomingSlots() : SLOTS.map((x) => ({ ...x, index: SLOT_DAY[x.day] ?? 3 }))), [booking])
   const [slot, setSlot] = useState<string | null>(null)
-  const [changingRep, setChangingRep] = useState(false)
   const found = leadById(id)
   // API mode: the lead as stored, with its client and the quotes created from it.
   const [detail, setDetail] = useState<ApiLeadDetail | null>(null)
@@ -161,7 +185,6 @@ export default function LeadDetail() {
   }
 
   const setRep = (repId: string, name: string) => {
-    setChangingRep(false)
     if (API_MODE) void saveApi({ repId }, repId ? t('Assigné à {name}', { name }) : t('Lead non assigné'))
     else {
       updateLead(lead.id, { repId })
@@ -198,8 +221,9 @@ export default function LeadDetail() {
   const book = (key: string) => {
     const [day, time] = key.split(' · ')
     const start = slotHour(time)
+    const dayIndex = API_MODE ? (slots.find((x) => x.day === day)?.index ?? TODAY_DAY) : (SLOT_DAY[day] ?? 3)
     // The agenda has no API yet: the appointment stays on this device. An unassigned lead books in the user's calendar.
-    addAppointment({ repId: rep.id || ME.id, day: SLOT_DAY[day] ?? 3, start, end: start + 1, title: profile?.work ?? 'Estimation', city: lead.city, type: 'Estimation', clientId: lead.clientId, quoteNo: quote?.no })
+    addAppointment({ repId: rep.id || ME.id, day: dayIndex, start, end: start + 1, title: profile?.work ?? 'Estimation', city: lead.city, type: 'Estimation', clientId: lead.clientId, leadId: lead.id, quoteNo: quote?.no })
     if (API_MODE) {
       // The stage has an API; the slot label is kept locally.
       updateLead(lead.id, { booked: key })
@@ -209,6 +233,27 @@ export default function LeadDetail() {
     updateLead(lead.id, { status: 'RDV réservé', booked: key })
     toast(`${t('Estimation réservée')} · ${t(key)}`)
   }
+
+  const address = profile ? t(profile.address) : [lead.address, lead.city].filter(Boolean).join(', ')
+  const ownerChoices = API_MODE ? companyReps(lead.company) : REPS.filter((r) => r.company === lead.company)
+  /** Quotes made from this lead: every one the server lists (API), or the demo's single link. */
+  const leadQuotes: { id: string; no: string; status: string; total?: number; date?: string }[] = API_MODE
+    ? (detail?.quotes ?? []).map((q) => ({ id: q.id, no: q.display_number, status: STATUS_FR[q.status] ?? q.status, total: toNum(q.total_amount), date: q.quote_date }))
+    : quote
+      ? [{ id: quote.id, no: quote.no, status: quote.status, total: quote.total, date: quote.date }]
+      : []
+  /** A new quote from this lead (the quote flow converts it, or adds another quote once converted). */
+  const openNewQuote = () =>
+    openCreate('quote', { leadId: quote ? undefined : lead.id, company: lead.company, clientId: client?.id ?? lead.clientId, name: lead.name, phone: lead.phone, email: lead.email, city: lead.city, source: lead.channel })
+  const markLost = async () => {
+    if (await confirmAction({ title: t('Marquer ce lead non qualifié?'), body: t('Il sort de la liste de suivi. Vous pourrez le réactiver.'), confirmLabel: t('Marquer non qualifié') })) setStatus(LEAD_LOST, t('Marqué non qualifié'))
+  }
+  const actionItems: MenuItem[] = [
+    ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
+    ...(stage >= 0 && stage < 4 ? [{ label: t('Marquer non qualifié'), icon: Ban, onSelect: () => void markLost() }] : []),
+    ...(stage < 0 ? [{ label: t('Réactiver le lead'), icon: RotateCcw, onSelect: () => setStatus('Nouveau', t('Lead réactivé')) }] : []),
+    ...(API_MODE && can('delete') && roleIn(lead.company) === 'admin' ? [{ label: t('Supprimer le lead'), icon: Trash2, danger: true, onSelect: () => void removeLead() }] : []),
+  ]
 
   return (
     <Page>
@@ -224,44 +269,39 @@ export default function LeadDetail() {
         }
         actions={
           <>
-            <button onClick={() => toast(t('Appel vers {name}…', { name: lead.phone }))} className="btn btn-sm btn-secondary">
-              <Phone className="w-4 h-4" />
-              {t('Appeler')}
-            </button>
+            {lead.phone && (
+              <a href={telHref(lead.phone)} className="btn btn-sm btn-secondary">
+                <Phone className="w-4 h-4" />
+                {t('Appeler')}
+              </a>
+            )}
             <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
             <MessageButton kind="email" ctx={ctx} label={t('Courriel')} />
-            {API_MODE && (
-              <button onClick={() => setEditing(true)} className="btn btn-sm btn-secondary">
-                <Pencil className="w-4 h-4" />
-                {t('Modifier')}
-              </button>
-            )}
-            <button onClick={createQuote} className="btn btn-sm btn-primary">
-              <FilePenLine className="w-4 h-4" />
-              {quote ? t('Ouvrir {no}', { no: quote.no }) : t('Créer la soumission')}
-            </button>
+            {/* The lead's quotes (drafts and sent), and creating one. */}
+            <MenuButton
+              label={t('Soumissions')}
+              icon={FileText}
+              badge={leadQuotes.length}
+              variant={leadQuotes.length ? 'secondary' : 'primary'}
+              width="w-72"
+              header={<p className="label-caps px-3 pt-1.5 pb-1">{leadQuotes.length ? t('Soumissions de ce lead') : t('Aucune soumission pour ce lead')}</p>}
+              items={[
+                ...leadQuotes.map(
+                  (q): MenuItem => ({
+                    label: <span className="tnum">{q.no}</span>,
+                    icon: FileText,
+                    hint: [t(q.status), q.total !== undefined ? money(q.total, false) : '', q.date].filter(Boolean).join(' · '),
+                    end: <ExternalLink className="w-3.5 h-3.5 text-ink-faint" />,
+                    onSelect: () => navigate(`/soumissions/${q.id}`),
+                  }),
+                ),
+                ...(leadQuotes.length && !API_MODE ? [] : [{ label: t('Nouvelle soumission'), icon: Plus, onSelect: () => openNewQuote() } as MenuItem]),
+              ]}
+            />
+            <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
           </>
         }
       />
-
-      {stage >= 0 && (
-        <StageBar
-          stages={LEAD_STAGES.map((s) => t(s))}
-          current={stage}
-          onPick={(i) => {
-            if (i === 4) {
-              createQuote()
-              return
-            }
-            if (i === 3 && !lead.booked) {
-              addVisit()
-              return
-            }
-            if (stage === 4) return // converted: the quote now carries the status
-            setStatus(LEAD_STATUS[i], t('Étape : {stage}', { stage: t(LEAD_STAGES[i]) }))
-          }}
-        />
-      )}
 
       <RecordLayout
         left={
@@ -270,22 +310,66 @@ export default function LeadDetail() {
               {
                 title: t('Coordonnées'),
                 rows: [
-                  { icon: Phone, label: t('Téléphone'), value: lead.phone, copy: lead.phone },
+                  {
+                    icon: UserRound,
+                    label: t('Responsable'),
+                    value: can('leads.assign') ? (
+                      <Dropdown className="form-input h-8 text-sm mt-0.5" value={lead.repId ?? ''} onChange={(e) => {
+                        const id = e.target.value
+                        setRep(id, repById(id)?.name ?? '')
+                      }} aria-label={t('Responsable')}>
+                        {(API_MODE || !lead.repId) && <option value="">{t('Non assigné')}</option>}
+                        {ownerChoices.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </Dropdown>
+                    ) : (
+                      <span className="inline-flex items-center gap-2">
+                        <RepAvatar id={rep.id} size="xs" />
+                        {rep.name}
+                      </span>
+                    ),
+                  },
+                  {
+                    icon: Phone,
+                    label: t('Téléphone'),
+                    value: lead.phone ? (
+                      <a href={telHref(lead.phone)} className="text-primary-press hover:underline tnum">
+                        {lead.phone}
+                      </a>
+                    ) : (
+                      '—'
+                    ),
+                    copy: lead.phone || undefined,
+                  },
                   ...(lead.email
                     ? [
                         {
                           icon: Mail,
                           label: t('Courriel'),
                           value: (
-                            <span className="block truncate" title={lead.email}>
+                            <a href={`mailto:${lead.email}`} className="block truncate text-primary-press hover:underline" title={lead.email}>
                               {lead.email}
-                            </span>
+                            </a>
                           ),
                           copy: lead.email,
                         },
                       ]
                     : []),
-                  { icon: MapPin, label: t('Adresse'), value: profile ? t(profile.address) : [lead.address, lead.city].filter(Boolean).join(', ') || '—', copy: profile?.address ?? lead.address },
+                  {
+                    icon: MapPin,
+                    label: t('Adresse'),
+                    value: address ? (
+                      <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" className="text-primary-press hover:underline">
+                        {address}
+                      </a>
+                    ) : (
+                      '—'
+                    ),
+                    copy: address || undefined,
+                  },
                 ],
               },
               {
@@ -333,13 +417,33 @@ export default function LeadDetail() {
         }
         center={
           <>
+            {/* Progress first in the middle column: level with the contact box, not under the heading. */}
+            {stage >= 0 && (
+              <StageBar
+                size="lg"
+                stages={LEAD_STAGES.map((s) => t(s))}
+                current={stage}
+                onPick={(i) => {
+                  if (i === 4) {
+                    createQuote()
+                    return
+                  }
+                  if (i === 3 && !lead.booked) {
+                    addVisit()
+                    return
+                  }
+                  if (stage === 4) return // converted: the quote now carries the status
+                  setStatus(LEAD_STATUS[i], t('Étape : {stage}', { stage: t(LEAD_STAGES[i]) }))
+                }}
+              />
+            )}
             <Tabs<Tab>
               value={tab}
               onChange={setTab}
               tabs={[
                 { value: 'conversation', label: t('Conversation'), icon: MessageSquare },
-                { value: 'activite', label: t('Activité') },
-                { value: 'notes', label: t('Notes') },
+                { value: 'activite', label: t('Activité'), icon: History },
+                { value: 'notes', label: t('Notes'), icon: StickyNote },
               ]}
             />
             {tab === 'conversation' && <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />}
@@ -423,70 +527,6 @@ export default function LeadDetail() {
                 )}
               </SideCard>
             )}
-            <SideCard
-              title={t('Responsable')}
-              action={
-                can('leads.assign') ? (
-                  <button onClick={() => setChangingRep((o) => !o)} className="text-xs font-semibold text-primary-press">
-                    {t('Changer')}
-                  </button>
-                ) : undefined
-              }
-            >
-              <div className="flex items-center gap-3">
-                <RepAvatar id={rep.id} size="md" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{rep.name}</p>
-                  <p className="text-xs text-ink-mute">{rep.phone}</p>
-                </div>
-              </div>
-              {changingRep && (
-                <ul className="mt-3 border-t border-hairline pt-2">
-                  {API_MODE && lead.repId && (
-                    <li>
-                      <button onClick={() => setRep('', '')} className="w-full flex items-center gap-2 px-1 py-1.5 text-sm rounded hover:bg-sand text-ink-mute">
-                        <RepAvatar id="" size="xs" />
-                        <span className="flex-1 text-left truncate">{t('Non assigné')}</span>
-                      </button>
-                    </li>
-                  )}
-                  {(API_MODE ? companyReps(lead.company) : REPS.filter((r) => r.company === lead.company)).map((r) => (
-                    <li key={r.id}>
-                      <button
-                        onClick={() => setRep(r.id, r.name)}
-                        className="w-full flex items-center gap-2 px-1 py-1.5 text-sm rounded hover:bg-sand"
-                      >
-                        <RepAvatar id={r.id} size="xs" />
-                        <span className="flex-1 text-left truncate">{r.name}</span>
-                        {r.id === rep.id && <Check className="w-3.5 h-3.5 text-primary-press" />}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </SideCard>
-            {stage >= 0 && stage < 4 && (
-              <button
-                onClick={async () => {
-                  if (await confirmAction({ title: t('Marquer ce lead non qualifié?'), body: t('Il sort de la liste de suivi. Vous pourrez le réactiver.'), confirmLabel: t('Marquer non qualifié') })) setStatus(LEAD_LOST, t('Marqué non qualifié'))
-                }}
-                className="btn btn-sm btn-ghost w-full text-ink-mute"
-              >
-                {t('Marquer non qualifié')}
-              </button>
-            )}
-            {stage < 0 && (
-              <button onClick={() => setStatus('Nouveau', t('Lead réactivé'))} className="btn btn-sm btn-secondary w-full">
-                <RotateCcw className="w-4 h-4" />
-                {t('Réactiver le lead')}
-              </button>
-            )}
-            {API_MODE && can('delete') && roleIn(lead.company) === 'admin' && (
-              <button onClick={removeLead} className="btn btn-sm btn-ghost w-full text-tone-critical-ink">
-                <Trash2 className="w-4 h-4" />
-                {t('Supprimer le lead')}
-              </button>
-            )}
           </>
         }
       />
@@ -506,7 +546,7 @@ export default function LeadDetail() {
             <RepAvatar id={rep.id} size="md" />
             <p className="text-sm font-semibold">{rep.name}</p>
           </div>
-          {SLOTS.map((d) => (
+          {slots.map((d) => (
             <div key={d.day}>
               <p className="label-caps mb-2">{t(d.day)}</p>
               <div className="flex flex-wrap gap-2">
@@ -618,3 +658,6 @@ function EditLeadDrawer({ lead, onClose }: { lead: NonNullable<ReturnType<typeof
     </Drawer>
   )
 }
+
+/** "tel:" link for a displayed phone number. */
+const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`

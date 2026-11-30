@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Inbox, Plus, Search } from 'lucide-react'
-import { Select } from '../components/filters'
+import { LeadFilterChips, LeadFilters } from '../components/lead-filters'
+import { EMPTY_LEAD_FILTERS, leadMatches, type LeadFilterValues } from '../lib/lead-filter'
+import { Pager } from '../components/Pager'
+import { pageSlice } from '../lib/paging'
 import { LeadStageBadge } from '../components/leads'
 import { SkeletonRows } from '../components/states'
 import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Tabs } from '../components/ui'
 import { useAccess } from '../auth/access'
+import { useAuth } from '../auth/AuthContext'
 import { inScope, useApp } from '../context/AppContext'
 import { ALL_LEADS, LEAD_PROFILES, channelStyle, leadBucket, leadStage, type LeadBucket } from '../data/leads'
 import { repById } from '../data/mock'
@@ -19,16 +23,21 @@ import { cn, normalize } from '../lib/utils'
 type Filter = 'all' | LeadBucket
 
 /** Leads inbox (mockup: `C3`). */
+const PAGE_SIZE = 50
+
 export default function Leads() {
-  useStore()
+  const version = useStore()
   const { scope } = useApp()
   const access = useAccess()
+  const { user } = useAuth()
   const navigate = useNavigate()
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
-  const [source, setSource] = useState('all')
-  const [loading, setLoading] = useState(true)
+  const [filters, setFilters] = useState<LeadFilterValues>(EMPTY_LEAD_FILTERS)
+  // API mode: the lists are already in memory (cached on this device and refreshed in the background).
+  const [loading, setLoading] = useState(!API_MODE)
   useEffect(() => {
+    if (API_MODE) return
     let live = true
     request(null, { ms: 350 }).then(() => live && setLoading(false))
     return () => {
@@ -37,16 +46,37 @@ export default function Leads() {
   }, [])
 
   // Sources offered by the filter: the active list from Settings, plus any older source still on a lead.
-  const sourceOptions = [...new Set([...activeSources(), ...ALL_LEADS.map((l) => l.channel)])]
+  // Memoized on the store version: with tens of thousands of leads, recomputing on every keystroke is noticeable.
+  const sourceOptions = useMemo(() => [...new Set([...activeSources(), ...ALL_LEADS.map((l) => l.channel)])], [version]) // eslint-disable-line react-hooks/exhaustive-deps
   // Without `leads.viewAll` a rep sees only the leads assigned to them (or that they created).
-  const leads = ALL_LEADS.filter((l) => inScope(scope, l.company) && access.lead(l))
+  const leads = useMemo(() => ALL_LEADS.filter((l) => inScope(scope, l.company) && access.lead(l)), [version, scope, user]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFunnel = (l: (typeof leads)[number]) => leadStage(l) >= 0 && leadStage(l) < 4
-  const count = (f: Filter) => (f === 'all' ? leads.filter(inFunnel).length : leads.filter((l) => leadBucket(l) === f).length)
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: 0, new: 0, qualified: 0, booked: 0, converted: 0, lost: 0 }
+    for (const l of leads) {
+      if (inFunnel(l)) c.all++
+      const b = leadBucket(l)
+      if (b in c) c[b as Filter]++
+    }
+    return c
+  }, [leads]) // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (f: Filter) => counts[f]
   const work = (l: (typeof leads)[number]) => (LEAD_PROFILES[l.id] ? t(LEAD_PROFILES[l.id].work) : l.message || '—')
-  const rows = leads
-    .filter((l) => (filter === 'all' ? inFunnel(l) : leadBucket(l) === filter))
-    .filter((l) => source === 'all' || l.channel === source)
-    .filter((l) => !query || normalize(`${l.name} ${l.phone} ${l.city} ${l.email ?? ''} ${work(l)}`).includes(normalize(query)))
+  const rows = useMemo(() => {
+    const q = normalize(query)
+    return leads
+      .filter((l) => (filter === 'all' ? inFunnel(l) : leadBucket(l) === filter))
+      .filter((l) => leadMatches(l, filters))
+      .filter((l) => !q || normalize(`${l.name} ${l.phone} ${l.city} ${l.email ?? ''} ${work(l)}`).includes(q))
+  }, [leads, filter, filters, query]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Long lists: one page at a time (the counts above still cover every lead).
+  const [pageAt, setPageAt] = useState({ key: '', n: 1 })
+  const resetKey = `${filter}|${JSON.stringify(filters)}|${query}|${scope}`
+  const { page, pageCount, from, items: pageRows } = pageSlice(rows, PAGE_SIZE, pageAt, resetKey)
+  const goTo = (n: number) => {
+    setPageAt({ key: resetKey, n: Math.max(1, Math.min(pageCount, n)) })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   return (
     <Page>
@@ -73,12 +103,13 @@ export default function Leads() {
             { value: 'lost', label: t('Non qualifiés'), count: count('lost') },
           ]}
         />
-        <Select value={source} onChange={setSource} options={[{ value: 'all', label: t('Toutes les sources') }, ...sourceOptions.map((s) => ({ value: s, label: t(s) }))]} className="md:ml-auto md:w-52 [&>button]:h-10 [&>button]:bg-white" />
+        <LeadFilters value={filters} onChange={setFilters} leads={leads} sources={sourceOptions} showCompany={scope === 'all'} className="md:ml-auto" />
         <label className="relative md:w-72">
           <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher un lead')} />
         </label>
       </div>
+      <LeadFilterChips value={filters} onChange={setFilters} />
       <div className="bg-white rounded-xl shadow-card overflow-hidden">
         {loading ? (
           <SkeletonRows rows={6} />
@@ -96,7 +127,7 @@ export default function Leads() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {rows.map((l) => {
+                {pageRows.map((l) => {
                   const ch = channelStyle(l.channel)
                   return (
                     <tr key={l.id} onClick={() => navigate(`/leads/${l.id}`)} className="hover:bg-sand/60 cursor-pointer">
@@ -137,7 +168,7 @@ export default function Leads() {
               </tbody>
             </table>
             <ul className="md:hidden divide-y divide-hairline">
-              {rows.map((l) => (
+              {pageRows.map((l) => (
                 <li key={l.id}>
                   <button onClick={() => navigate(`/leads/${l.id}`)} className="w-full text-left px-4 py-3.5 flex items-center gap-3 hover:bg-sand/60">
                     <Avatar name={l.name} size="md" />
@@ -152,9 +183,10 @@ export default function Leads() {
                 </li>
               ))}
             </ul>
+            <Pager page={page} pageCount={pageCount} from={from} shown={pageRows.length} total={rows.length} onPage={goTo} />
             {rows.length === 0 && (
               <Empty icon={Inbox} title={t('Aucun lead')}>
-                {query || source !== 'all' ? t('Aucun lead ne correspond à ces filtres.') : t('Les nouvelles demandes (site web, appels, références) arrivent ici.')}
+                {query || JSON.stringify(filters) !== JSON.stringify(EMPTY_LEAD_FILTERS) ? t('Aucun lead ne correspond à ces filtres.') : t('Les nouvelles demandes (site web, appels, références) arrivent ici.')}
               </Empty>
             )}
           </>

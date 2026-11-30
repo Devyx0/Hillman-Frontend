@@ -24,6 +24,7 @@ import {
 } from './mock'
 import { NUMBERING } from './settings'
 import { API_MODE } from '../api/config'
+import { bumpIndexEpoch, findIndexed } from './indexed'
 
 // ── Subscription ────────────────────────────────────────────────────────────
 let version = 0
@@ -32,7 +33,13 @@ const listeners = new Set<() => void>()
 /** Notify subscribers after a mutation. */
 export function commit() {
   version++
+  bumpIndexEpoch()
   listeners.forEach((l) => l())
+}
+
+/** Run `l` after every commit (used by the API cache to save a snapshot). Returns the unsubscribe function. */
+export function onCommit(l: () => void) {
+  return subscribe(l)
 }
 
 function subscribe(l: () => void) {
@@ -148,8 +155,8 @@ export interface QuoteExtra {
 
 export type QuoteRecord = Quote & QuoteExtra
 
-export const quoteById = (id?: string) => QUOTES.find((q) => q.id === id) as QuoteRecord | undefined
-export const quoteByNo = (no?: string) => QUOTES.find((q) => q.no === no) as QuoteRecord | undefined
+export const quoteById = (id?: string) => findIndexed(QUOTES, 'id', (q) => q.id, id) as QuoteRecord | undefined
+export const quoteByNo = (no?: string) => findIndexed(QUOTES, 'no', (q) => q.no, no) as QuoteRecord | undefined
 
 /** Statuses that end the automatic follow-up sequence. */
 export const FINAL_STATUSES = ['Signé', 'Refusé', 'Terminé', 'Payé']

@@ -31,7 +31,7 @@ import { ActualProfit } from '../CoutantsSection'
 import { Attachments, CaaOption, PaymentSchedule, TierOptions } from '../PrixSections'
 import { WorkOrderNoteField } from '../WorkOrderNoteField'
 import { EnvoiSection } from '../EnvoiSection'
-import { SuiviSection } from '../SuiviSection'
+import { PaymentsSection, SuiviSection } from '../SuiviSection'
 
 type S = ApiQuoteState & { quote: NonNullable<ApiQuoteState['quote']> }
 
@@ -82,7 +82,7 @@ export default function ApiQuoteBuilder({ id }: { id: string }) {
   return <Editor s={state as S} />
 }
 
-type TabId = 'details' | 'travaux' | 'prix' | 'fichiers' | 'envoi' | 'suivi'
+type TabId = 'details' | 'travaux' | 'prix' | 'fichiers' | 'envoi' | 'suivi' | 'paiements' | 'journal'
 
 /** The quote is long: one tab per stage of the work. The tab is kept in the URL (`?onglet=`). */
 const TABS: { id: TabId; label: string; hint: string }[] = [
@@ -91,9 +91,10 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
   { id: 'prix', label: 'Prix', hint: 'Coûtants, prix, ajouts' },
   { id: 'fichiers', label: 'Notes et fichiers', hint: 'Notes, photos, pièces jointes' },
   { id: 'envoi', label: 'Envoi', hint: 'PDF et envoi au client' },
-  { id: 'suivi', label: 'Suivi', hint: 'Relances, paiements, journal' },
+  { id: 'suivi', label: 'Suivi', hint: 'Décision et relances' },
+  { id: 'paiements', label: 'Paiements', hint: 'Paiements reçus et profit réel' },
+  { id: 'journal', label: 'Journal des modifications', hint: 'Qui a changé quoi, et quand' },
 ]
-const TAB_IDS = TABS.map((x) => x.id)
 
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin } = s
@@ -103,6 +104,9 @@ function Editor({ s }: { s: S }) {
   const b = useQuoteBuilder(quoteById(quote.id)!)
   const company = b.quote.company
   const [params, setParams] = useSearchParams()
+  // The change log is for admins (as before, when it sat under « Suivi »).
+  const tabs = TABS.filter((x) => x.id !== 'journal' || isAdmin)
+  const TAB_IDS = tabs.map((x) => x.id)
   const fromUrl = params.get('onglet') as TabId | null
   const tab: TabId = fromUrl && TAB_IDS.includes(fromUrl) ? fromUrl : 'details'
   // A tab is mounted the first time it is opened, then kept: switching tabs never loses unsaved edits.
@@ -132,7 +136,7 @@ function Editor({ s }: { s: S }) {
       <div className="sticky top-16 z-20 -mx-4 md:-mx-8 px-4 md:px-8 bg-sand/95 backdrop-blur border-b border-hairline">
         <div className="flex items-center gap-3">
           <nav className="flex-1 min-w-0 flex gap-1 overflow-x-auto nav-scroll -mb-px" role="tablist" aria-label={t('Onglets de la soumission')}>
-            {TABS.map((x) => {
+            {tabs.map((x) => {
               const active = tab === x.id
               return (
                 <button
@@ -231,13 +235,9 @@ function Editor({ s }: { s: S }) {
               <EnvoiSection b={b} />
             </>,
           )}
-          {panel(
-            'suivi',
-            <>
-              <SuiviSection b={b} />
-              {isAdmin && <ApiHistorySection s={s} />}
-            </>,
-          )}
+          {panel('suivi', <SuiviSection b={b} payments={false} />)}
+          {panel('paiements', <PaymentsSection b={b} />)}
+          {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
         <Summary s={s} />
       </div>
@@ -249,9 +249,9 @@ function Editor({ s }: { s: S }) {
           <p className="text-2xs text-ink-mute leading-tight">{t('Total taxes incluses')}</p>
           <p className="font-semibold tnum text-ink">{money(toNum(quote.totals.total))}</p>
         </div>
-        {tab !== 'suivi' && (
+        {TAB_IDS.indexOf(tab) < TAB_IDS.length - 1 && (
           <button className="btn btn-sm btn-secondary" onClick={() => setTab(TAB_IDS[TAB_IDS.indexOf(tab) + 1])}>
-            {t(TABS[TAB_IDS.indexOf(tab) + 1].label)}
+            {t(tabs[TAB_IDS.indexOf(tab) + 1].label)}
             <ArrowRight className="w-4 h-4" />
           </button>
         )}
