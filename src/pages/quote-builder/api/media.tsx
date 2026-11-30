@@ -3,7 +3,7 @@
  * download) and the change history (admin).
  */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowRightLeft, Camera, CircleDollarSign, Code, Download, FileText, Printer, History, ImageOff, LoaderCircle, Merge, PenLine, Pencil, Plus, Send, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Camera, CircleDollarSign, Download, Eye, FileText, Printer, History, ImageOff, LoaderCircle, Merge, PenLine, Pencil, Plus, Send, Star, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { STATUS_FR, REFUSAL_FR, localDate } from '../../../api/mappers'
@@ -12,8 +12,9 @@ import { AnnotatedPhoto } from '../../../components/AnnotatedPhoto'
 import { openDocument } from '../../../components/client-api'
 import { BuilderSection } from '../../../components/quote-shared'
 import { confirmAction, ErrorState, SkeletonRows } from '../../../components/states'
-import { Avatar, Drawer, Empty } from '../../../components/ui'
+import { Avatar, Empty } from '../../../components/ui'
 import { htmlToPdf, printHtml } from '../../../lib/quote-pdf'
+import { PrintPreview } from '../../../components/PrintPreview'
 import { sourceById } from '../../../data/api-sync'
 import { TODAY, repById } from '../../../data/mock'
 import type { QuotePhoto, Shape } from '../../../data/quote-builder'
@@ -181,7 +182,8 @@ export function ApiDocumentsSection({ s }: { s: S }) {
   const [opts, setOpts] = useState({ workPrices: false, costs: false })
   /** Which action runs: « print:client_quote », « save:quantity_list »… */
   const [busy, setBusy] = useState<string | null>(null)
-  const [htmlCopy, setHtmlCopy] = useState<{ title: string; html: string } | null>(null)
+  /** The stored copy shown in the print preview (html null while it loads). */
+  const [preview, setPreview] = useState<{ doc: ApiDocument; html: string | null } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -232,17 +234,23 @@ export function ApiDocumentsSection({ s }: { s: S }) {
     }
   }
 
-  /** The server's HTML copy is served as plain text: fetch it and show it in a sandboxed frame. */
+  /** Opens the print preview at once (spinner), then loads the server's HTML copy (served as plain text) into it. */
   const showHtml = async (d: ApiDocument) => {
+    setPreview({ doc: d, html: null })
     try {
       const { url } = await api.downloadDocument(d.id, 'html')
       const res = await fetch(url)
       if (!res.ok) throw new Error(t('Copie HTML introuvable.'))
-      setHtmlCopy({ title: `${t(KIND_LABEL[d.kind] ?? d.kind)} ${quote.display_number}`, html: await res.text() })
+      const html = await res.text()
+      setPreview((p) => (p?.doc.id === d.id ? { doc: d, html } : p))
     } catch (e) {
+      setPreview((p) => (p?.doc.id === d.id ? null : p))
       toast(errorMessage(e))
     }
   }
+  const docTitle = (d: ApiDocument) => `${t(KIND_LABEL[d.kind] ?? d.kind)} ${quote.display_number}`
+  const docOptions = (d: ApiDocument) =>
+    [d.include_work_prices && t('avec prix des travaux'), d.include_costs && t('avec coûtants')].filter(Boolean).join(' · ')
 
   const actions = (kind: 'client_quote' | 'quantity_list', label: string, hint: string) => (
     <div className="flex flex-wrap items-center gap-2 py-2">
@@ -289,16 +297,20 @@ export function ApiDocumentsSection({ s }: { s: S }) {
           <ul className="divide-y divide-hairline rounded-lg border border-hairline">
             {docs.rows.map((d) => (
               <li key={d.id} className="px-3 py-2 flex items-center gap-3">
-                <FileText className="w-4 h-4 text-ink-mute" />
-                <span className="flex-1 min-w-0 text-sm font-semibold truncate">
-                  {t(KIND_LABEL[d.kind] ?? d.kind)} {quote.display_number}
-                  {d.include_work_prices && <span className="ml-2 text-2xs font-normal text-ink-mute">{t('avec prix des travaux')}</span>}
-                  {d.include_costs && <span className="ml-2 text-2xs font-normal text-ink-mute">{t('avec coûtants')}</span>}
-                </span>
+                <FileText className="w-4 h-4 text-ink-mute shrink-0" />
+                {/* The name opens the preview (documents stored with an HTML copy), else the PDF. */}
+                <button
+                  className="flex-1 min-w-0 text-left text-sm font-semibold truncate hover:text-primary-press hover:underline"
+                  onClick={() => (d.html_file_id ? void showHtml(d) : void openDocument(d.id))}
+                  title={d.html_file_id ? t('Aperçu') : t('Télécharger le PDF')}
+                >
+                  {docTitle(d)}
+                  {docOptions(d) && <span className="ml-2 text-2xs font-normal text-ink-mute">{docOptions(d)}</span>}
+                </button>
                 <span className="text-xs text-ink-mute">{when(d.created_at)}</span>
                 {d.html_file_id && (
-                  <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Voir la copie HTML')} title={t('Voir la copie HTML')} onClick={() => void showHtml(d)}>
-                    <Code className="w-4 h-4 text-ink-mute" />
+                  <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Aperçu')} title={t('Aperçu')} onClick={() => void showHtml(d)}>
+                    <Eye className="w-4 h-4 text-ink-mute" />
                   </button>
                 )}
                 <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Télécharger le PDF')} title={t('Télécharger le PDF')} onClick={() => void openDocument(d.id)}>
@@ -309,10 +321,15 @@ export function ApiDocumentsSection({ s }: { s: S }) {
           </ul>
         )}
       </div>
-      <Drawer open={!!htmlCopy} onClose={() => setHtmlCopy(null)} title={htmlCopy?.title ?? ''} width="max-w-3xl">
-        {/* Sandboxed: the copy is shown as a page, nothing in it can run. */}
-        {htmlCopy && <iframe title={htmlCopy.title} sandbox="" srcDoc={htmlCopy.html} className="w-full h-full min-h-[80vh] bg-white border-0" />}
-      </Drawer>
+      <PrintPreview
+        open={!!preview}
+        html={preview?.html ?? null}
+        title={preview ? docTitle(preview.doc) : ''}
+        subtitle={preview ? [when(preview.doc.created_at), docOptions(preview.doc)].filter(Boolean).join(' · ') : undefined}
+        onClose={() => setPreview(null)}
+        onPrint={preview?.html ? () => printHtml(preview.html!) : undefined}
+        onDownload={preview ? () => openDocument(preview.doc.id) : undefined}
+      />
     </BuilderSection>
   )
 }
