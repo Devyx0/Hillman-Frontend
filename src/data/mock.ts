@@ -460,6 +460,9 @@ export interface Appointment {
   /** Booked from a lead's record (the lead's name and phone show on the appointment). */
   leadId?: string
   aiBooked?: boolean
+  /** API mode: the appointment's status and company (company of its quote, client or lead). */
+  status?: 'scheduled' | 'confirmed' | 'completed' | 'cancelled'
+  companyId?: CompanyId
 }
 
 export const APPOINTMENTS: Appointment[] = [

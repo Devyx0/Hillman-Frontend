@@ -8,14 +8,14 @@
 import * as api from '../api/endpoints'
 import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
 import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, MeResponse, Uuid } from '../api/types'
-import { APPOINTMENTS, CLIENTS, COMPANIES, JOBS, LEADS, ME, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
+import { CLIENTS, COMPANIES, LEADS, ME, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
 import { commit, onCommit, type QuoteRecord } from './store'
 import { findIndexed, replaceAll } from './indexed'
 import { clearSnapshots, readSnapshot, writeSnapshot } from './persist'
 import { API_MODE, API_URL } from '../api/config'
 import { getLang, locale } from '../i18n'
-import { dayFromIso, dayIso } from './calendar'
+import { reloadAgenda, resetAgenda } from './agenda-api'
 
 const KNOWN_SLUGS: CompanyId[] = ['toit', 'sg', 'reno']
 
@@ -560,8 +560,7 @@ function restoreSnapshot(me: MeResponse, snap: Snapshot) {
     if (at) Object.defineProperty(l, 'ago', { get: () => agoLabel(at), enumerable: true, configurable: true })
   }
   replaceAll(LEADS, snap.leads)
-  // Day numbers start at this week's Sunday: re-derive them from the saved dates.
-  replaceAll(APPOINTMENTS, (snap.appointments ?? []).map(({ iso, ...a }) => ({ ...a, day: dayFromIso(iso) })))
+  // The agenda is not restored: it comes from the server (reloadAgenda), a saved copy would race it.
   REF.truncated = snap.truncated
 }
 
@@ -627,11 +626,12 @@ export async function hydrate(me: MeResponse) {
   const mine = ++epoch
   touched.clear()
   REF.me = me
-  // No backend yet for conversations, the agenda and work days: start them empty rather than show demo people.
+  // No backend yet for conversations: start empty rather than show demo people. The agenda (visits, absences,
+  // work days) comes from GET /appointments, week by week, in the background.
   THREADS.splice(0, THREADS.length)
-  APPOINTMENTS.splice(0, APPOINTMENTS.length)
-  JOBS.splice(0, JOBS.length)
+  resetAgenda()
   catalogues.clear()
+  void reloadAgenda().catch((e) => console.warn('Loading the agenda failed', e))
 
   const snap = await readSnapshot<Snapshot>(snapshotKey(me.user.id))
   if (mine !== epoch) return
@@ -695,7 +695,6 @@ async function saveSnapshot(complete?: boolean) {
     clients: CLIENTS,
     quotes: QUOTES as QuoteRecord[],
     leads: LEADS,
-    appointments: APPOINTMENTS.map((a) => ({ ...a, iso: dayIso(a.day) })),
     truncated: REF.truncated,
   }
   await writeSnapshot(snapshotKey(me.user.id), snap)
@@ -718,8 +717,7 @@ export function resetData() {
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)
   THREADS.splice(0, THREADS.length)
-  APPOINTMENTS.splice(0, APPOINTMENTS.length)
-  JOBS.splice(0, JOBS.length)
+  resetAgenda()
   catalogues.clear()
   void clearSnapshots()
   commit()

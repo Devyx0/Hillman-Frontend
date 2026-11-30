@@ -25,6 +25,7 @@ import { isValidPhone } from '../api/mappers'
 import type { ApiLeadDetail } from '../api/types'
 import { deleteLead, updateLead as apiUpdateLead, type LeadPatch } from '../data/actions'
 import { cacheLead, roleIn } from '../data/api-sync'
+import { ScheduleConflictError, conflictLabel, saveVisit } from '../data/agenda-api'
 import { companyReps } from '../data/reps'
 import { activeSources } from '../data/settings'
 import { Dropdown } from '../components/dropdown'
@@ -222,14 +223,28 @@ export default function LeadDetail() {
     const [day, time] = key.split(' · ')
     const start = slotHour(time)
     const dayIndex = API_MODE ? (slots.find((x) => x.day === day)?.index ?? TODAY_DAY) : (SLOT_DAY[day] ?? 3)
-    // The agenda has no API yet: the appointment stays on this device. An unassigned lead books in the user's calendar.
-    addAppointment({ repId: rep.id || ME.id, day: dayIndex, start, end: start + 1, title: profile?.work ?? 'Estimation', city: lead.city, type: 'Estimation', clientId: lead.clientId, leadId: lead.id, quoteNo: quote?.no })
     if (API_MODE) {
-      // The stage has an API; the slot label is kept locally.
-      updateLead(lead.id, { booked: key })
-      void saveApi({ status: 'RDV réservé' }, `${t('Estimation réservée')} · ${t(key)}`)
+      // POST /appointments on the lead (an unassigned lead books in the user's own agenda: the server's default for
+      // a rep). The server moves a new / contacted / qualified lead to « RDV réservé »; saveVisit re-reads the lead.
+      const visit = (force: boolean) => saveVisit({ repId: rep.id, day: dayIndex, start, end: start + 1, type: 'Estimation', quoteId: quote?.id, clientId: lead.clientId, leadId: lead.id, force })
+      void (async () => {
+        try {
+          await visit(false).catch(async (e) => {
+            if (!(e instanceof ScheduleConflictError)) throw e
+            const busy = e.conflicts.map(conflictLabel).map((c) => `${c.when} · ${c.what ?? t('Occupé')}`).join('\n')
+            const ok = await confirmAction({ title: t('Le représentant est déjà occupé'), body: busy, confirmLabel: t('Réserver quand même') })
+            if (!ok) throw null
+            return visit(true)
+          })
+          updateLead(lead.id, { booked: key })
+          toast(`${t('Estimation réservée')} · ${t(key)}`)
+        } catch (e) {
+          if (e !== null) toast(errorMessage(e))
+        }
+      })()
       return
     }
+    addAppointment({ repId: rep.id || ME.id, day: dayIndex, start, end: start + 1, title: profile?.work ?? 'Estimation', city: lead.city, type: 'Estimation', clientId: lead.clientId, leadId: lead.id, quoteNo: quote?.no })
     updateLead(lead.id, { status: 'RDV réservé', booked: key })
     toast(`${t('Estimation réservée')} · ${t(key)}`)
   }

@@ -494,6 +494,8 @@ export interface ApiDocument {
   kind: DocumentKind
   include_costs: boolean
   include_work_prices: boolean
+  /** The server's HTML copy of the document; null for documents stored before the frontend made the PDFs. */
+  html_file_id?: Uuid | null
   created_by_user_id: Uuid | null
   created_at: string
 }
@@ -766,4 +768,62 @@ export interface ApiIntakeKey {
   source_name: string
   is_active: boolean
   created_at: string
+}
+
+// ── Agenda (appointments) ────────────────────────────────────────────────────
+/** Visits and absences (`unavailable`) sit on a representative's agenda; work days are on a signed quote, with a crew. */
+export type AppointmentType = 'estimation' | 'inspection' | 'signature' | 'client_revisit' | 'unavailable' | 'work_day'
+export type AppointmentStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled'
+export interface ApiAppointment {
+  id: Uuid
+  company_id: Uuid
+  company_name: string
+  type: AppointmentType
+  status: AppointmentStatus
+  subject: string
+  description: string | null
+  /** ISO 8601 with offset. */
+  starts_at: string
+  ends_at: string
+  crew_label: string | null
+  origin: string
+  assigned_user_id: Uuid | null
+  created_by_user_id: Uuid | null
+  created_at: string
+  updated_at: string
+  rep: { first_name: string; last_name: string; calendar_color: string | null } | null
+  quote_id: Uuid | null
+  quote: { display_number: string; status: QuoteStatus; total_amount: Decimal } | null
+  client_id: Uuid | null
+  client: { first_name: string | null; last_name: string | null; organization_name: string | null; phone: string | null; alternate_phone: string | null; email: string | null } | null
+  lead_id: Uuid | null
+  lead: { first_name: string | null; last_name: string | null; organization_name: string | null; phone: string | null; email: string | null } | null
+  /** Read from the quote's job site, else the client, else the lead. */
+  address: string | null
+  city: string | null
+  postal_code: string | null
+}
+export interface AppointmentBody {
+  type?: AppointmentType
+  starts_at?: string
+  ends_at?: string
+  assigned_user_id?: Uuid | null
+  status?: AppointmentStatus
+  subject?: string
+  description?: string | null
+  quote_id?: Uuid | null
+  client_id?: Uuid | null
+  lead_id?: Uuid | null
+  crew_label?: string | null
+  company_id?: Uuid
+  /** Book even if the representative is already busy (after a 409 SCHEDULE_CONFLICT). */
+  force?: boolean
+}
+/** 409 SCHEDULE_CONFLICT details: id, type and subject are null for appointments the user cannot see (« Occupé »). */
+export interface ScheduleConflict {
+  id: Uuid | null
+  type: AppointmentType | null
+  subject: string | null
+  starts_at: string
+  ends_at: string
 }

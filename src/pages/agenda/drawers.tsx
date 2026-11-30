@@ -19,6 +19,9 @@ import { Select } from '../../components/filters'
 import { inLang, locale, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
 import { leadById } from '../../data/leads'
+import { API_VISIT_TYPES, ScheduleConflictError, cancelAppointment, conflictLabel, saveVisit } from '../../data/agenda-api'
+import { errorMessage } from '../../api/http'
+import { APPOINTMENTS } from '../../data/mock'
 
 /** "Mardi 20 octobre" for a day index. */
 export const longDay = (day: number) => capitalize(dayDate(day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }))
@@ -64,7 +67,13 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
       danger: true,
     })
     if (!ok) return
-    removeAppointment(a.id)
+    if (API_MODE) {
+      try {
+        await cancelAppointment(a.id)
+      } catch (e) {
+        return toast(errorMessage(e))
+      }
+    } else removeAppointment(a.id)
     toast(t('Rendez-vous annulé'))
     onClose()
   }
@@ -259,12 +268,20 @@ export function AppointmentForm({
   const [repId, setRepId] = useState(editing?.repId ?? prefill?.repId ?? reps[0]?.id ?? '')
   const [quoteId, setQuoteId] = useState(editQuote?.id ?? prefill?.quoteId ?? '')
   const [type, setType] = useState(editing?.type ?? 'Estimation')
+
   const [subject, setSubject] = useState(editing ? [editing.city, editing.title].filter(Boolean).join(', ') : (prefill?.subject ?? ''))
   const [start, setStart] = useState(editing ? isoAt(editing.day, editing.start) : (prefill?.start ?? isoAt(defaultSlot.day, defaultSlot.h)))
   const [end, setEnd] = useState(editing ? isoAt(editing.day, editing.end) : (prefill?.end ?? isoAt(defaultSlot.day, defaultSlot.h + 1)))
   const [description, setDescription] = useState(editing?.notes ?? prefill?.description ?? '')
   const [reminder, setReminder] = useState(editing ? editing.reminder !== false : true)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  /** API mode: the server's 409 SCHEDULE_CONFLICT (the rep is busy); « Réserver quand même » resends with force. */
+  const [conflict, setConflict] = useState<{ slot: string; list: ReturnType<typeof conflictLabel>[] } | null>(null)
+  // Any change to the slot or the rep asks the server again before booking over a conflict.
+  const slot = `${repId}|${start}|${end}`
+  const serverConflicts = conflict?.slot === slot ? conflict.list : null
+  const typeOptions = API_MODE ? API_VISIT_TYPES : APPOINTMENT_TYPES
 
   const repQuotes = QUOTES.filter((q) => reps.some((r) => r.id === q.repId))
   const fromQuote = prefill ? QUOTES.find((q) => q.id === prefill.quoteId) : editQuote
@@ -287,13 +304,45 @@ export function AppointmentForm({
       ]
     : []
 
-  const save = () => {
+  const save = async (force = false) => {
+    if (busy) return
     const [city, ...rest] = subject.split(',')
     if (!city.trim()) return setError(t('Indiquez la ville et le type de travaux.'))
     if (!start || !end) return setError(t('Indiquez la date et l’heure.'))
     if (sameDay && e <= s) return setError(t('L’heure de fin doit être après l’heure de début.'))
     if (s < DAY_START - 1 || s >= DAY_END) return setError(t('Choisissez une heure entre {from} et {to}.', { from: formatHour(DAY_START), to: formatHour(DAY_END) }))
     const quote = QUOTES.find((q) => q.id === quoteId)
+    if (API_MODE) {
+      setError('')
+      setBusy(true)
+      try {
+        const row = await saveVisit({
+          editingId: editing?.id,
+          repId,
+          day,
+          start: s,
+          end: sameDay ? e : s + 1,
+          type,
+          subject: subject.trim(),
+          description,
+          quoteId: quoteId || undefined,
+          clientId: editing?.clientId,
+          leadId: editing?.leadId,
+          force,
+        })
+        setConflict(null)
+        toast(editing ? t('Rendez-vous mis à jour') : t('Rendez-vous créé'))
+        const saved = APPOINTMENTS.find((x) => x.id === row.id) as AppointmentRecord | undefined
+        if (saved) onSaved(saved)
+        onClose()
+      } catch (err) {
+        if (err instanceof ScheduleConflictError) setConflict({ slot, list: err.conflicts.map(conflictLabel) })
+        else setError(errorMessage(err))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     const fields: Omit<AppointmentRecord, 'id'> = {
       repId,
       day,
@@ -343,7 +392,7 @@ export function AppointmentForm({
           <input id="rdv-sujet" className="form-input" value={subject} placeholder={t('Ville, type de travaux')} onChange={(ev) => setSubject(ev.target.value)} />
         </Field>
         <Field label={t('Type')}>
-          <Select value={type} onChange={setType} options={APPOINTMENT_TYPES.map((x) => ({ value: x, label: t(x) }))} />
+          <Select value={type} onChange={setType} options={typeOptions.map((x) => ({ value: x, label: t(x) }))} />
         </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t('Date début')}>
@@ -405,6 +454,8 @@ export function AppointmentForm({
         <Field label={t('Description')}>
           <textarea id="rdv-description" rows={4} className="form-input h-auto py-2.5" value={description} placeholder={t('Nom du client, adresse, téléphone')} onChange={(ev) => setDescription(ev.target.value)} />
         </Field>
+        {/* No reminder sending with the backend yet. */}
+        {!API_MODE && (
         <label className="flex items-start gap-2 text-sm text-ink-secondary">
           <input id="rdv-rappel" type="checkbox" checked={reminder} onChange={(ev) => setReminder(ev.target.checked)} className="accent-[var(--color-primary)] mt-1" />
           <span>
@@ -412,10 +463,23 @@ export function AppointmentForm({
             <span className="block text-xs text-ink-mute">{t('Texto et courriel au client, la veille à 17 h')}</span>
           </span>
         </label>
+        )}
+        {serverConflicts && (
+          <Notice tone="critical">
+            <p className="font-semibold">{t('{name} est déjà occupé à ce moment :', { name: repById(repId)?.first ?? t('Le représentant') })}</p>
+            <ul className="list-disc pl-4 mt-1 space-y-0.5">
+              {serverConflicts.map((c, i) => (
+                <li key={i}>
+                  {c.sameDay ? c.when : `${longDay(c.day)} · ${c.when}`} · {c.what ?? t('Occupé')}
+                </li>
+              ))}
+            </ul>
+          </Notice>
+        )}
         {error && <Notice tone="critical">{error}</Notice>}
-        <button className="btn btn-md btn-primary w-full" onClick={save} disabled={!repId}>
+        <button className="btn btn-md btn-primary w-full" onClick={() => void save(!!serverConflicts)} disabled={!repId || busy}>
           <CalendarPlus className="w-4 h-4" />
-          {warnings.length ? t('Réserver quand même') : t('Enregistrer')}
+          {serverConflicts || (!API_MODE && warnings.length) ? t('Réserver quand même') : t('Enregistrer')}
         </button>
       </div>
     </Drawer>

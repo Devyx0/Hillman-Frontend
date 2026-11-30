@@ -7,8 +7,12 @@ import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { quoteById, quoteByNo, request, useStore } from '../data/store'
-import { ABSENCES, dayDate, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
+import { ABSENCES, dayDate, dayFromIso, dayIso, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
 import { normalize } from '../lib/utils'
+import { API_MODE } from '../api/config'
+import { errorMessage } from '../api/http'
+import { ensureAgenda } from '../data/agenda-api'
+import { toast } from '../lib/toast'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { AppointmentsList, JobsListView, JobsMonthView, JobsWeekView } from './agenda/split'
 import { APPOINTMENT_TYPES } from './agenda/drawers'
@@ -81,7 +85,7 @@ export default function Agenda() {
         ]
 
   useEffect(() => {
-    if (loadedOnce) return
+    if (loadedOnce || API_MODE) return
     request(true, { ms: 350 }).then(() => {
       loadedOnce = true
       setLoading(false)
@@ -135,6 +139,24 @@ export default function Agenda() {
   const viewProps = { evts, onOpen: openEvent, showJobs: false, onOpenJob: setJob }
   const rangeFrom = view === 'jour' ? day : weekStart
   const rangeTo = view === 'jour' ? day : weekStart + 6
+
+  // API mode: load the shown weeks from GET /appointments (the month view: the whole current month).
+  const month = dayDate(TODAY_INDEX)
+  const loadFrom = view === 'mois' ? dayFromIso(dayIso(TODAY_INDEX).slice(0, 8) + '01') : rangeFrom
+  const loadTo = view === 'mois' ? loadFrom + new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() - 1 : rangeTo
+  useEffect(() => {
+    if (!API_MODE) return
+    let live = true
+    ensureAgenda(loadFrom, loadTo)
+      .catch((e) => live && toast(errorMessage(e)))
+      .finally(() => {
+        loadedOnce = true
+        if (live) setLoading(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [loadFrom, loadTo])
   const connectedHint = user && reps.some((r) => r.id === user.repId)
 
   return (

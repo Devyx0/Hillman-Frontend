@@ -53,6 +53,8 @@ export type JobRecord = Job & {
   quoteId?: string
   /** Scheduling note (access, parking…), printed on the work order. */
   notes?: string
+  /** API mode: the crew doing the work (« P. Simard »). */
+  crew?: string
 }
 
 export const MATERIAL_STATUSES = ['À commander', 'Commandés', 'Livrés']

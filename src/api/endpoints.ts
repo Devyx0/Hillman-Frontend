@@ -7,7 +7,7 @@ import type {
   ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
-  ApiQuoteTemplate, QuoteTemplateBody, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
+  ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
   ClientFields, ClientType, CreateConsentBody, CreateLeadBody, DownloadLink, ExpertiseStatus, IntakeLeadBody, LeadStage,
   ManualQuoteStatus, MeResponse, Page, QuoteStatus, RefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
 } from './types'
@@ -118,10 +118,43 @@ export const updatePhoto = (id: Uuid, photoId: Uuid, body: { title?: string | nu
 export const removePhoto = (id: Uuid, photoId: Uuid) => http.del<ApiQuote>(`/quotes/${enc(id)}/photos/${enc(photoId)}`)
 
 // ── Documents (PDF) ──────────────────────────────────────────────────────────
-export const generateDocument = (id: Uuid, body: { kind: 'client_quote' | 'quantity_list'; include_costs?: boolean; include_work_prices?: boolean }) =>
-  http.post<{ document: ApiDocument } & DownloadLink>(`/quotes/${enc(id)}/documents`, body)
+export type DocumentOptions = { kind: 'client_quote' | 'quantity_list'; include_costs?: boolean; include_work_prices?: boolean }
+/**
+ * The printable page of a quote (self-contained HTML: logo and photos embedded, Letter page set in CSS). The frontend
+ * prints it to PDF. quantity_list takes no include_* option (400); include_costs is admin / coordination only (403).
+ */
+export const documentHtml = (id: Uuid, o: DocumentOptions) =>
+  request<string>('GET', `/quotes/${enc(id)}/documents/html`, {
+    query: o.kind === 'client_quote' ? { kind: o.kind, include_costs: !!o.include_costs, include_work_prices: !!o.include_work_prices } : { kind: o.kind },
+  })
+/**
+ * Store the PDF the frontend printed (multipart, 25 MB max) with the same options; the server keeps its own HTML copy
+ * next to it. The text fields go BEFORE the file (fields after the file are ignored).
+ */
+export function uploadDocument(id: Uuid, o: DocumentOptions, pdf: Blob) {
+  const form = new FormData()
+  form.append('kind', o.kind)
+  form.append('include_costs', String(o.kind === 'client_quote' && !!o.include_costs))
+  form.append('include_work_prices', String(o.kind === 'client_quote' && !!o.include_work_prices))
+  form.append('file', pdf, `${o.kind}.pdf`)
+  return request<{ document: ApiDocument } & DownloadLink>('POST', `/quotes/${enc(id)}/documents`, { body: form })
+}
 export const listDocuments = (id: Uuid) => http.get<ApiDocument[]>(`/quotes/${enc(id)}/documents`)
-export const downloadDocument = (documentId: Uuid) => http.get<DownloadLink>(`/documents/${enc(documentId)}/download`)
+/** Signed link to the stored PDF, or (file=html) to the server's HTML copy (served as plain text: fetch and show it). */
+export const downloadDocument = (documentId: Uuid, file: 'pdf' | 'html' = 'pdf') => http.get<DownloadLink>(`/documents/${enc(documentId)}/download`, { file })
+
+// ── Agenda (appointments) ────────────────────────────────────────────────────
+/** from / to: ISO with offset, 93 days max (required unless quote, client or lead). Cancelled ones only with status=cancelled. */
+export const listAppointments = (
+  q: { from?: string; to?: string; kind?: 'visit' | 'work_day'; company?: Uuid; rep?: Uuid; type?: AppointmentType; status?: AppointmentStatus; quote?: Uuid; client?: Uuid; lead?: Uuid },
+) => http.get<ApiAppointment[]>('/appointments', q)
+export const getAppointment = (id: Uuid) => http.get<ApiAppointment>(`/appointments/${enc(id)}`)
+/** 409 SCHEDULE_CONFLICT (details.conflicts) when the rep is busy: resend with force: true to book anyway. */
+export const createAppointment = (body: AppointmentBody & { type: AppointmentType; starts_at: string; ends_at: string }) => http.post<ApiAppointment>('/appointments', body)
+/** To cancel: { status: 'cancelled' }. */
+export const updateAppointment = (id: Uuid, body: AppointmentBody) => http.patch<ApiAppointment>(`/appointments/${enc(id)}`, body)
+/** Only for entries made by mistake; cancel otherwise. */
+export const deleteAppointment = (id: Uuid) => http.del(`/appointments/${enc(id)}`)
 
 // ── Consents (Loi 25 / CASL) ─────────────────────────────────────────────────
 export const listConsents = (clientId: Uuid) => http.get<ApiConsents>(`/clients/${enc(clientId)}/consents`)
