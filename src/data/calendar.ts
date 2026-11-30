@@ -9,11 +9,60 @@
 import { APPOINTMENTS, CLIENTS, JOBS, QUOTES, type Appointment, type CompanyId, type Job, type Quote } from './mock'
 import { commit, quoteByNo } from './store'
 import { depositStep, quoteSchedule } from './quote-builder'
+import { API_MODE } from '../api/config'
 
 // ── Dates ───────────────────────────────────────────────────────────────────
-/** Day 0 of the mock calendar (Sunday 18 October 2026). */
-const BASE = { y: 2026, m: 9, d: 18 }
 const pad2 = (n: number) => String(n).padStart(2, '0')
+/**
+ * The agenda's time zone: the companies are in Québec, so appointments show at Québec time whatever the device's
+ * zone (an 8 h visit is 8 h for everyone, also on a laptop set to another zone).
+ */
+export const AGENDA_TZ = 'America/Toronto'
+const tzFormat = new Intl.DateTimeFormat('en-CA', { timeZone: AGENDA_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+/** Wall-clock date and time of an instant in the agenda's zone. */
+export function agendaClock(at: Date | number = Date.now()) {
+  const p = Object.fromEntries(tzFormat.formatToParts(at).map((x) => [x.type, x.value]))
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, min: Number(p.minute), s: Number(p.second) }
+}
+/** Minutes the agenda's zone is ahead of UTC at an instant (-300 in winter, -240 in summer). */
+function agendaOffset(ts: number) {
+  const c = agendaClock(ts)
+  return Math.round((Date.UTC(c.y, c.m - 1, c.d, c.h, c.min, c.s) - Math.floor(ts / 1000) * 1000) / 60000)
+}
+/** The instant of a wall-clock time in the agenda's zone, as ISO 8601 with its offset ("2026-12-07T09:00:00-05:00"). */
+export function agendaInstant(y: number, m: number, d: number, h: number, min: number): string {
+  const wall = Date.UTC(y, m - 1, d, h, min)
+  let off = agendaOffset(wall - agendaOffset(wall) * 60000)
+  // Around a clock change the first guess can be an hour off: settle on the offset of the result.
+  off = agendaOffset(wall - off * 60000)
+  const sign = off >= 0 ? '+' : '-'
+  const a = Math.abs(off)
+  const w = new Date(wall)
+  return `${w.getUTCFullYear()}-${pad2(w.getUTCMonth() + 1)}-${pad2(w.getUTCDate())}T${pad2(w.getUTCHours())}:${pad2(w.getUTCMinutes())}:00${sign}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`
+}
+
+/**
+ * Day 0 of the calendar. Demo data: Sunday 18 October 2026 (today = day 2). With the backend: the Sunday of the
+ * current week in Québec, so « today » is the real date there (day 0–6) and the agenda opens on this week.
+ */
+/** Today's day of the week in Québec (0 = Sunday). */
+const QC_DOW = API_MODE ? (() => {
+  const c = agendaClock()
+  return new Date(Date.UTC(c.y, c.m - 1, c.d)).getUTCDay()
+})() : 0
+const BASE = API_MODE
+  ? (() => {
+      const c = agendaClock()
+      return { y: c.y, m: c.m - 1, d: c.d - QC_DOW }
+    })()
+  : { y: 2026, m: 9, d: 18 }
+/** Day index of today. */
+export const TODAY_DAY = API_MODE ? QC_DOW : 2
+/** The current hour (decimal) in the agenda's zone. */
+export const agendaNowHour = () => {
+  const c = agendaClock()
+  return c.h + c.min / 60
+}
 
 /** Calendar date for a day index. */
 export const dayDate = (day: number) => new Date(BASE.y, BASE.m, BASE.d + day, 12)
@@ -42,6 +91,8 @@ export type JobRecord = Job & {
   quoteId?: string
   /** Scheduling note (access, parking…), printed on the work order. */
   notes?: string
+  /** API mode: the crew doing the work (« P. Simard »). */
+  crew?: string
 }
 
 export const MATERIAL_STATUSES = ['À commander', 'Commandés', 'Livrés']

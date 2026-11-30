@@ -9,6 +9,11 @@ import { COMPANY_PROFILES } from '../catalogue/data'
 import { t, type Lang } from '../../i18n'
 import { LanguageSwitch, useLanguage } from '../../i18n/LanguageProvider'
 import { cn } from '../../lib/utils'
+import { API_MODE } from '../../api/config'
+import { getSession } from '../../api/auth'
+import * as api from '../../api/endpoints'
+import { refreshQuote } from '../../data/api-sync'
+import { useAuth } from '../../auth/AuthContext'
 
 type LoadState = 'loading' | 'error' | 'ready'
 
@@ -24,8 +29,10 @@ export function usePortalQuote(no?: string) {
   const fail = params.get('demo') === 'erreur'
   const [state, setState] = useState<LoadState>('loading')
   const [attempt, setAttempt] = useState(0)
+  const { status } = useAuth()
 
   useEffect(() => {
+    if (API_MODE) return
     let alive = true
     setState('loading')
     request(() => quoteByNo(no), { ms: 500, fail: fail && attempt === 0 })
@@ -35,6 +42,39 @@ export function usePortalQuote(no?: string) {
       alive = false
     }
   }, [no, fail, attempt])
+
+  // API mode (staff preview): wait until the signed-in user's data is on screen, then make sure this quote is
+  // there and current. A quote not in the loaded lists yet (first load still streaming, or an older one) is
+  // fetched directly, so the preview never flashes « code introuvable » before showing the quote.
+  useEffect(() => {
+    if (!API_MODE) return
+    if (status === 'loading') {
+      setState('loading')
+      return
+    }
+    let alive = true
+    setState('loading')
+    ;(async () => {
+      if (!no || !getSession()) return
+      const known = quoteByNo(no)
+      if (known) {
+        // On screen already (possibly from this device's saved copy): show it now, refresh it quietly.
+        if (alive) setState('ready')
+        await refreshQuote(known.id).catch(() => undefined)
+        return
+      }
+      const digits = no.replace(/\D/g, '')
+      let hit = (await api.listQuotes({ search: no, limit: 20 })).items.find((x) => x.display_number === no)
+      if (!hit && digits && digits !== no) hit = (await api.listQuotes({ search: digits, limit: 20 })).items.find((x) => x.display_number === no)
+      if (hit) await refreshQuote(hit.id)
+    })().then(
+      () => alive && setState('ready'),
+      () => alive && setState('error'),
+    )
+    return () => {
+      alive = false
+    }
+  }, [no, status, attempt])
 
   const retry = useCallback(() => setAttempt((a) => a + 1), [])
   const quote = state === 'ready' ? quoteByNo(no) : undefined

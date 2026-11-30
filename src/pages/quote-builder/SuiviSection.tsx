@@ -237,17 +237,32 @@ function Payments({ b }: { b: Builder }) {
   )
 }
 
-/** Decision, follow-ups, payments and real profit — everything after the quote is sent. */
-export function SuiviSection({ b }: { b: Builder }) {
+/**
+ * Decision, follow-ups, payments and real profit — everything after the quote is sent. `payments: false` leaves the
+ * payments out (the API quote screen shows them in their own tab, see PaymentsSection).
+ */
+export function SuiviSection({ b, payments = true }: { b: Builder; payments?: boolean }) {
   return (
-    <BuilderSection id="suivi" title={t('Suivi et paiements')}>
+    <BuilderSection id="suivi" title={payments ? t('Suivi et paiements') : t('Suivi')}>
       <div className="grid lg:grid-cols-2 gap-4 [&>*]:min-w-0">
         <Decision b={b} />
         <FollowUps b={b} />
-        <div className="lg:col-span-2">
-          <Payments b={b} />
-        </div>
+        {payments && (
+          <div className="lg:col-span-2">
+            <Payments b={b} />
+          </div>
+        )}
       </div>
+      {payments && b.canProfit && <ActualProfit b={b} />}
+    </BuilderSection>
+  )
+}
+
+/** Payments received and the real profit, on their own (API quote screen: « Paiements » tab). */
+export function PaymentsSection({ b }: { b: Builder }) {
+  return (
+    <BuilderSection id="paiements" title={t('Paiements')}>
+      <Payments b={b} />
       {b.canProfit && <ActualProfit b={b} />}
     </BuilderSection>
   )

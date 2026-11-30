@@ -91,7 +91,7 @@ export function FormulaireSection({ b }: { b: Builder }) {
             </div>
           </Field>
           <Field label={t('Échelles')}>
-            <input type="number" min={0} className="form-input tnum max-w-[120px]" value={g.ladders} onChange={(e) => set({ ladders: Number(e.target.value) })} />
+            <input type="number" min={0} className="form-input tnum max-w-[120px]" value={g.ladders} step={1} onChange={(e) => set({ ladders: Math.max(0, Math.trunc(Number(e.target.value))) })} />
           </Field>
           <Field label={t('Gouttières existantes')}>
             <label className="flex items-center gap-2 text-sm text-ink-secondary h-9">
@@ -121,13 +121,13 @@ export function FormulaireSection({ b }: { b: Builder }) {
                       <input className="form-input h-9" value={t(f.label)} onChange={(e) => setFace(i, { label: e.target.value })} aria-label={t('Nom du côté')} />
                     </td>
                     <td className="py-1.5 px-1 w-28">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.gutter || ''} placeholder="0" onChange={(e) => setFace(i, { gutter: Number(e.target.value) })} aria-label={t('Gouttières {side}', { side: t(f.label) })} />
+                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.gutter || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { gutter: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Gouttières {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 px-1 w-24">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downspouts || ''} placeholder="0" onChange={(e) => setFace(i, { downspouts: Number(e.target.value) })} aria-label={t('Descentes {side}', { side: t(f.label) })} />
+                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downspouts || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downspouts: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Descentes {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 px-1 w-28">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downLen || ''} placeholder="0" onChange={(e) => setFace(i, { downLen: Number(e.target.value) })} aria-label={t('Longueur des descentes {side}', { side: t(f.label) })} />
+                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downLen || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downLen: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Longueur des descentes {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 pl-1 w-9">
                       <button onClick={() => set({ faces: g.faces.filter((_, k) => k !== i) })} className="p-1.5 rounded-md text-ink-faint hover:text-tone-critical-ink hover:bg-tone-critical-soft" aria-label={t('Retirer ce côté')}>

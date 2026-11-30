@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Mail, MessageSquare, Pause, Play, Plus, Search, Tags, Trash2, UserCog, Workflow, X, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Play, Plus, Search, Tags, Trash2, UserCog, Workflow, X, Zap } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
-import { FilterBar, FilterField, Select } from '../components/filters'
+import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { MultiSelect } from '../components/multi-select'
 import { ComposeDrawer, type MessageCtx, type MessageKind } from '../components/messaging'
 import { StatusPicker } from '../components/quote-shared'
@@ -132,7 +132,8 @@ export default function Quotes() {
   const [compose, setCompose] = useState<{ kind: MessageKind; ctx: MessageCtx } | null>(null)
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading')
+  // API mode: the lists are already in memory (cached on this device and refreshed in the background).
+  const [load, setLoad] = useState<'loading' | 'ready' | 'error'>(API_MODE ? 'ready' : 'loading')
   const bulk = useChangeStatus({ via: 'liste' })
 
   // Debounce typing so the list doesn't reload on every key.
@@ -144,6 +145,7 @@ export default function Quotes() {
   // Simulated fetch on first load and whenever the filters change (`?erreur=1` fails the first try).
   const filterKey = JSON.stringify([view, dq, statuses, company, rep, source, period, scope])
   useEffect(() => {
+    if (API_MODE) return
     let live = true
     setLoad('loading')
     request(null, { ms: 350, fail: forceError && attempt === 0 }).then(
@@ -271,6 +273,22 @@ export default function Quotes() {
     toast(ids.length > 1 ? t('{n} soumissions supprimées', { n: ids.length }) : t('Soumission supprimée'))
   }
 
+  // The panel's single-choice fields; '' = the default (all, or the last 90 days for the period).
+  const repChoices = API_MODE ? scopeReps(scope) : REPS.filter((r) => r.id !== 'hpe' && (group || r.company === scope))
+  const filterFields: FilterField[] = [
+    ...(group && myCompanies.length > 1 ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.filter((c) => myCompanies.includes(c.id)).map((c) => ({ value: c.id as string, label: c.name })) }] : []),
+    ...(viewAll ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: repChoices.map((r) => ({ value: r.id, label: r.name })) }] : []),
+    { key: 'source', label: 'Source', all: 'Toutes les sources', options: (API_MODE ? LEAD_SOURCES.map((x) => x.name) : SOURCES).map((x) => ({ value: x, label: t(x) })) },
+    { key: 'period', label: 'Période', all: '90 derniers jours', options: [{ value: '7', label: t('7 derniers jours') }, { value: '30', label: t('30 derniers jours') }, { value: 'all', label: t('Depuis 2015') }] },
+  ]
+  const filterValues: FilterValues = { company: company === 'all' ? '' : company, rep: rep === 'all' ? '' : rep, source: source === 'all' ? '' : source, period: period === '90' ? '' : period }
+  const applyFilterValues = (v: FilterValues) => {
+    setCompany(v.company || 'all')
+    setRep(v.rep || 'all')
+    setSource(v.source || 'all')
+    setPeriod(v.period || '90')
+  }
+
   const sortHead = (k: SortKey, children: string, className?: string) => (
     <th className={cn('th px-2.5', className)} aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
       <button onClick={() => sortBy(k)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort.key === k && 'text-ink')}>
@@ -300,12 +318,13 @@ export default function Quotes() {
         }
       />
       <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-3')}>
-        <Stat label={t('En attente')} value={moneyShort(pending.reduce((n, q) => n + q.amount, 0))} />
-        <Stat label={t('Taux de signature')} value={pct(signRate)} />
-        <Stat label={t('Ouvertes, sans réponse')} value={num(openedNoReply)} />
-        {costs && <Stat label={t('Marge moyenne')} value={pct(avgMargin)} />}
+        <Stat iconSide icon={Hourglass} label={t('En attente')} value={moneyShort(pending.reduce((n, q) => n + q.amount, 0))} />
+        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={pct(signRate)} />
+        <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={num(openedNoReply)} />
+        {costs && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>
-      <div className="flex flex-col 2xl:flex-row 2xl:items-center gap-3">
+      {/* One line: views, search, filters (status, company, rep, source, period in one panel). */}
+      <div className="flex flex-col xl:flex-row xl:items-center gap-3">
         <Tabs
           value={view}
           onChange={(v) => {
@@ -314,53 +333,45 @@ export default function Quotes() {
           }}
           tabs={views.map((v) => ({ value: v.value, label: t(v.label), count: scoped.filter((q) => v.test(q, me)).length }))}
         />
-        <div className="relative 2xl:ml-auto 2xl:w-80 md:max-w-md">
-          <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher une soumission')} />
+        <div className="flex items-center gap-2 xl:ml-auto xl:w-[28rem] min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher une soumission')} />
+          </div>
+          <FilterPopover
+            align="right"
+            fields={filterFields}
+            value={filterValues}
+            onChange={applyFilterValues}
+            extraActive={statuses.length ? 1 : 0}
+            onResetExtra={() => setStatuses([])}
+            extra={
+              <div>
+                <span className="label-caps block mb-1">{t('Statut')}</span>
+                <MultiSelect values={statuses} onChange={setStatuses} options={STATUS_DEFS.map((s) => ({ value: s.name, label: t(s.name) }))} allLabel={t('Tous les statuts')} className="w-full" />
+              </div>
+            }
+          />
         </div>
       </div>
-      <FilterBar>
-        <FilterField label={t('Statut')}>
-          <MultiSelect values={statuses} onChange={setStatuses} options={STATUS_DEFS.map((s) => ({ value: s.name, label: t(s.name) }))} allLabel={t('Tous les statuts')} className="md:w-48" />
-        </FilterField>
-        {group && myCompanies.length > 1 && (
-          <FilterField label={t('Compagnie')}>
-            <Select value={company} onChange={setCompany} options={[{ value: 'all', label: t('Toutes') }, ...COMPANIES.filter((c) => myCompanies.includes(c.id)).map((c) => ({ value: c.id as string, label: c.name }))]} className="md:w-44" />
-          </FilterField>
-        )}
-        {viewAll && (
-          <FilterField label={t('Représentant')}>
-            <Select
-              value={rep}
-              onChange={setRep}
-              options={[{ value: 'all', label: t('Tous') }, ...(API_MODE ? scopeReps(scope) : REPS.filter((r) => r.id !== 'hpe' && (group || r.company === scope))).map((r) => ({ value: r.id, label: r.name, icon: <RepAvatar id={r.id} size="xs" /> }))]}
-              className="md:w-48"
-            />
-          </FilterField>
-        )}
-        <FilterField label={t('Source')}>
-          <Select value={source} onChange={setSource} options={[{ value: 'all', label: t('Toutes') }, ...(API_MODE ? LEAD_SOURCES.map((x) => x.name) : SOURCES).map((s) => ({ value: s, label: t(s) }))]} className="md:w-40" />
-        </FilterField>
-        <FilterField label={t('Période')}>
-          <Select
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: '7', label: t('7 derniers jours') },
-              { value: '30', label: t('30 derniers jours') },
-              { value: '90', label: t('90 derniers jours') },
-              { value: 'all', label: t('Depuis 2015') },
-            ]}
-            className="md:w-44"
-          />
-        </FilterField>
-        {filtered ? (
-          <button onClick={clearFilters} className="btn btn-xs btn-ghost self-end mb-1">
-            <X className="w-3.5 h-3.5" />
-            {t('Effacer')}
-          </button>
-        ) : null}
-      </FilterBar>
+      {(statuses.length > 0 || filterFields.some((f) => filterValues[f.key])) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {statuses.length > 0 && (
+            <span className="inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-full bg-primary-wash text-primary-press text-xs font-semibold">
+              {t('Statut')} : {statuses.map((x) => t(x)).join(', ')}
+              <button type="button" onClick={() => setStatuses([])} className="p-0.5 rounded-full hover:bg-white/60" aria-label={t('Retirer le filtre {name}', { name: t('Statut') })}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
+          <FilterChips fields={filterFields} value={filterValues} onChange={applyFilterValues} />
+          {statuses.length > 0 && !filterFields.some((f) => filterValues[f.key]) && (
+            <button type="button" onClick={() => setStatuses([])} className="text-xs font-semibold text-ink-mute hover:text-ink">
+              {t('Tout effacer')}
+            </button>
+          )}
+        </div>
+      )}
       <div className="bg-white rounded-xl shadow-card overflow-hidden">
         {selected.size > 0 ? (
           <div className="px-4 py-2.5 bg-ink text-white flex flex-wrap items-center gap-2">
@@ -463,7 +474,7 @@ export default function Quotes() {
           </Empty>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className={cn('w-full', costs ? 'min-w-[1040px]' : 'min-w-[960px]')}>
+            <table className={cn('w-full', costs ? 'min-w-[1240px]' : 'min-w-[1160px]')}>
               <thead className="bg-sand/60 border-b border-hairline">
                 <tr>
                   <th className="th px-2.5 w-10">
@@ -471,6 +482,7 @@ export default function Quotes() {
                   </th>
                   {sortHead('date', t('No'))}
                   {sortHead('client', t('Client'))}
+                  <th className="th px-2.5">{t('Courriel')}</th>
                   {group && <th className="th px-2.5">{t('Compagnie')}</th>}
                   <th className="th px-2.5">{t('Repr.')}</th>
                   {sortHead('amount', t('Montant'), 'text-right')}
@@ -500,8 +512,25 @@ export default function Quotes() {
                       </td>
                       <td className="td px-2.5">
                         <p className="font-semibold text-ink truncate max-w-[190px]">{clientName(q)}</p>
-                        <p className="text-2xs text-ink-mute truncate max-w-[190px]">{q.city}</p>
+                        {(() => {
+                          const c = clientById(q.clientId)
+                          const address = [c ? [c.no, c.street].filter(Boolean).join(' ') : '', c?.city || q.city].filter(Boolean).join(', ')
+                          return address ? (
+                            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="block text-2xs text-ink-mute hover:text-primary-press hover:underline truncate max-w-[190px]" title={t('Ouvrir dans Google Maps')}>
+                              {address}
+                            </a>
+                          ) : null
+                        })()}
                         {dq.trim().length >= 3 && note && fold(note).includes(fold(dq.trim())) && <p className="text-2xs text-primary-press truncate max-w-[170px]">{t('« {message} »', { message: t(note) })}</p>}
+                      </td>
+                      <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
+                        {clientById(q.clientId)?.email ? (
+                          <a href={`mailto:${clientById(q.clientId)!.email}`} className="text-xs text-ink-secondary hover:text-primary-press hover:underline truncate block max-w-[200px]" title={clientById(q.clientId)!.email}>
+                            {clientById(q.clientId)!.email}
+                          </a>
+                        ) : (
+                          <span className="text-xs text-ink-faint">—</span>
+                        )}
                       </td>
                       {group && (
                         <td className="td px-2.5">

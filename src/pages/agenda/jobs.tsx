@@ -39,6 +39,9 @@ import { toast } from '../../lib/toast'
 import { cn, formatHour, money } from '../../lib/utils'
 import { locale, t } from '../../i18n'
 import { agendaReps, TODAY_INDEX } from './calendar'
+import { API_MODE } from '../../api/config'
+import { errorMessage } from '../../api/http'
+import { cancelAppointment, saveAbsence, saveWorkDays } from '../../data/agenda-api'
 
 /** "lun. 21 oct." */
 export const shortDay = (day: number) => dayDate(day).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
@@ -60,7 +63,14 @@ export function JobDrawer({ job, onClose, onSchedule, onWorkOrder }: { job: JobR
   const remove = async () => {
     const ok = await confirmAction({ title: t('Retirer ce travail du calendrier?'), body: t('{client} · {no} retourne dans « À planifier ».', { client: job.client, no: job.quoteNo }), confirmLabel: t('Retirer'), danger: true })
     if (!ok) return
-    unscheduleJob(job.id)
+    if (API_MODE) {
+      // The work day is cancelled on the server; the signed quote shows again in « À planifier ».
+      try {
+        await cancelAppointment(job.id)
+      } catch (e) {
+        return toast(errorMessage(e))
+      }
+    } else unscheduleJob(job.id)
     toast(t('Travail retiré du calendrier'))
     onClose()
   }
@@ -110,6 +120,12 @@ export function JobDrawer({ job, onClose, onSchedule, onWorkOrder }: { job: JobR
             <div>
               <p className="label-caps mb-1">{t('Dépôt')}</p>
               <Badge tone={job.deposit ? 'good' : 'warn'}>{job.deposit ? t('Reçu') : t('Non reçu')}</Badge>
+            </div>
+          )}
+          {job.crew && (
+            <div>
+              <p className="label-caps mb-1">{t('Équipe')}</p>
+              <p className="font-semibold text-ink">{job.crew}</p>
             </div>
           )}
           {job.weather && (
@@ -185,11 +201,27 @@ function ScheduleForm({ target, onClose, onSaved }: { target: ScheduleTarget; on
   const [materials, setMaterials] = useState(job?.materials ?? 'À commander')
   const [deposit, setDeposit] = useState(job?.deposit ?? false)
   const [notes, setNotes] = useState(job?.notes ?? '')
+  const [crew, setCrew] = useState(job?.crew ?? '')
   const title = job ? `${job.client} · ${job.quoteNo}` : `${fullName(clientById(quote!.clientId)!)} · ${quote!.no}`
   const startDay = start ? dayFromIso(start) : TODAY_INDEX
 
-  const save = () => {
-    const saved = scheduleJob({ jobId: job?.id, quoteId: quote?.id, startDay, days, weather, materials, deposit, notes })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const save = async () => {
+    if (busy) return
+    let saved: JobRecord | undefined
+    if (API_MODE) {
+      // Work days: on a signed quote (422 otherwise), no representative, the crew in crew_label.
+      setBusy(true)
+      setError('')
+      try {
+        saved = await saveWorkDays({ jobId: job?.id, quoteId: quote?.id ?? job?.quoteId, startDay, days, crew, notes, materials, deposit, weather })
+      } catch (e) {
+        return setError(errorMessage(e))
+      } finally {
+        setBusy(false)
+      }
+    } else saved = scheduleJob({ jobId: job?.id, quoteId: quote?.id, startDay, days, weather, materials, deposit, notes })
     if (!saved) return
     toast(t('{client} planifié · {when}', { client: saved.client, when: shortDay(startDay) }))
     onSaved(saved)
@@ -225,6 +257,11 @@ function ScheduleForm({ target, onClose, onSaved }: { target: ScheduleTarget; on
             </Field>
           </div>
           {start && <p className="text-xs text-ink-mute -mt-2">{dayRange(startDay, days)}</p>}
+          {API_MODE && (
+            <Field label={t('Équipe')}>
+              <input className="form-input" value={crew} placeholder={t('Ex. : Équipe P. Simard')} onChange={(e) => setCrew(e.target.value)} />
+            </Field>
+          )}
           <Field label={t('Météo')}>
             <input className="form-input" value={weather} placeholder={t('Ex. : Pluie 60 % jeudi — prévoir bâches')} onChange={(e) => setWeather(e.target.value)} />
           </Field>
@@ -245,7 +282,8 @@ function ScheduleForm({ target, onClose, onSaved }: { target: ScheduleTarget; on
             <textarea rows={3} className="form-input h-auto py-2.5" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('Accès, stationnement, chien, code de porte…')} />
             <span className="text-xs text-ink-mute">{t('Imprimées sur le bon de travail.')}</span>
           </Field>
-          <button className="btn btn-md btn-primary w-full" disabled={!start} onClick={save}>
+          {error && <Notice tone="critical">{error}</Notice>}
+          <button className="btn btn-md btn-primary w-full" disabled={!start || busy} onClick={() => void save()}>
             <CalendarCheck2 className="w-4 h-4" />
             {t('Planifier')}
           </button>
@@ -290,9 +328,21 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
   const len = partial ? 1 : days
   const affected = APPOINTMENTS.filter((a) => a.repId === repId && a.type !== 'Non dispo' && a.day >= day && a.day < day + len && (!partial || (a.start < fromHhmm(to) && a.end > fromHhmm(from))))
 
-  const save = () => {
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (busy) return
     const fields = { repId, reason, day, days: len, start: partial ? fromHhmm(from) : undefined, end: partial ? fromHhmm(to) : undefined, note: note.trim() || undefined }
-    if (editing) updateAbsence(editing.id, fields)
+    if (API_MODE) {
+      // An absence is an appointment of type « unavailable » on the rep's agenda.
+      setBusy(true)
+      try {
+        await saveAbsence({ ...fields, editingId: editing?.id, scope })
+      } catch (e) {
+        return toast(errorMessage(e))
+      } finally {
+        setBusy(false)
+      }
+    } else if (editing) updateAbsence(editing.id, fields)
     else addAbsence(fields)
     toast(editing ? t('Absence mise à jour') : t('Absence ajoutée · {name}', { name: absenceRepName(fields) }))
     onClose()
@@ -300,7 +350,13 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
   const remove = async () => {
     if (!editing) return
     if (!(await confirmAction({ title: t('Supprimer cette absence?'), body: `${absenceRepName(editing)} · ${dayRange(editing.day, editing.days)}`, confirmLabel: t('Supprimer'), danger: true }))) return
-    removeAbsence(editing.id)
+    if (API_MODE) {
+      try {
+        await cancelAppointment(editing.id)
+      } catch (e) {
+        return toast(errorMessage(e))
+      }
+    } else removeAbsence(editing.id)
     toast(t('Absence supprimée'))
     onClose()
   }
@@ -366,7 +422,7 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
         {partial && fromHhmm(to) <= fromHhmm(from) && <Notice tone="critical">{t('L’heure de fin doit être après l’heure de début.')}</Notice>}
         {canEdit && (
           <div className="flex gap-2">
-            <button className="btn btn-md btn-primary flex-1" disabled={!repId || !start || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={save}>
+            <button className="btn btn-md btn-primary flex-1" disabled={busy || !repId || !start || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={() => void save()}>
               <Ban className="w-4 h-4" />
               {t('Enregistrer')}
             </button>

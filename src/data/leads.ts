@@ -1,3 +1,4 @@
+import { findIndexed } from './indexed'
 import { Globe, Megaphone, MessageCircle, PhoneIncoming, Search, Bot, Users } from 'lucide-react'
 import { createElement } from 'react'
 import type { Icon } from '../components/ui'
@@ -38,7 +39,7 @@ export type LeadRecord = Lead & {
 
 /** All leads (mockup: `Md`). Same array as `LEADS` in mock.ts: mutate only through the store. */
 export const ALL_LEADS: LeadRecord[] = LEADS
-export const leadById = (id?: string) => ALL_LEADS.find((l) => l.id === id)
+export const leadById = (id?: string) => findIndexed(ALL_LEADS, 'id', (l) => l.id, id)
 
 interface LeadProfile {
   address: string

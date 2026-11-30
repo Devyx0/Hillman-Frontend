@@ -3,7 +3,7 @@
  * download) and the change history (admin).
  */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowRightLeft, Camera, CircleDollarSign, Download, FileText, History, ImageOff, LoaderCircle, Merge, PenLine, Pencil, Plus, Send, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Camera, CircleDollarSign, Download, Eye, FileText, Printer, History, ImageOff, LoaderCircle, Merge, PenLine, Pencil, Plus, Send, Star, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { STATUS_FR, REFUSAL_FR, localDate } from '../../../api/mappers'
@@ -13,6 +13,8 @@ import { openDocument } from '../../../components/client-api'
 import { BuilderSection } from '../../../components/quote-shared'
 import { confirmAction, ErrorState, SkeletonRows } from '../../../components/states'
 import { Avatar, Empty } from '../../../components/ui'
+import { htmlToPdf, printHtml } from '../../../lib/quote-pdf'
+import { PrintPreview } from '../../../components/PrintPreview'
 import { sourceById } from '../../../data/api-sync'
 import { TODAY, repById } from '../../../data/mock'
 import type { QuotePhoto, Shape } from '../../../data/quote-builder'
@@ -178,7 +180,10 @@ export function ApiDocumentsSection({ s }: { s: S }) {
   const [docs, setDocs] = useState<{ status: 'loading' | 'ready' | 'error'; rows: ApiDocument[] }>({ status: 'loading', rows: [] })
   const [attempt, setAttempt] = useState(0)
   const [opts, setOpts] = useState({ workPrices: false, costs: false })
+  /** Which action runs: « print:client_quote », « save:quantity_list »… */
   const [busy, setBusy] = useState<string | null>(null)
+  /** The stored copy shown in the print preview (html null while it loads). */
+  const [preview, setPreview] = useState<{ doc: ApiDocument; html: string | null } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -191,17 +196,36 @@ export function ApiDocumentsSection({ s }: { s: S }) {
     }
   }, [quote.id, attempt])
 
-  const generate = async (kind: 'client_quote' | 'quantity_list') => {
+  // quantity_list takes no option (400 otherwise); costs only for admin / coordination (403 for a representative).
+  const optionsFor = (kind: 'client_quote' | 'quantity_list'): api.DocumentOptions =>
+    kind === 'client_quote' ? { kind, include_work_prices: opts.workPrices, include_costs: costView && opts.costs } : { kind }
+
+  /** The browser's print dialog on the page the API renders (« Enregistrer en PDF » gives the best quality). */
+  const print = async (kind: 'client_quote' | 'quantity_list') => {
     if (busy) return
-    setBusy(kind)
-    // Open the tab during the click (pop-up blockers), then point it at the PDF once rendered.
+    setBusy(`print:${kind}`)
+    try {
+      await printHtml(await api.documentHtml(quote.id, optionsFor(kind)))
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Makes the PDF here, stores it on the quote (with the server's HTML copy), then opens the stored file. */
+  const save = async (kind: 'client_quote' | 'quantity_list') => {
+    if (busy) return
+    setBusy(`save:${kind}`)
+    // Open the tab during the click (pop-up blockers), then point it at the stored PDF.
     const win = window.open('', '_blank')
     try {
-      const r = await api.generateDocument(quote.id, kind === 'client_quote' ? { kind, include_work_prices: opts.workPrices, include_costs: costView && opts.costs } : { kind })
+      const o = optionsFor(kind)
+      const pdf = await htmlToPdf(await api.documentHtml(quote.id, o))
+      const r = await api.uploadDocument(quote.id, o, pdf)
       if (win) win.location.href = r.url
-      else window.location.href = r.url
       setDocs((d) => ({ status: 'ready', rows: [r.document, ...d.rows] }))
-      toast(t('PDF généré'))
+      toast(t('PDF enregistré sur la soumission'))
     } catch (e) {
       win?.close()
       toast(errorMessage(e))
@@ -210,48 +234,86 @@ export function ApiDocumentsSection({ s }: { s: S }) {
     }
   }
 
+  /** Opens the print preview at once (spinner), then loads the server's HTML copy (served as plain text) into it. */
+  const showHtml = async (d: ApiDocument) => {
+    setPreview({ doc: d, html: null })
+    try {
+      const { url } = await api.downloadDocument(d.id, 'html')
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(t('Copie HTML introuvable.'))
+      const html = await res.text()
+      setPreview((p) => (p?.doc.id === d.id ? { doc: d, html } : p))
+    } catch (e) {
+      setPreview((p) => (p?.doc.id === d.id ? null : p))
+      toast(errorMessage(e))
+    }
+  }
+  const docTitle = (d: ApiDocument) => `${t(KIND_LABEL[d.kind] ?? d.kind)} ${quote.display_number}`
+  const docOptions = (d: ApiDocument) =>
+    [d.include_work_prices && t('avec prix des travaux'), d.include_costs && t('avec coûtants')].filter(Boolean).join(' · ')
+
+  const actions = (kind: 'client_quote' | 'quantity_list', label: string, hint: string) => (
+    <div className="flex flex-wrap items-center gap-2 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-ink">{label}</p>
+        <p className="text-xs text-ink-mute">{hint}</p>
+      </div>
+      <button className="btn btn-sm btn-secondary" onClick={() => void print(kind)} disabled={!!busy}>
+        {busy === `print:${kind}` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+        {t('Imprimer / PDF')}
+      </button>
+      <button className="btn btn-sm btn-primary" onClick={() => void save(kind)} disabled={!!busy}>
+        {busy === `save:${kind}` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+        {t('Créer et enregistrer')}
+      </button>
+    </div>
+  )
+
   return (
     <BuilderSection id="pdf" title={t('PDF')}>
-      <div className="flex flex-col md:flex-row md:items-end gap-4">
-        <div className="flex-1 space-y-2">
+      <div className="space-y-2 mb-2">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={opts.workPrices} onChange={(e) => setOpts({ ...opts, workPrices: e.target.checked })} className="accent-[var(--color-primary)]" />
+          {t('Avec prix des travaux (prix unitaire et montant des lignes)')}
+        </label>
+        {costView && (
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={opts.workPrices} onChange={(e) => setOpts({ ...opts, workPrices: e.target.checked })} className="accent-[var(--color-primary)]" />
-            {t('Avec prix des travaux (prix unitaire et montant des lignes)')}
+            <input type="checkbox" checked={opts.costs} onChange={(e) => setOpts({ ...opts, costs: e.target.checked })} className="accent-[var(--color-primary)]" />
+            {t('Avec coûtants (page interne : coûts et marge)')}
           </label>
-          {costView && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={opts.costs} onChange={(e) => setOpts({ ...opts, costs: e.target.checked })} className="accent-[var(--color-primary)]" />
-              {t('Avec coûtants (page interne : coûts et marge)')}
-            </label>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button className="btn btn-sm btn-primary" onClick={() => void generate('client_quote')} disabled={!!busy}>
-            {busy === 'client_quote' ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-            {t('Générer la soumission')}
-          </button>
-          <button className="btn btn-sm btn-secondary" onClick={() => void generate('quantity_list')} disabled={!!busy}>
-            {busy === 'quantity_list' ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-            {t('Bon de quantités (sans prix)')}
-          </button>
-        </div>
+        )}
       </div>
+      <div className="divide-y divide-hairline border-y border-hairline">
+        {actions('client_quote', t('Soumission client'), t('Avec les options cochées ci-dessus.'))}
+        {actions('quantity_list', t('Bon de quantités (sans prix)'), t('Quantités et unités seulement.'))}
+      </div>
+      <p className="text-2xs text-ink-mute mt-2">{t('« Imprimer / PDF » ouvre la fenêtre d’impression (choisissez « Enregistrer en PDF »). « Créer et enregistrer » garde une copie du PDF sur la soumission.')}</p>
       <div className="mt-4">
+        <p className="label-caps mb-2">{t('PDF enregistrés')}</p>
         {docs.status === 'loading' && <SkeletonRows rows={2} />}
         {docs.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
-        {docs.status === 'ready' && docs.rows.length === 0 && <p className="text-sm text-ink-mute">{t('Aucun PDF généré pour cette soumission.')}</p>}
+        {docs.status === 'ready' && docs.rows.length === 0 && <p className="text-sm text-ink-mute">{t('Aucun PDF enregistré pour cette soumission.')}</p>}
         {docs.status === 'ready' && docs.rows.length > 0 && (
           <ul className="divide-y divide-hairline rounded-lg border border-hairline">
             {docs.rows.map((d) => (
               <li key={d.id} className="px-3 py-2 flex items-center gap-3">
-                <FileText className="w-4 h-4 text-ink-mute" />
-                <span className="flex-1 min-w-0 text-sm font-semibold truncate">
-                  {t(KIND_LABEL[d.kind] ?? d.kind)} {quote.display_number}
-                  {d.include_work_prices && <span className="ml-2 text-2xs font-normal text-ink-mute">{t('avec prix des travaux')}</span>}
-                  {d.include_costs && <span className="ml-2 text-2xs font-normal text-ink-mute">{t('avec coûtants')}</span>}
-                </span>
+                <FileText className="w-4 h-4 text-ink-mute shrink-0" />
+                {/* The name opens the preview (documents stored with an HTML copy), else the PDF. */}
+                <button
+                  className="flex-1 min-w-0 text-left text-sm font-semibold truncate hover:text-primary-press hover:underline"
+                  onClick={() => (d.html_file_id ? void showHtml(d) : void openDocument(d.id))}
+                  title={d.html_file_id ? t('Aperçu') : t('Télécharger le PDF')}
+                >
+                  {docTitle(d)}
+                  {docOptions(d) && <span className="ml-2 text-2xs font-normal text-ink-mute">{docOptions(d)}</span>}
+                </button>
                 <span className="text-xs text-ink-mute">{when(d.created_at)}</span>
-                <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Télécharger')} onClick={() => void openDocument(d.id)}>
+                {d.html_file_id && (
+                  <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Aperçu')} title={t('Aperçu')} onClick={() => void showHtml(d)}>
+                    <Eye className="w-4 h-4 text-ink-mute" />
+                  </button>
+                )}
+                <button className="p-1.5 rounded hover:bg-sand" aria-label={t('Télécharger le PDF')} title={t('Télécharger le PDF')} onClick={() => void openDocument(d.id)}>
                   <Download className="w-4 h-4 text-ink-mute" />
                 </button>
               </li>
@@ -259,6 +321,15 @@ export function ApiDocumentsSection({ s }: { s: S }) {
           </ul>
         )}
       </div>
+      <PrintPreview
+        open={!!preview}
+        html={preview?.html ?? null}
+        title={preview ? docTitle(preview.doc) : ''}
+        subtitle={preview ? [when(preview.doc.created_at), docOptions(preview.doc)].filter(Boolean).join(' · ') : undefined}
+        onClose={() => setPreview(null)}
+        onPrint={preview?.html ? () => printHtml(preview.html!) : undefined}
+        onDownload={preview ? () => openDocument(preview.doc.id) : undefined}
+      />
     </BuilderSection>
   )
 }

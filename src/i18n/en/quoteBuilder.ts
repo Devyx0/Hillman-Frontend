@@ -409,4 +409,14 @@ export const quoteBuilder: Record<string, string> = {
   "Main-d'œuvre vendue sous la cible ({m})": 'Labour sold below target ({m})',
   'Permis : ni inclus ni exclu dans Travaux': 'Permit: neither included nor excluded in Scope of work',
   'Aucun courriel au dossier client': 'No email on the client file',
+
+  /* ── Print preview ───────────────────────────────────────────────────── */
+  'Zoom arrière': 'Zoom out',
+  'Zoom avant': 'Zoom in',
+  'Taille réelle (⌘0)': 'Actual size (⌘0)',
+  Ajuster: 'Fit',
+  Imprimer: 'Print',
+  'Fermer (Échap)': 'Close (Esc)',
+  'Chargement de l’aperçu…': 'Loading preview…',
+  '⌘/Ctrl + molette ou pincer pour zoomer · Échap pour fermer': '⌘/Ctrl + scroll or pinch to zoom · Esc to close',
 }

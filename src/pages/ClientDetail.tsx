@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, Ban, CalendarDays, Download, Eye, FilePenLine, FileText, History, House, Inbox, Languages, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Smartphone, Tag, Trash2, UserX } from 'lucide-react'
+import { Activity, Archive, Ban, CalendarDays, Download, Eye, FilePenLine, FileText, FolderOpen, History, House, Inbox, Languages, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Settings2, ShieldCheck, Smartphone, StickyNote, Tag, Trash2, UserX } from 'lucide-react'
 import { MessageButton, type MessageCtx } from '../components/messaging'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
@@ -26,6 +26,7 @@ import { toast } from '../lib/toast'
 import { GST, QST, money } from '../lib/utils'
 import { langName, locale, t, tIn, type Lang } from '../i18n'
 import { Dropdown } from '../components/dropdown'
+import { MenuButton, type MenuItem } from '../components/menu'
 
 /** Statuses that count as an open quote (mockup: `x4`). */
 const OPEN_STATUSES = ['En soumission', 'À rappeler', 'Rappel courriel envoyé', 'Client va nous rappeler']
@@ -342,6 +343,11 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const nextStep = isDemo ? { when: t('Mar. 20 oct. · 15 h 00'), whenForClient: tIn(lang, 'Mar. 20 oct. · 15 h 00'), what: t('Revoir le client') } : null
   const address = [[client.no, client.street].filter(Boolean).join(', '), [client.city, client.postal].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '—'
 
+  const actionItems: MenuItem[] = [
+    ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
+    ...(API_MODE && can('delete') && !!client.companyId && roleIn(client.companyId) === 'admin' ? [{ label: t('Supprimer le client'), icon: Trash2, danger: true, onSelect: () => void remove() }] : []),
+  ]
+
   const remove = async () => {
     if (!(await confirmAction({ title: t('Supprimer ce client?'), body: t('La fiche sera retirée des listes. Ses soumissions sont conservées.'), confirmLabel: t('Supprimer'), danger: true }))) return
     try {
@@ -383,10 +389,12 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         }
         actions={
           <>
-            <button onClick={() => toast(t('Appel vers {phone}…', { phone: client.mobile ?? client.phone }))} className="btn btn-sm btn-secondary">
-              <Phone className="w-4 h-4" />
-              {t('Appeler')}
-            </button>
+            {(client.mobile || client.phone) && (
+              <a href={telHref(client.mobile ?? client.phone)} className="btn btn-sm btn-secondary">
+                <Phone className="w-4 h-4" />
+                {t('Appeler')}
+              </a>
+            )}
             {optedOut ? (
               <button disabled className="btn btn-sm btn-secondary" title={t('Ce client a répondu STOP : aucun texto ne peut lui être envoyé.')}>
                 <Ban className="w-4 h-4" />
@@ -396,12 +404,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
             )}
             <MessageButton kind="email" ctx={ctx} label={t('Courriel')} />
-            {API_MODE && (
-              <button onClick={() => setEditing(true)} className="btn btn-sm btn-secondary">
-                <Pencil className="w-4 h-4" />
-                {t('Modifier')}
-              </button>
-            )}
+            {actionItems.length > 0 && <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />}
             <button onClick={() => openCreate('quote', { clientId: client.id, company: API_MODE ? client.companyId : scope !== 'all' ? scope : undefined })} className="btn btn-sm btn-primary">
               <Plus className="w-4 h-4" />
               {t('Créer une soumission')}
@@ -430,19 +433,57 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               {
                 title: t('Coordonnées'),
                 rows: [
-                  { icon: Phone, label: t('Téléphone'), value: client.phone, copy: client.phone },
-                  ...(client.mobile ? [{ icon: Smartphone, label: t('Cellulaire'), value: client.mobile, copy: client.mobile }] : []),
+                  {
+                    icon: Phone,
+                    label: t('Téléphone'),
+                    value: client.phone ? (
+                      <a href={telHref(client.phone)} className="text-primary-press hover:underline tnum">
+                        {client.phone}
+                      </a>
+                    ) : (
+                      '—'
+                    ),
+                    copy: client.phone || undefined,
+                  },
+                  ...(client.mobile
+                    ? [
+                        {
+                          icon: Smartphone,
+                          label: t('Cellulaire'),
+                          value: (
+                            <a href={telHref(client.mobile)} className="text-primary-press hover:underline tnum">
+                              {client.mobile}
+                            </a>
+                          ),
+                          copy: client.mobile,
+                        },
+                      ]
+                    : []),
                   {
                     icon: Mail,
                     label: t('Courriel'),
-                    value: (
-                      <span className="block truncate" title={client.email}>
+                    value: client.email ? (
+                      <a href={`mailto:${client.email}`} className="block truncate text-primary-press hover:underline" title={client.email}>
                         {client.email}
-                      </span>
+                      </a>
+                    ) : (
+                      '—'
                     ),
-                    copy: client.email,
+                    copy: client.email || undefined,
                   },
-                  { icon: MapPin, label: t('Adresse'), value: address, copy: address },
+                  {
+                    icon: MapPin,
+                    label: t('Adresse'),
+                    value:
+                      address !== '—' ? (
+                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" className="text-primary-press hover:underline">
+                          {address}
+                        </a>
+                      ) : (
+                        '—'
+                      ),
+                    copy: address !== '—' ? address : undefined,
+                  },
                 ],
               },
               {
@@ -451,7 +492,10 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   {
                     icon: Languages,
                     label: t('Langue de communication'),
-                    value: (
+                    // With the backend it is changed in « Modifier » (Actions); the demo has no edit form, so it stays here.
+                    value: API_MODE ? (
+                      langName(lang)
+                    ) : (
                       <Dropdown
                         value={lang}
                         onChange={(e) => {
@@ -499,11 +543,11 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               onChange={setTab}
               tabs={[
                 { value: 'conversation', label: t('Conversation'), icon: MessageSquare },
-                { value: 'activite', label: t('Activité') },
-                { value: 'soumissions', label: t('Soumissions'), count: quotes.length },
+                { value: 'activite', label: t('Activité'), icon: Activity },
+                { value: 'soumissions', label: t('Soumissions'), count: quotes.length, icon: FileText },
                 { value: 'logicia', label: t('Historique Logicia'), icon: History },
-                { value: 'notes', label: t('Notes') },
-                { value: 'fichiers', label: t('Fichiers') },
+                { value: 'notes', label: t('Notes'), icon: StickyNote },
+                { value: 'fichiers', label: t('Fichiers'), icon: FolderOpen },
               ]}
             />
             {tab === 'conversation' && <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />}
@@ -629,12 +673,6 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               <RepName id={owner.id} size="md" />
             </SideCard>
             {API_MODE && <ConsentsCard client={client} />}
-            {API_MODE && can('delete') && !!client.companyId && roleIn(client.companyId) === 'admin' && (
-              <button onClick={remove} className="btn btn-sm btn-ghost w-full text-tone-critical-ink">
-                <Trash2 className="w-4 h-4" />
-                {t('Supprimer le client')}
-              </button>
-            )}
           </>
         }
       />
@@ -642,3 +680,6 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
     </Page>
   )
 }
+
+/** "tel:" link for a displayed phone number. */
+const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`

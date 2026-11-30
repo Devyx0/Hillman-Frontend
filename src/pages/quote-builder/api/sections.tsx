@@ -17,6 +17,7 @@ import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
 import { editable, htmlToText, parseMoney, parseQty, textToHtml, type ApiQuoteState } from './useApiQuote'
 import { Dropdown } from '../../../components/dropdown'
+import { AddressPicker, GoogleMapsLink } from '../../../components/address-picker'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
@@ -117,7 +118,24 @@ export function ApiInfosSection({ s }: { s: S }) {
         <Field label={t('Résumé des travaux')} className="sm:col-span-2">
           <input className="form-input" value={f.work_summary} maxLength={300} onChange={(e) => set('work_summary', e.target.value)} placeholder={t('ex. Réfection complète, bardeaux Timberline')} />
         </Field>
-        <p className="label-caps sm:col-span-2 pt-2">{t('Adresse des travaux')}</p>
+        <div className="sm:col-span-2 pt-2 flex items-center justify-between gap-3">
+          <p className="label-caps">{t('Adresse des travaux')}</p>
+          <GoogleMapsLink address={[[quote.site_civic_number, quote.site_street].filter(Boolean).join(' '), quote.site_city, quote.site_postal_code].filter(Boolean).join(', ')} />
+        </div>
+        <div className="sm:col-span-2">
+          <AddressPicker
+            current={[[quote.site_civic_number, quote.site_street].filter(Boolean).join(' '), quote.site_city, quote.site_postal_code].filter(Boolean).join(', ')}
+            onPick={(a) =>
+              form.setValue({
+                ...f,
+                site_civic_number: a.civic || f.site_civic_number,
+                site_street: a.street || f.site_street,
+                site_city: a.city || f.site_city,
+                site_postal_code: a.postal || f.site_postal_code,
+              })
+            }
+          />
+        </div>
         <div className="sm:col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
           <Field label={t('No civique')}>
             <input className="form-input tnum" value={f.site_civic_number} onChange={(e) => set('site_civic_number', e.target.value)} />
@@ -143,6 +161,8 @@ export function ApiInfosSection({ s }: { s: S }) {
 
 // ── Obligations ──────────────────────────────────────────────────────────────
 type FieldDef = { key: string; label: string; kind: 'money' | 'int' | 'tenth' | 'text' | 'area' | 'select' | 'bool'; options?: [string, string][]; wide?: boolean; max?: number }
+/** Field kinds entered as whole numbers. */
+const NUMERIC: FieldDef['kind'][] = ['money', 'int', 'tenth']
 
 const ROOF_FIELDS: FieldDef[] = [
   { key: 'area_sqft', label: 'Superficie (pi²)', kind: 'money' },
@@ -188,7 +208,9 @@ export function ApiObligationsSection({ s }: { s: S }) {
   const fields = form ? FORM_FIELDS(form) : NO_FIELDS
   const toForm = (obligations: ApiQuote['obligations']) => {
     const o = (obligations ?? {}) as Record<string, unknown>
-    return Object.fromEntries(fields.map((f) => [f.key, f.kind === 'bool' ? !!o[f.key] : o[f.key] === null || o[f.key] === undefined ? '' : String(o[f.key])])) as Record<string, string | boolean>
+    // Measurements are whole numbers: a stored decimal shows rounded.
+    const shown = (f: FieldDef, x: unknown) => (NUMERIC.includes(f.kind) && x !== '' && Number.isFinite(Number(x)) ? String(Math.round(Number(x))) : String(x))
+    return Object.fromEntries(fields.map((f) => [f.key, f.kind === 'bool' ? !!o[f.key] : o[f.key] === null || o[f.key] === undefined ? '' : shown(f, o[f.key])])) as Record<string, string | boolean>
   }
   const source = useMemo(() => toForm(quote.obligations), [quote.obligations, fields]) // eslint-disable-line react-hooks/exhaustive-deps
   const state = useSynced(source)
@@ -213,9 +235,8 @@ export function ApiObligationsSection({ s }: { s: S }) {
         if (str && !/^\d{1,3}$/.test(str)) return setError(t('{field} : nombre entier attendu.', { field: t(f.label) }))
         body[f.key] = str ? Number(str) : null
       } else if (f.kind === 'tenth') {
-        const n = str.replace(',', '.')
-        if (n && !new RegExp(`^\\d{1,${f.max ?? 3}}(\\.\\d)?$`).test(n)) return setError(t('{field} : nombre invalide (une décimale).', { field: t(f.label) }))
-        body[f.key] = n || null
+        if (str && !new RegExp(`^\\d{1,${f.max ?? 3}}$`).test(str)) return setError(t('{field} : nombre entier attendu.', { field: t(f.label) }))
+        body[f.key] = str || null
       } else if (f.kind === 'select') {
         body[f.key] = str ? (f.key === 'gutter_size_in' ? Number(str) : str) : null
       } else body[f.key] = str || null
@@ -245,7 +266,14 @@ export function ApiObligationsSection({ s }: { s: S }) {
             ) : f.kind === 'area' ? (
               <textarea className="form-input py-2 min-h-20" rows={3} value={String(v[f.key] ?? '')} onChange={(e) => state.setValue({ ...v, [f.key]: e.target.value })} />
             ) : (
-              <input className={cn('form-input', f.kind !== 'text' && 'tnum')} inputMode={f.kind === 'text' ? undefined : 'decimal'} value={String(v[f.key] ?? '')} onChange={(e) => state.setValue({ ...v, [f.key]: e.target.value })} />
+              <input
+                className={cn('form-input', f.kind !== 'text' && 'tnum')}
+                // Measurements: whole numbers only (numeric keypad on phones; anything else is dropped as it is typed).
+                inputMode={f.kind === 'text' ? undefined : 'numeric'}
+                pattern={f.kind === 'text' ? undefined : '[0-9]*'}
+                value={String(v[f.key] ?? '')}
+                onChange={(e) => state.setValue({ ...v, [f.key]: f.kind === 'text' ? e.target.value : e.target.value.replace(/\D/g, '') })}
+              />
             )}
           </Field>
         ))}

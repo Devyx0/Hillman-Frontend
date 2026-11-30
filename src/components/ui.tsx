@@ -88,9 +88,23 @@ export function Card({ children, className, title, icon: IconC, actions, pad = t
 }
 
 /** KPI tile (mockup: `Ml`). */
-export function Stat({ label, value, sub, icon: IconC, delta, tone }: { label: ReactNode; value: ReactNode; sub?: ReactNode; icon?: Icon; delta?: number; tone?: 'dark' | 'accent' }) {
+export function Stat({ label, value, sub, icon: IconC, delta, tone, iconSide }: { label: ReactNode; value: ReactNode; sub?: ReactNode; icon?: Icon; delta?: number; tone?: 'dark' | 'accent'; iconSide?: boolean }) {
   const dark = tone === 'dark'
   const inverse = dark || tone === 'accent'
+  if (iconSide && IconC)
+    // Large icon on the left, the figure beside it (dashboard tiles).
+    return (
+      <div className="rounded-xl p-4 md:p-5 bg-white shadow-card flex items-center gap-3 md:gap-4 min-w-0">
+        <span className="shrink-0 w-11 h-11 md:w-14 md:h-14 rounded-xl bg-primary-wash text-primary-press flex items-center justify-center">
+          <IconC className="w-5 h-5 md:w-7 md:h-7" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-3xl md:text-4xl font-semibold tracking-tight tnum leading-none text-ink">{value}</p>
+          <p className="label-caps leading-tight mt-1.5 truncate">{label}</p>
+          {sub && <p className="text-xs text-ink-mute truncate mt-0.5">{sub}</p>}
+        </div>
+      </div>
+    )
   return (
     <div className={cn('rounded-xl p-4 md:p-5 flex flex-col gap-2 min-w-0', dark ? 'bg-ink text-white' : tone === 'accent' ? 'bg-primary text-white' : 'bg-white shadow-card')}>
       <div className="flex items-center justify-between gap-2">

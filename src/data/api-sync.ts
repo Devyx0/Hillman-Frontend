@@ -8,10 +8,14 @@
 import * as api from '../api/endpoints'
 import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
 import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, MeResponse, Uuid } from '../api/types'
-import { APPOINTMENTS, CLIENTS, COMPANIES, JOBS, LEADS, ME, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Client, type CompanyId, type Lead, type Rep } from './mock'
+import { CLIENTS, COMPANIES, LEADS, ME, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
-import { commit, type QuoteRecord } from './store'
+import { commit, onCommit, type QuoteRecord } from './store'
+import { findIndexed, replaceAll } from './indexed'
+import { clearSnapshots, readSnapshot, writeSnapshot } from './persist'
+import { API_MODE, API_URL } from '../api/config'
 import { getLang, locale } from '../i18n'
+import { reloadAgenda, resetAgenda } from './agenda-api'
 
 const KNOWN_SLUGS: CompanyId[] = ['toit', 'sg', 'reno']
 
@@ -27,6 +31,11 @@ export const REF = {
   sources: [] as ApiLeadSource[],
   /** Some lists stopped at their cap: more rows exist on the server. */
   truncated: { clients: false, quotes: false, leads: false },
+  /**
+   * Background loading: 'loading' = first load on this device, the lists are still filling in;
+   * 'refreshing' = showing the data saved on this device while the server's is read; 'error' = that refresh failed.
+   */
+  sync: { state: 'idle' as 'idle' | 'loading' | 'refreshing' | 'error', loaded: 0 },
 }
 
 export const companyUuid = (slug: CompanyId | string | undefined): Uuid | undefined => (slug ? REF.uuidBySlug.get(slug as CompanyId) : undefined)
@@ -78,9 +87,12 @@ export function ensureRep(id: Uuid | null | undefined, first?: string | null, la
 // ── Mapping: API → UI ────────────────────────────────────────────────────────
 const fullNameOf = (first: string | null, last: string | null) => `${first ?? ''} ${last ?? ''}`.trim()
 
+/** During a bulk load: the rows already on screen, by id (fields with no API yet are carried over from them). */
+let bulk: { clients: Map<string, Client>; leads: Map<string, Lead> } | null = null
+
 export function mapClient(c: ApiClient): Client {
   // Fields with no API yet (language, source, tags) stay as set on this device.
-  const prev = CLIENTS.find((x) => x.id === c.id)
+  const prev = bulk ? bulk.clients.get(c.id) : findIndexed(CLIENTS, 'id', (x) => x.id, c.id)
   return {
     id: c.id,
     first: c.first_name ?? '',
@@ -144,9 +156,9 @@ export function mapQuote(q: ApiQuoteListItem): QuoteRecord {
 
 /** A full quote (GET /quotes/:id and every quote mutation) as a list row. Keeps the client / rep names already known. */
 export function mapQuoteDetail(q: ApiQuote): QuoteRecord {
-  const prev = QUOTES.find((x) => x.id === q.id) as QuoteRecord | undefined
+  const prev = findIndexed(QUOTES, 'id', (x) => x.id, q.id) as QuoteRecord | undefined
   const company = companySlug(q.company_id) ?? 'toit'
-  const client = CLIENTS.find((c) => c.id === q.client_id)
+  const client = findIndexed(CLIENTS, 'id', (c) => c.id, q.client_id)
   return {
     ...(prev ?? {}),
     id: q.id,
@@ -197,7 +209,7 @@ export function agoLabel(iso: string): string {
 export function mapLead(l: ApiLead): Lead & { clientId?: string } {
   const company = companySlug(l.company_id) ?? 'toit'
   // The booked slot label has no API yet (agenda): kept as set on this device.
-  const booked = LEADS.find((x) => x.id === l.id)?.booked
+  const booked = (bulk ? bulk.leads.get(l.id) : findIndexed(LEADS, 'id', (x) => x.id, l.id))?.booked
   ensureRep(l.assigned_user_id, l.rep_first_name, l.rep_last_name, company)
   const lead = {
     id: l.id,
@@ -227,6 +239,13 @@ export function mapLead(l: ApiLead): Lead & { clientId?: string } {
 }
 
 // ── Cache updates ────────────────────────────────────────────────────────────
+type Kind = 'client' | 'quote' | 'lead'
+/** Rows changed on this device while a background load runs: the load keeps these instead of its older copy. */
+const touched = new Map<string, 'set' | 'del'>()
+const touch = (kind: Kind, id: string, how: 'set' | 'del') => {
+  if (REF.sync.state === 'loading' || REF.sync.state === 'refreshing') touched.set(`${kind}:${id}`, how)
+}
+
 function upsert<T extends { id: string }>(list: T[], item: T, atStart = true) {
   const i = list.findIndex((x) => x.id === item.id)
   if (i >= 0) list[i] = item
@@ -237,18 +256,20 @@ function upsert<T extends { id: string }>(list: T[], item: T, atStart = true) {
 export function cacheClient(c: ApiClient): Client {
   const mapped = mapClient(c)
   upsert(CLIENTS, mapped)
+  touch('client', mapped.id, 'set')
   commit()
   return mapped
 }
 
 export function cacheQuote(q: ApiQuote): QuoteRecord {
   // Every quote row needs its client in CLIENTS (screens read the name): add a stub until the record is loaded.
-  if (!CLIENTS.some((c) => c.id === q.client_id)) {
+  if (!findIndexed(CLIENTS, 'id', (c) => c.id, q.client_id)) {
     CLIENTS.push({ id: q.client_id, first: '', last: '—', phone: '', email: '', no: q.site_civic_number ?? '', street: q.site_street ?? '', city: q.site_city ?? '', postal: q.site_postal_code ?? '', since: '', tags: [], source: '', lifetime: 0, quotes: 0, lastActivity: q.quote_date, consentSms: false, type: 'Résidentiel', language: 'fr', companyId: companySlug(q.company_id), partial: true })
     void api.getClient(q.client_id).then(cacheClient, () => undefined)
   }
   const mapped = mapQuoteDetail(q)
   upsert(QUOTES as QuoteRecord[], mapped)
+  touch('quote', mapped.id, 'set')
   commit()
   return mapped
 }
@@ -256,6 +277,7 @@ export function cacheQuote(q: ApiQuote): QuoteRecord {
 export function cacheLead(l: ApiLead): Lead {
   const mapped = mapLead(l)
   upsert(LEADS, mapped)
+  touch('lead', mapped.id, 'set')
   commit()
   return mapped
 }
@@ -263,8 +285,13 @@ export function cacheLead(l: ApiLead): Lead {
 export function uncache(kind: 'client' | 'quote' | 'lead', id: string) {
   if (kind === 'client') {
     // A deleted client's quotes are kept (soft delete); they leave the lists with it, so no row points at nothing.
-    for (let i = QUOTES.length - 1; i >= 0; i--) if (QUOTES[i].clientId === id) QUOTES.splice(i, 1)
+    for (let i = QUOTES.length - 1; i >= 0; i--)
+      if (QUOTES[i].clientId === id) {
+        touch('quote', QUOTES[i].id, 'del')
+        QUOTES.splice(i, 1)
+      }
   }
+  touch(kind, id, 'del')
   const list: { id: string }[] = kind === 'client' ? CLIENTS : kind === 'quote' ? QUOTES : LEADS
   const i = list.findIndex((x) => x.id === id)
   if (i >= 0) list.splice(i, 1)
@@ -356,23 +383,67 @@ export async function refreshWorkTypes(slug: CompanyId) {
 }
 
 // ── Hydration ────────────────────────────────────────────────────────────────
-/** Caps of the initial load; lists then search the server for more. */
-const CAP = { clients: 2000, quotes: 5000, leads: 3000 }
-
+/**
+ * Loading strategy (large accounts: tens of thousands of leads and quotes).
+ * - The data is saved on this device (IndexedDB, per user). On the next page load it is shown at once and the
+ *   server's copy is read in the background, then swapped in.
+ * - First load on a device: the app opens after the reference data and the first page of each list; the rest
+ *   streams in behind (lists grow as pages arrive).
+ * - Navigating inside the app never reloads the lists: they stay in memory and every change updates them.
+ */
+const CAP = { clients: 50000, quotes: 50000, leads: 50000 }
 const ROW_LIMIT = 200
+const SNAPSHOT_VERSION = 1
+/** Apply streamed pages to the screen at most this often while a first load runs (ms). */
+const PROGRESS_EVERY = 2500
 
-/** Load the reference data and the lists for the signed-in user, replacing the demo data. */
-export async function hydrate(me: MeResponse) {
-  REF.me = me
+interface Reference {
+  companies: ApiCompany[]
+  sources: ApiLeadSource[]
+  perCompany: { slug: CompanyId; types: ApiWorkType[]; reps: ApiRepresentative[] }[]
+}
+interface Snapshot extends Reference {
+  v: number
+  userId: Uuid
+  savedAt: number
+  complete: boolean
+  people: Rep[]
+  clients: Client[]
+  quotes: QuoteRecord[]
+  leads: Lead[]
+  /** Appointments booked on this device (the agenda has no API yet), with their real date. */
+  appointments?: (Appointment & { iso: string })[]
+  truncated: typeof REF.truncated
+}
+
+/** Bumped on every hydrate / sign-out: a background load for an older session stops writing. */
+let epoch = 0
+const snapshotKey = (userId: Uuid) => `${API_URL}|${userId}`
+
+async function fetchReference(me: MeResponse): Promise<Reference> {
   const [companies, sources] = await Promise.all([api.listCompanies(), api.listLeadSources()])
-  REF.companies = companies.filter((c) => KNOWN_SLUGS.includes(c.slug as CompanyId))
+  const known = companies.filter((c) => KNOWN_SLUGS.includes(c.slug as CompanyId))
+  const mine = known.filter((c) => me.memberships.some((m) => m.company_id === c.id))
+  const perCompany = await Promise.all(
+    mine.map(async (c) => {
+      const [types, reps] = await Promise.all([api.listWorkTypes(c.id), api.listRepresentatives(c.id)])
+      return { slug: c.slug as CompanyId, types, reps }
+    }),
+  )
+  return { companies: known, sources, perCompany }
+}
+
+/** Companies, sources, work types, reps and the signed-in user into the UI collections. */
+function applyReference(me: MeResponse, ref: Reference) {
+  REF.me = me
+  REF.companies = ref.companies
   REF.uuidBySlug.clear()
   REF.slugByUuid.clear()
   for (const c of REF.companies) {
     REF.uuidBySlug.set(c.slug as CompanyId, c.id)
     REF.slugByUuid.set(c.id, c.slug as CompanyId)
   }
-  REF.sources = sources
+  REF.sources = ref.sources
 
   // Companies: names, phone, licence and quote prefix from the database (colours stay the UI's).
   for (const c of REF.companies) {
@@ -381,13 +452,10 @@ export async function hydrate(me: MeResponse) {
     NUMBERING[c.slug as CompanyId].prefix = c.quote_prefix ?? ''
   }
 
-  // Work types and sales reps of each of the user's companies.
-  const mine = REF.companies.filter((c) => me.memberships.some((m) => m.company_id === c.id))
-  const perCompany = await Promise.all(mine.map(async (c) => ({ slug: c.slug as CompanyId, types: await api.listWorkTypes(c.id), reps: await api.listRepresentatives(c.id) })))
+  // Work types and sales reps of each of the user's companies. People already seen on rows are kept.
   REF.workTypes.clear()
   REF.reps.clear()
-  REPS.splice(0, REPS.length)
-  for (const { slug, types, reps } of perCompany) {
+  for (const { slug, types, reps } of ref.perCompany) {
     REF.workTypes.set(slug, types)
     REF.reps.set(slug, reps)
     WORK_TYPES[slug] = types.map((w) => w.name)
@@ -407,47 +475,254 @@ export async function hydrate(me: MeResponse) {
   Object.assign(ME, { ...meRep })
 
   // Lead sources, refusal reasons and statuses follow the API.
-  LEAD_SOURCES.splice(0, LEAD_SOURCES.length, ...sources.map((s) => ({ id: s.id, name: s.name, active: true, kind: 'manuel' as const })))
-  REFUSAL_REASONS.splice(0, REFUSAL_REASONS.length, ...REFUSAL_CHOICES)
-
-  // Lists.
-  const [clients, quotes, leads] = await Promise.all([
-    api.fetchAll((cursor) => api.listClients({ cursor, limit: ROW_LIMIT }), CAP.clients),
-    api.fetchAll((cursor) => api.listQuotes({ cursor, limit: ROW_LIMIT }), CAP.quotes),
-    api.fetchAll((cursor) => api.listLeads({ cursor, limit: ROW_LIMIT }), CAP.leads),
-  ])
-  REF.truncated = { clients: clients.length >= CAP.clients, quotes: quotes.length >= CAP.quotes, leads: leads.length >= CAP.leads }
-
-  CLIENTS.splice(0, CLIENTS.length, ...clients.map(mapClient))
-  const known = new Set(CLIENTS.map((c) => c.id))
-  const mappedQuotes = quotes.map(mapQuote)
-  for (const q of quotes) {
-    if (!known.has(q.client_id)) {
-      CLIENTS.push(stubClient(q))
-      known.add(q.client_id)
-    }
-  }
-  QUOTES.splice(0, QUOTES.length, ...mappedQuotes)
-  LEADS.splice(0, LEADS.length, ...leads.map(mapLead))
-
-  // No backend yet for conversations, the agenda and work days: start them empty rather than show demo people.
-  THREADS.splice(0, THREADS.length)
-  APPOINTMENTS.splice(0, APPOINTMENTS.length)
-  JOBS.splice(0, JOBS.length)
-  catalogues.clear()
-  commit()
+  replaceAll(LEAD_SOURCES, ref.sources.map((s) => ({ id: s.id, name: s.name, active: true, kind: 'manuel' as const })))
+  replaceAll(REFUSAL_REASONS, REFUSAL_CHOICES)
 }
 
-/** Sign-out: forget everything loaded for the previous user. */
+/** Keep the rows changed on this device during a background load (their copy is newer than the load's). */
+function keepTouched<T extends { id: string }>(kind: Kind, fresh: T[], current: readonly T[]): T[] {
+  let mine = 0
+  for (const k of touched.keys()) if (k.startsWith(kind + ':')) mine++
+  if (!mine) return fresh
+  const cur = new Map(current.map((x) => [x.id, x]))
+  const out: T[] = []
+  const seen = new Set<string>()
+  for (const x of fresh) {
+    const how = touched.get(`${kind}:${x.id}`)
+    if (how === 'del') continue
+    out.push(how === 'set' ? (cur.get(x.id) ?? x) : x)
+    seen.add(x.id)
+  }
+  for (const [k, how] of touched) {
+    if (how !== 'set' || !k.startsWith(kind + ':')) continue
+    const id = k.slice(kind.length + 1)
+    const row = cur.get(id)
+    if (row && !seen.has(id)) out.unshift(row)
+  }
+  return out
+}
+
+/** The server's rows into CLIENTS / QUOTES / LEADS (one pass, no quadratic lookups). */
+function applyLists(clients: ApiClient[], quotes: ApiQuoteListItem[], leads: ApiLead[]) {
+  bulk = { clients: new Map(CLIENTS.map((c) => [c.id, c])), leads: new Map(LEADS.map((l) => [l.id, l])) }
+  try {
+    const mappedClients = clients.map(mapClient)
+    const known = new Set(mappedClients.map((c) => c.id))
+    for (const q of quotes) {
+      if (!known.has(q.client_id)) {
+        mappedClients.push(stubClient(q))
+        known.add(q.client_id)
+      }
+    }
+    const mappedQuotes = quotes.map(mapQuote)
+    const mappedLeads = leads.map(mapLead)
+    replaceAll(CLIENTS, keepTouched('client', mappedClients, CLIENTS))
+    replaceAll(QUOTES as QuoteRecord[], keepTouched('quote', mappedQuotes, QUOTES as QuoteRecord[]))
+    replaceAll(LEADS, keepTouched('lead', mappedLeads, LEADS))
+  } finally {
+    bulk = null
+  }
+}
+
+/** Every page of the three lists. `onPage` gets the rows so far after each page; resolves when all are read. */
+async function fetchLists(epochAtStart: number, onPage?: (rows: { clients: ApiClient[]; quotes: ApiQuoteListItem[]; leads: ApiLead[] }) => void) {
+  const rows = { clients: [] as ApiClient[], quotes: [] as ApiQuoteListItem[], leads: [] as ApiLead[] }
+  const done = { clients: false, quotes: false, leads: false }
+  const read = async <K extends keyof typeof rows>(name: K, load: (cursor?: string) => Promise<{ items: (typeof rows)[K]; next_cursor: string | null }>) => {
+    let cursor: string | undefined
+    do {
+      const page = await load(cursor)
+      if (epoch !== epochAtStart) throw new Error('stale')
+      ;(rows[name] as unknown[]).push(...page.items)
+      cursor = page.next_cursor ?? undefined
+      onPage?.(rows)
+    } while (cursor && rows[name].length < CAP[name])
+    done[name] = !cursor
+  }
+  await Promise.all([
+    read('clients', (cursor) => api.listClients({ cursor, limit: ROW_LIMIT })),
+    read('quotes', (cursor) => api.listQuotes({ cursor, limit: ROW_LIMIT })),
+    read('leads', (cursor) => api.listLeads({ cursor, limit: ROW_LIMIT })),
+  ])
+  REF.truncated = { clients: !done.clients, quotes: !done.quotes, leads: !done.leads }
+  return rows
+}
+
+function restoreSnapshot(me: MeResponse, snap: Snapshot) {
+  REPS.splice(0, REPS.length)
+  for (const p of snap.people) REPS.push({ ...p })
+  applyReference(me, snap)
+  replaceAll(CLIENTS, snap.clients)
+  replaceAll(QUOTES as QuoteRecord[], snap.quotes)
+  // The relative « reçu il y a… » label follows the clock: computed on read again.
+  for (const l of snap.leads) {
+    const at = (l as Lead & { receivedAt?: string }).receivedAt
+    if (at) Object.defineProperty(l, 'ago', { get: () => agoLabel(at), enumerable: true, configurable: true })
+  }
+  replaceAll(LEADS, snap.leads)
+  // The agenda is not restored: it comes from the server (reloadAgenda), a saved copy would race it.
+  REF.truncated = snap.truncated
+}
+
+/** The server's data, read in the background while the screen shows what is on this device. */
+async function refreshInBackground(me: MeResponse, epochAtStart: number) {
+  try {
+    const ref = await fetchReference(me)
+    if (epoch !== epochAtStart) return
+    applyReference(me, ref)
+    commit()
+    const rows = await fetchLists(epochAtStart, (r) => {
+      REF.sync.loaded = r.clients.length + r.quotes.length + r.leads.length
+    })
+    if (epoch !== epochAtStart) return
+    // People are rebuilt from the fresh data (reps of the companies, the user, the people on rows), so someone
+    // removed on the server, or left in an older saved copy, does not linger in the pickers.
+    REPS.splice(0, REPS.length)
+    applyReference(me, ref)
+    applyLists(rows.clients, rows.quotes, rows.leads)
+    touched.clear()
+    REF.sync = { state: 'idle', loaded: 0 }
+    commit()
+    void saveSnapshot(true)
+  } catch (e) {
+    if (epoch !== epochAtStart || (e as Error).message === 'stale') return
+    console.warn('Background refresh failed', e)
+    REF.sync = { state: 'error', loaded: 0 }
+    commit()
+  }
+}
+
+/** First load on this device: the first page of each list is on screen; read the rest and show it as it comes. */
+async function streamRest(me: MeResponse, epochAtStart: number) {
+  let last = Date.now()
+  try {
+    const rows = await fetchLists(epochAtStart, (r) => {
+      REF.sync.loaded = r.clients.length + r.quotes.length + r.leads.length
+      if (Date.now() - last < PROGRESS_EVERY) return
+      last = Date.now()
+      applyLists(r.clients, r.quotes, r.leads)
+      commit()
+    })
+    if (epoch !== epochAtStart) return
+    applyLists(rows.clients, rows.quotes, rows.leads)
+    touched.clear()
+    REF.sync = { state: 'idle', loaded: 0 }
+    commit()
+    void saveSnapshot(true)
+  } catch (e) {
+    if (epoch !== epochAtStart || (e as Error).message === 'stale') return
+    console.warn('Loading the lists failed', e)
+    REF.sync = { state: 'error', loaded: 0 }
+    commit()
+  }
+  void me
+}
+
+/**
+ * Load the reference data and the lists for the signed-in user. Resolves as soon as something useful is on
+ * screen (saved data, or the first page of each list); the rest continues in the background.
+ */
+export async function hydrate(me: MeResponse) {
+  const mine = ++epoch
+  touched.clear()
+  REF.me = me
+  // No backend yet for conversations: start empty rather than show demo people. The agenda (visits, absences,
+  // work days) comes from GET /appointments, week by week, in the background.
+  THREADS.splice(0, THREADS.length)
+  resetAgenda()
+  catalogues.clear()
+  // After the companies are known (an appointment's company slug comes from them).
+  const loadAgenda = () => void reloadAgenda().catch((e) => console.warn('Loading the agenda failed', e))
+
+  const snap = await readSnapshot<Snapshot>(snapshotKey(me.user.id))
+  if (mine !== epoch) return
+  if (snap && snap.v === SNAPSHOT_VERSION && snap.userId === me.user.id) {
+    try {
+      restoreSnapshot(me, snap)
+      loadAgenda()
+      REF.sync = { state: 'refreshing', loaded: 0 }
+      commit()
+      void refreshInBackground(me, mine)
+      return
+    } catch (e) {
+      console.warn('Saved data unreadable, loading from the server', e)
+    }
+  }
+
+  // First load on this device.
+  REPS.splice(0, REPS.length)
+  const ref = await fetchReference(me)
+  if (mine !== epoch) return
+  applyReference(me, ref)
+  loadAgenda()
+  const [clients, quotes, leads] = await Promise.all([
+    api.listClients({ limit: ROW_LIMIT }),
+    api.listQuotes({ limit: ROW_LIMIT }),
+    api.listLeads({ limit: ROW_LIMIT }),
+  ])
+  if (mine !== epoch) return
+  applyLists(clients.items, quotes.items, leads.items)
+  const more = !!(clients.next_cursor || quotes.next_cursor || leads.next_cursor)
+  REF.truncated = { clients: false, quotes: false, leads: false }
+  REF.sync = { state: more ? 'loading' : 'idle', loaded: clients.items.length + quotes.items.length + leads.items.length }
+  commit()
+  if (more) void streamRest(me, mine)
+  else void saveSnapshot(true)
+}
+
+/** Retry the background refresh after it failed (the « Réessayer » of the sync indicator). */
+export function retrySync() {
+  const me = REF.me
+  if (!me) return
+  REF.sync = { state: 'refreshing', loaded: 0 }
+  commit()
+  void refreshInBackground(me, epoch)
+}
+
+// ── Saving the snapshot ─────────────────────────────────────────────────────
+let saveTimer: number | undefined
+async function saveSnapshot(complete?: boolean) {
+  const me = REF.me
+  if (!API_MODE || !me) return
+  // A first load still streaming is not saved as complete; edits made meanwhile are saved with the final copy.
+  if (REF.sync.state === 'loading' && !complete) return
+  const snap: Snapshot = {
+    v: SNAPSHOT_VERSION,
+    userId: me.user.id,
+    savedAt: Date.now(),
+    complete: REF.sync.state !== 'loading',
+    companies: REF.companies,
+    sources: REF.sources,
+    perCompany: [...REF.workTypes.keys()].map((slug) => ({ slug, types: REF.workTypes.get(slug) ?? [], reps: REF.reps.get(slug) ?? [] })),
+    people: REPS,
+    clients: CLIENTS,
+    quotes: QUOTES as QuoteRecord[],
+    leads: LEADS,
+    truncated: REF.truncated,
+  }
+  await writeSnapshot(snapshotKey(me.user.id), snap)
+}
+// Every change (an edit, a status, a new lead…) is saved a moment later, so a page reload shows it at once.
+onCommit(() => {
+  if (!API_MODE || !REF.me || REF.sync.state === 'loading') return
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => void saveSnapshot(), 2000)
+})
+
+/** Sign-out: forget everything loaded for the previous user, on screen and on this device. */
 export function resetData() {
+  epoch++
+  touched.clear()
+  window.clearTimeout(saveTimer)
   REF.me = null
+  REF.sync = { state: 'idle', loaded: 0 }
   CLIENTS.splice(0, CLIENTS.length)
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)
   THREADS.splice(0, THREADS.length)
-  APPOINTMENTS.splice(0, APPOINTMENTS.length)
-  JOBS.splice(0, JOBS.length)
+  resetAgenda()
   catalogues.clear()
+  void clearSnapshots()
   commit()
 }
 
