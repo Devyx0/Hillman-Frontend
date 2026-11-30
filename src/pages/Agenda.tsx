@@ -261,7 +261,16 @@ export default function Agenda() {
           </Empty>
         ) : (
           <>
-            {view === 'semaine' && <WeekView weekStart={weekStart} {...viewProps} />}
+            {view === 'semaine' && (
+              <WeekView
+                weekStart={weekStart}
+                {...viewProps}
+                onOpenDay={(d) => {
+                  goTo(d)
+                  setView('jour')
+                }}
+              />
+            )}
             {view === 'jour' && <DayView day={day} reps={visibleRepIds} {...viewProps} />}
             {view === 'mois' && (
               <MonthView

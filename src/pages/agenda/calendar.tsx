@@ -10,7 +10,7 @@ import { inScope, useApp } from '../../context/AppContext'
 import { useAccess } from '../../auth/access'
 import { APPOINTMENTS, JOBS, REPS, clientById, companyById, fullName, repById } from '../../data/mock'
 import { leadById } from '../../data/leads'
-import { ABSENCES, PROVIDER_LABEL, TODAY_DAY, busyBlocksFor, calendarLink, dayDate, dayFromIso, isScheduled, type AppointmentRecord, type JobRecord } from '../../data/calendar'
+import { ABSENCES, PROVIDER_LABEL, TODAY_DAY, agendaNowHour, busyBlocksFor, calendarLink, dayDate, dayFromIso, isScheduled, type AppointmentRecord, type JobRecord } from '../../data/calendar'
 import { cn, formatHour } from '../../lib/utils'
 import { getLang, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
@@ -27,10 +27,8 @@ const HOUR_HEIGHT = 56
 /** Demo data: the clock is frozen at 9 h 06. */
 const DEMO_NOW_HOUR = 9.1
 
-const currentHour = () => {
-  const d = new Date()
-  return d.getHours() + d.getMinutes() / 60
-}
+/** The current time at Québec time, like the appointments. */
+const currentHour = agendaNowHour
 /** The current time as a decimal hour, following the clock (every 30 s) with the backend. */
 function useNowHour() {
   const [h, setH] = useState(() => (API_MODE ? currentHour() : DEMO_NOW_HOUR))
@@ -73,7 +71,7 @@ export function calendarEvents(repIds: string[]): CalEvent[] {
   return [...appts, ...absences, ...busy]
 }
 
-function EventChip({ a, onClick, style, compact }: { a: CalEvent; onClick: () => void; style: CSSProperties; compact?: boolean }) {
+function EventChip({ a, onClick, style, compact, narrow }: { a: CalEvent; onClick: () => void; style: CSSProperties; compact?: boolean; narrow?: boolean }) {
   const rep = repById(a.repId)
   if (a.type === 'Non dispo') {
     const Icon = a.kind === 'busy' ? CalendarOff : Ban
@@ -106,10 +104,13 @@ function EventChip({ a, onClick, style, compact }: { a: CalEvent; onClick: () =>
     >
       <p className="text-2xs font-bold leading-tight truncate flex items-center gap-1">
         {a.aiBooked && <Sparkles className="w-2.5 h-2.5 shrink-0" aria-label={t("Réservé par l'agent IA")} />}
-        <span className="tnum shrink-0">{formatHour(a.start)}</span>
+        {/* Side by side, the name comes first (the time moves to the next line), so a narrow chip still says who. */}
+        {!narrow && <span className="tnum shrink-0">{formatHour(a.start)}</span>}
         <span className="truncate">{who || t(a.title)}</span>
       </p>
-      {!compact && <p className="text-2xs leading-tight truncate opacity-90">{[t(a.type), a.city].filter(Boolean).join(' · ')}</p>}
+      {!compact && (
+        <p className="text-2xs leading-tight truncate opacity-90">{narrow ? [formatHour(a.start), a.city].filter(Boolean).join(' · ') : [t(a.type), a.city].filter(Boolean).join(' · ')}</p>
+      )}
     </button>
   )
 }
@@ -126,13 +127,15 @@ export function personOf(a: CalEvent): string {
 /** Packs overlapping appointments into side-by-side lanes. */
 function layoutLanes(evts: CalEvent[]) {
   const sorted = [...evts].sort((a, b) => a.start - b.start)
-  const out: { a: CalEvent; lane: number; of: number }[] = []
+  const out: { a: CalEvent; lane: number; of: number; group: number }[] = []
   let group: { a: CalEvent; lane: number }[] = []
   let groupEnd = -1
+  let groupNo = 0
   const flush = () => {
     const of = Math.max(1, ...group.map((g) => g.lane + 1))
-    group.forEach((g) => out.push({ ...g, of }))
+    group.forEach((g) => out.push({ ...g, of, group: groupNo }))
     group = []
+    groupNo++
   }
   for (const a of sorted) {
     if (a.start >= groupEnd && group.length) flush()
@@ -158,21 +161,54 @@ function HourGutter() {
   )
 }
 
-function DayColumn({ evts, onOpen, today, dot = true }: { evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean }) {
+/** Out-of-hours entries (before 7 h, after 18 h) stay inside the grid, pinned to its edge; the chip shows their time. */
+const inGrid = (a: { start: number; end: number }) => {
+  const start = Math.min(Math.max(DAY_START, a.start), DAY_END - 0.5)
+  return { start, end: Math.max(Math.min(DAY_END, a.end), start + 0.5) }
+}
+
+/**
+ * One day's column. With `maxLanes` (the week view, every rep in one column), a slot holding more appointments side by
+ * side than that shows the first ones and a « +N » chip that opens the day (one column per rep).
+ */
+function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore }: { evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean; maxLanes?: number; onMore?: () => void }) {
   const now = useNowHour()
+  const laid = layoutLanes(evts)
+  const capped = (of: number) => !!maxLanes && !!onMore && of > maxLanes
+  // Per crowded group: the hidden appointments, shown as one « +N » chip in the last lane.
+  const hidden = new Map<number, CalEvent[]>()
+  for (const x of laid) if (capped(x.of) && x.lane >= maxLanes! - 1) hidden.set(x.group, [...(hidden.get(x.group) ?? []), x.a])
   return (
     <div className={cn('relative flex-1 min-w-0 border-l border-hairline grid-bg', today && 'bg-primary-wash/50')} style={{ height: (DAY_END - DAY_START) * HOUR_HEIGHT, backgroundSize: `100% ${HOUR_HEIGHT}px` }}>
-      {layoutLanes(evts).map(({ a, lane, of }) => {
-        const start = Math.max(DAY_START, a.start)
-        const end = Math.min(DAY_END, a.end)
+      {laid.map(({ a, lane, of }) => {
+        if (capped(of) && lane >= maxLanes! - 1) return null
+        const shown = capped(of) ? maxLanes! : of
+        const { start, end } = inGrid(a)
         return (
           <EventChip
             key={a.id}
             a={a}
             onClick={() => onOpen(a)}
             compact={end - start < 1}
-            style={{ top: (start - DAY_START) * HOUR_HEIGHT + 1, height: Math.max(18, (end - start) * HOUR_HEIGHT - 3), left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` }}
+            narrow={shown > 1}
+            style={{ top: (start - DAY_START) * HOUR_HEIGHT + 1, height: Math.max(18, (end - start) * HOUR_HEIGHT - 3), left: `calc(${(lane / shown) * 100}% + 2px)`, width: `calc(${100 / shown}% - 4px)` }}
           />
+        )
+      })}
+      {[...hidden].map(([g, list]) => {
+        const start = Math.min(...list.map((a) => inGrid(a).start))
+        const end = Math.max(...list.map((a) => inGrid(a).end))
+        const names = list.map((a) => [formatHour(a.start), personOf(a) || t(a.title)].join(' ')).join('\n')
+        return (
+          <button
+            key={`more-${g}`}
+            onClick={onMore}
+            title={names}
+            className="absolute rounded-md border border-hairline-strong bg-white/90 text-2xs font-bold text-ink-secondary hover:bg-sand hover:shadow-elevated hover:z-20 flex items-start justify-center pt-1"
+            style={{ top: (start - DAY_START) * HOUR_HEIGHT + 1, height: Math.max(18, (end - start) * HOUR_HEIGHT - 3), left: `calc(${((maxLanes! - 1) / maxLanes!) * 100}% + 2px)`, width: `calc(${100 / maxLanes!}% - 4px)` }}
+          >
+            +{list.length}
+          </button>
         )
       })}
       {today && now >= DAY_START && now <= DAY_END && (
@@ -262,8 +298,10 @@ interface ViewProps {
   showJobs: boolean
   onOpenJob: (j: JobRecord) => void
 }
+/** Side-by-side appointments a week-view day shows before the « +N » chip. */
+const WEEK_MAX_LANES = 3
 
-export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob }: ViewProps & { weekStart: number }) {
+export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenDay }: ViewProps & { weekStart: number; onOpenDay?: (day: number) => void }) {
   const days = Array.from({ length: 7 }, (_, i) => weekStart + i)
   const inWeek = evts.filter((e) => days.includes(e.day))
   const noAppointments = !inWeek.some((e) => e.type !== 'Non dispo')
@@ -286,7 +324,7 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob }: ViewP
         <div className="relative flex pt-2 max-h-[620px] overflow-y-auto">
           <HourGutter />
           {days.map((d) => (
-            <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} />
+            <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} />
           ))}
           {noAppointments && (
             <p className="absolute left-1/2 top-24 -translate-x-1/2 z-10 rounded-full bg-white shadow-card px-3 py-1.5 text-xs text-ink-mute whitespace-nowrap">{t('Aucun rendez-vous cette semaine')}</p>

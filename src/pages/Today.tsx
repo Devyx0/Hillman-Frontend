@@ -9,6 +9,7 @@ import { firstName } from '../auth/session'
 import { useStore } from '../data/store'
 import { openCreate } from '../lib/create'
 import { TODAY_DAY } from '../data/calendar'
+import { leadById } from '../data/leads'
 import { APPOINTMENTS, LEADS, ME, QUOTES, REPS, clientById, fullName, repById } from '../data/mock'
 import { API_MODE } from '../api/config'
 import { scopeReps as scopeRepsOf } from '../data/reps'
@@ -31,16 +32,24 @@ export default function Today() {
   const mode: 'admin' | 'team' | 'own' = !user || user.role === 'admin' ? 'admin' : can('quotes.viewAll') ? 'team' : 'own'
   const myRepId = mode === 'admin' ? ME.id : user!.repId
   const greetName = user ? firstName(user.name) : ME.first
-  const mine = mode === 'own' || (mode === 'admin' && (scope === 'all' || scope === ME.company))
+  // With the backend an admin is usually not a representative (no agenda of their own): they see the reps in scope.
+  const mine = mode === 'own' || (!API_MODE && mode === 'admin' && (scope === 'all' || scope === ME.company))
   const scopeReps = (API_MODE ? scopeRepsOf(scope) : REPS.filter((r) => r.company !== 'all' && inScope(scope, r.company))).map((r) => r.id)
   /** Row belongs to this dashboard (company scope, and the rep's own work in 'own' mode). */
   const mineOrTeam = (company: string, repId?: string) => inScope(scope, company) && (mode !== 'own' || repId === myRepId)
   const canSeeQuote = (q: (typeof QUOTES)[number]) => mineOrTeam(q.company, q.repId) && access.quote(q)
-  const showRep = mode === 'team'
+  const showRep = mode === 'team' || (API_MODE && mode === 'admin')
 
   // Today's appointments: always the user's own (an admin booking an unassigned lead books in their own calendar),
   // plus, in team / company views, those of the reps in scope.
-  const appointments = APPOINTMENTS.filter((a) => a.day === TODAY_DAY && a.type !== 'Non dispo' && (a.repId === myRepId || (!mine && scopeReps.includes(a.repId) && access.appointment(a)))).sort((a, b) => a.start - b.start)
+  // With the backend, an admin sees every appointment of today in the company scope (whoever holds it).
+  const allToday = API_MODE && mode === 'admin'
+  const appointments = APPOINTMENTS.filter(
+    (a) =>
+      a.day === TODAY_DAY &&
+      a.type !== 'Non dispo' &&
+      (allToday ? scope === 'all' || a.companyId === scope : a.repId === myRepId || (!mine && scopeReps.includes(a.repId) && access.appointment(a))),
+  ).sort((a, b) => a.start - b.start)
 
   const followUps = (() => {
     const pending = QUOTES.filter((q) => (q.status === 'À rappeler' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
@@ -112,46 +121,66 @@ export default function Today() {
           {appointments.length === 0 ? (
             <Empty icon={CalendarCheck2} title={t("Aucun rendez-vous aujourd'hui")} />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="border-b border-hairline">
-                  <tr>
-                    <th className="th">{t('Heure')}</th>
-                    <th className="th">{t('Client')}</th>
-                    <th className="th">{t('Téléphone')}</th>
-                    <th className="th">{t('Rendez-vous')}</th>
-                    <th className="th hidden md:table-cell">{t('Ville')}</th>
-                    {!mine && <th className="th">{t('Représentant')}</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {appointments.map((a) => {
-                    const client = a.clientId ? clientById(a.clientId) : undefined
-                    return (
-                      <tr key={a.id}>
-                        <td className="td font-semibold text-ink tnum whitespace-nowrap">{formatHour(a.start)}</td>
-                        <td className="td">
-                          <span className="block text-ink font-medium truncate max-w-[12rem]">{client ? fullName(client) : '—'}</span>
-                          {a.quoteNo && <span className="block text-xs text-ink-mute tnum">{a.quoteNo}</span>}
-                        </td>
-                        <td className="td whitespace-nowrap">
-                          <PhoneLink phone={client?.phone} />
-                        </td>
-                        <td className="td">
-                          <span className="line-clamp-1">{t(a.title)}</span>
-                        </td>
-                        <td className="td hidden md:table-cell">{a.city || '—'}</td>
-                        {!mine && (
-                          <td className="td">
-                            <RepCell id={a.repId} />
-                          </td>
+            // Four columns that fit the card: the phone and quote under the client, the city under the type.
+            <table className="w-full table-fixed">
+              <colgroup>
+                <col className="w-20" />
+                <col />
+                <col className="w-[34%]" />
+                {!mine && <col className="w-12 xl:w-32" />}
+              </colgroup>
+              <thead className="border-b border-hairline">
+                <tr>
+                  <th className="th">{t('Heure')}</th>
+                  <th className="th">{t('Client')}</th>
+                  <th className="th">{t('Rendez-vous')}</th>
+                  {!mine && (
+                    <th className="th">
+                      <span className="hidden xl:inline">{t('Représentant')}</span>
+                      <span className="sr-only xl:hidden">{t('Représentant')}</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {appointments.map((a) => {
+                  const client = a.clientId ? clientById(a.clientId) : undefined
+                  // A visit booked on a lead (no client yet) shows the lead.
+                  const lead = !client && a.leadId ? leadById(a.leadId) : undefined
+                  const name = client ? fullName(client) : (lead?.name ?? '—')
+                  const phone = client?.phone ?? lead?.phone
+                  return (
+                    <tr key={a.id}>
+                      <td className="td font-semibold text-ink tnum whitespace-nowrap align-top">{formatHour(a.start)}</td>
+                      <td className="td align-top min-w-0">
+                        <span className="block text-ink font-medium truncate" title={name}>
+                          {name}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-ink-mute min-w-0">
+                          {a.quoteNo && <span className="tnum shrink-0">{a.quoteNo}</span>}
+                          {phone && <PhoneLink phone={phone} />}
+                        </span>
+                      </td>
+                      <td className="td align-top min-w-0">
+                        <span className="block truncate" title={t(a.title)}>
+                          {t(a.title)}
+                        </span>
+                        {a.city && (
+                          <span className="block text-xs text-ink-mute truncate" title={a.city}>
+                            {a.city}
+                          </span>
                         )}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                      </td>
+                      {!mine && (
+                        <td className="td align-top" title={repById(a.repId)?.name}>
+                          <RepCell id={a.repId} nameFrom="xl" />
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           )}
         </Card>
 
@@ -323,19 +352,20 @@ export default function Today() {
 function PhoneLink({ phone }: { phone?: string }) {
   if (!phone) return <span className="text-ink-faint">—</span>
   return (
-    <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-primary-press tnum">
+    <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 whitespace-nowrap text-ink-secondary hover:text-primary-press tnum">
       <Phone className="w-3.5 h-3.5 shrink-0 text-ink-mute" />
       {phone}
     </a>
   )
 }
 
-function RepCell({ id }: { id: string }) {
+/** The rep's avatar and first name; with `nameFrom="xl"` the name only shows on wide screens (narrow columns). */
+function RepCell({ id, nameFrom }: { id: string; nameFrom?: 'xl' }) {
   const rep = repById(id)
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+    <span className="inline-flex items-center gap-2 whitespace-nowrap min-w-0 max-w-full">
       <RepAvatar id={id} size="xs" />
-      <span className="truncate">{rep?.first ?? '—'}</span>
+      <span className={cn('truncate', nameFrom === 'xl' && 'hidden xl:inline')}>{rep?.first ?? '—'}</span>
     </span>
   )
 }

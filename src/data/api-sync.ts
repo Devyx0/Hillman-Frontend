@@ -631,13 +631,15 @@ export async function hydrate(me: MeResponse) {
   THREADS.splice(0, THREADS.length)
   resetAgenda()
   catalogues.clear()
-  void reloadAgenda().catch((e) => console.warn('Loading the agenda failed', e))
+  // After the companies are known (an appointment's company slug comes from them).
+  const loadAgenda = () => void reloadAgenda().catch((e) => console.warn('Loading the agenda failed', e))
 
   const snap = await readSnapshot<Snapshot>(snapshotKey(me.user.id))
   if (mine !== epoch) return
   if (snap && snap.v === SNAPSHOT_VERSION && snap.userId === me.user.id) {
     try {
       restoreSnapshot(me, snap)
+      loadAgenda()
       REF.sync = { state: 'refreshing', loaded: 0 }
       commit()
       void refreshInBackground(me, mine)
@@ -652,6 +654,7 @@ export async function hydrate(me: MeResponse) {
   const ref = await fetchReference(me)
   if (mine !== epoch) return
   applyReference(me, ref)
+  loadAgenda()
   const [clients, quotes, leads] = await Promise.all([
     api.listClients({ limit: ROW_LIMIT }),
     api.listQuotes({ limit: ROW_LIMIT }),

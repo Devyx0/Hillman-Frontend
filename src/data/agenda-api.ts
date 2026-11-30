@@ -10,7 +10,7 @@ import * as api from '../api/endpoints'
 import { ApiError } from '../api/http'
 import type { ApiAppointment, AppointmentBody, AppointmentType, ScheduleConflict, Uuid } from '../api/types'
 import { APPOINTMENTS, JOBS, type Appointment, type CompanyId } from './mock'
-import { ABSENCES, TODAY_DAY, dayDate, dayFromIso, type Absence, type JobRecord } from './calendar'
+import { ABSENCES, TODAY_DAY, agendaClock, agendaInstant, dayDate, dayFromIso, type Absence, type JobRecord } from './calendar'
 import { REF, cacheLead, companySlug, companyUuid, ensureRep } from './api-sync'
 import { commit } from './store'
 import { toNum } from '../api/mappers'
@@ -22,16 +22,20 @@ const TYPE_API: Record<string, AppointmentType> = { Estimation: 'estimation', In
 export const API_VISIT_TYPES = Object.keys(TYPE_API)
 
 const pad = (n: number) => String(Math.trunc(Math.abs(n))).padStart(2, '0')
-/** "2026-12-07T09:00:00-05:00" for a day index and a decimal hour, in the device's time zone. */
+/** "2026-12-07T09:00:00-05:00" for a day index and a decimal hour, at Québec time (AGENDA_TZ). */
 export function instant(day: number, hour: number): string {
   const d = dayDate(day)
-  d.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0)
-  const off = -d.getTimezoneOffset()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${off >= 0 ? '+' : '-'}${pad(off / 60)}:${pad(off % 60)}`
+  // hour 24 (an absence ending at midnight) rolls over to the next day
+  const whole = Math.floor(hour) + Math.round((hour % 1) * 60) / 60
+  const extra = Math.floor(whole / 24)
+  const next = extra ? dayDate(day + extra) : d
+  const h = whole - extra * 24
+  return agendaInstant(next.getFullYear(), next.getMonth() + 1, next.getDate(), Math.floor(h), Math.round((h % 1) * 60))
 }
+/** Day index and decimal hour of an instant, at Québec time. */
 function dayHour(iso: string) {
-  const d = new Date(iso)
-  return { day: dayFromIso(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`), hour: d.getHours() + d.getMinutes() / 60 }
+  const c = agendaClock(new Date(iso))
+  return { day: dayFromIso(`${c.y}-${pad(c.m)}-${pad(c.d)}`), hour: c.h + c.min / 60 }
 }
 
 const personName = (p: { first_name: string | null; last_name: string | null; organization_name?: string | null } | null) =>
