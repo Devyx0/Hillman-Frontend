@@ -477,7 +477,4 @@ export const apiEn: Record<string, string> = {
   'arrêtées à la main': 'stopped by hand',
   'soumission supprimée': 'quote deleted',
   'Aperçu et signature': 'Preview and signature',
-  'Le courriel est écrit à partir du modèle « Envoi de soumission » de la compagnie (Paramètres → Modèles de messages), dans la langue du client, avec le lien qui ouvre la soumission et son PDF. Le PDF client est créé s’il n’y en a pas encore.':
-    "The email is written from the company's « Quote delivery » template (Settings → Message templates), in the client's language, with the link that opens the quote and its PDF. The client PDF is created if there isn't one yet.",
-  'Aucune soumission à envoyer : créez d’abord une soumission pour ce client.': 'No quote to send: create a quote for this client first.',
 }
