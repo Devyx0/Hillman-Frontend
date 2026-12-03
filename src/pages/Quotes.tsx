@@ -234,7 +234,7 @@ export default function Quotes() {
   const allSelected = page.length > 0 && page.every((q) => selected.has(q.id))
   const ctxFor = (q: Q): MessageCtx => {
     const c = clientById(q.clientId)
-    return { name: clientName(q), first: c?.first, quoteNo: q.no, company: companyById(q.company).name, rep: repById(q.repId)?.first, lang: clientLang(c), contact: smsContact({ clientId: q.clientId }) }
+    return { name: clientName(q), first: c?.first, quoteNo: q.no, company: companyById(q.company).name, rep: repById(q.repId)?.first, lang: clientLang(c), contact: smsContact({ clientId: q.clientId }), quoteId: q.id, email: c ? (c.email ?? '') : undefined }
   }
   const clearFilters = () => {
     setStatuses([])

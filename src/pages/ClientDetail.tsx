@@ -295,7 +295,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const owner = repById(open[0]?.repId ?? quotes[0]?.repId ?? (API_MODE ? '' : 'jph')) ?? { id: '', first: '', name: t('Non assigné') }
   // Everything sent to the client (texts, emails, drafts) is written in the client's language.
   const lang = clientLang(client)
-  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: companyById(activeCompany).name, rep: companyRep?.first ?? 'Jean-Pierre', lang, contact: smsContact({ clientId: client.id }) }
+  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: companyById(activeCompany).name, rep: companyRep?.first ?? 'Jean-Pierre', lang, contact: smsContact({ clientId: client.id }), quoteId: msgQuote?.id, email: client.email ?? '' }
   const lifetime = isDemo ? 2700 : client.lifetime
 
   const thread = useMemo<Thread>(() => {
