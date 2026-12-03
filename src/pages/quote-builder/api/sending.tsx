@@ -15,7 +15,7 @@ import { Badge } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { clientById, type Tone } from '../../../data/mock'
 import { locale, t } from '../../../i18n'
-import { htmlToPdf } from '../../../lib/quote-pdf'
+import { sendQuoteTo, sendableDocument } from '../../../data/quote-send'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import type { ApiQuoteState } from './useApiQuote'
@@ -50,8 +50,6 @@ const STATUS_LABEL: Record<MessageStatus, [string, Tone]> = {
   cancelled: ['Annulé', 'neutral'],
 }
 
-/** A client PDF without costs: the only kind the API sends. */
-const sendable = (d: ApiDocument) => d.kind === 'client_quote' && !d.include_costs
 
 // ── Send ─────────────────────────────────────────────────────────────────────
 
@@ -71,7 +69,7 @@ export function ApiSendSection({ s }: { s: S }) {
 
   const loadDocs = () => {
     api.listDocuments(quote.id).then(
-      (rows) => setDocs({ status: 'ready', rows: rows.filter(sendable) }),
+      (rows) => setDocs({ status: 'ready', rows: rows.filter(sendableDocument) }),
       () => setDocs({ status: 'error', rows: [] }),
     )
   }
@@ -80,16 +78,6 @@ export function ApiSendSection({ s }: { s: S }) {
 
   const chosen = (Object.keys(channels) as MessageChannel[]).filter((c) => channels[c])
   const latest = docs.rows[0]
-
-  /** Makes and stores the client PDF (without prices of the work, without costs) when there is none yet. */
-  const makePdf = async (): Promise<string> => {
-    const o: api.DocumentOptions = { kind: 'client_quote', include_work_prices: false, include_costs: false }
-    const pdf = await htmlToPdf(await api.documentHtml(quote.id, o))
-    const r = await api.uploadDocument(quote.id, o, pdf)
-    setDocs((d) => ({ status: 'ready', rows: [r.document, ...d.rows] }))
-    documentsChanged(quote.id)
-    return r.document.id
-  }
 
   const send = async () => {
     if (step) return
@@ -102,13 +90,7 @@ export function ApiSendSection({ s }: { s: S }) {
       if (!ok) return
     }
     try {
-      let documentId = docId || latest?.id
-      if (!documentId) {
-        setStep('pdf')
-        documentId = await makePdf()
-      }
-      setStep('send')
-      const r = await api.sendQuote(quote.id, { channels: chosen, document_id: documentId })
+      const r = await sendQuoteTo(quote.id, chosen, { documentId: docId || latest?.id, onStep: setStep })
       setResult(r)
       const failed = r.messages.filter((m) => m.status === 'failed')
       toast(r.pending ? t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas la soumission.') : failed.length ? t('Soumission envoyée, mais un canal a échoué') : t('Soumission {no} envoyée', { no: quote.display_number }))

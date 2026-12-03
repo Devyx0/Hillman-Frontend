@@ -8,6 +8,10 @@ import { Dropdown } from './dropdown'
 import { API_MODE } from '../api/config'
 import * as api from '../api/endpoints'
 import { sendError, type ContactRef } from '../data/conversations-api'
+import { sendQuoteTo } from '../data/quote-send'
+import { ApiError, errorMessage } from '../api/http'
+import type { SendQuoteResult } from '../api/types'
+import { Notice } from './states'
 
 export type MessageKind = 'sms' | 'email' | 'sequence' | 'reminder'
 
@@ -29,6 +33,13 @@ export interface MessageCtx {
    * POST /conversations/:id/messages); the other kinds have no API yet.
    */
   contact?: ContactRef
+  /**
+   * API mode: the quote « Envoyer un courriel » sends (POST /quotes/:id/send, e-mail only). The e-mail is the
+   * company's « Envoi de soumission » template with the link to the quote and its PDF; no quote, no e-mail.
+   */
+  quoteId?: string
+  /** The client's e-mail address, shown in the drawer. */
+  email?: string
 }
 
 /** The SMS contact of a client / lead id (API mode only; undefined otherwise). */
@@ -102,6 +113,24 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
   const meta = kind ? MESSAGE_KINDS[kind] : null
   /** A real SMS (API mode, contact known). */
   const realSms = kind === 'sms' && !!ctx.contact
+  /** A real quote e-mail (API mode): the server writes it from the company's template. */
+  const realEmail = API_MODE && kind === 'email'
+  const [emailStep, setEmailStep] = useState<null | 'pdf' | 'send'>(null)
+
+  const sendEmail = async () => {
+    if (!ctx.quoteId || emailStep) return
+    try {
+      const r = await sendQuoteTo(ctx.quoteId, ['email'], { onStep: setEmailStep })
+      const m = r.messages[0]
+      toast(r.pending ? t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas la soumission.') : m?.status === 'failed' ? `${t("Échec de l'envoi")}${m.failure_reason ? ` · ${m.failure_reason}` : ''}` : t('Soumission {no} envoyée', { no: ctx.quoteNo ?? '' }))
+      close()
+    } catch (e) {
+      const failed = e instanceof ApiError && e.code === 'SEND_FAILED' ? (e.details as SendQuoteResult | undefined)?.messages?.[0]?.failure_reason : undefined
+      toast(failed ? `${errorMessage(e)} · ${failed}` : errorMessage(e))
+    } finally {
+      setEmailStep(null)
+    }
+  }
 
   const sendSms = async () => {
     if (!ctx.contact || !text.trim() || sending) return
@@ -171,7 +200,25 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             <Languages className="w-3.5 h-3.5" />
             {t('Langue du client : {lang}', { lang: langName(lang) })}
           </p>
-          {kind === 'sequence' ? (
+          {realEmail ? (
+            ctx.quoteId ? (
+              <div className="rounded-lg border border-hairline divide-y divide-hairline text-sm">
+                {ctx.email !== undefined && (
+                  <p className="px-3 py-2.5 flex gap-3">
+                    <span className="w-20 shrink-0 text-ink-mute">{t('À')}</span>
+                    <span className={ctx.email ? 'text-ink-secondary truncate' : 'text-tone-critical-ink'}>{ctx.email || t('Aucune adresse courriel')}</span>
+                  </p>
+                )}
+                <p className="px-3 py-2.5 flex gap-3">
+                  <span className="w-20 shrink-0 text-ink-mute">{t('Soumission')}</span>
+                  <span className="text-ink font-semibold tnum">{ctx.quoteNo}</span>
+                </p>
+                <p className="px-3 py-2.5 text-xs text-ink-mute">{t('Le courriel est écrit à partir du modèle « Envoi de soumission » de la compagnie (Paramètres → Modèles de messages), dans la langue du client, avec le lien qui ouvre la soumission et son PDF. Le PDF client est créé s’il n’y en a pas encore.')}</p>
+              </div>
+            ) : (
+              <Notice>{t('Aucune soumission à envoyer : créez d’abord une soumission pour ce client.')}</Notice>
+            )
+          ) : kind === 'sequence' ? (
             <div className="rounded-lg border border-hairline divide-y divide-hairline">
               {SEQUENCE_STEPS.map((s) => (
                 <div key={s.d} className="flex items-start gap-3 p-3">
@@ -233,8 +280,8 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             </>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
-            {/* Scheduling has no API: offered only where the send is not a real SMS. */}
-            {!realSms ? (
+            {/* Scheduling has no API: offered only where the send is not a real SMS / e-mail. */}
+            {!realSms && !realEmail ? (
               <button
                 className="btn btn-sm btn-ghost"
                 onClick={() => {
@@ -249,15 +296,16 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             )}
             <button
               className="btn btn-sm btn-primary"
-              disabled={sending || (realSms && (!text.trim() || text.length > 1600))}
+              disabled={sending || !!emailStep || (realSms && (!text.trim() || text.length > 1600)) || (realEmail && (!ctx.quoteId || ctx.email === ''))}
               onClick={() => {
                 if (realSms) return void sendSms()
+                if (realEmail) return void sendEmail()
                 toast(kind === 'sequence' ? t('Relance automatique démarrée') : t('Envoyé'))
                 close()
               }}
             >
-              {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              {kind === 'sequence' ? t('Démarrer') : t('Envoyer')}
+              {sending || emailStep ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              {emailStep === 'pdf' ? t('Création du PDF…') : emailStep === 'send' ? t('Envoi…') : kind === 'sequence' ? t('Démarrer') : t('Envoyer')}
             </button>
           </div>
         </div>

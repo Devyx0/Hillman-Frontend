@@ -242,7 +242,7 @@ export function useQuoteBuilder(quote: QuoteRecord) {
     }, 1300)
   }
 
-  const msgCtx: MessageCtx & { amount: string } = { name: fullName(client), first: client.first, quoteNo: quote.no, company: company.name, rep: rep.first, amount: money((total * (schedule[0]?.pct ?? 15)) / 100), lang: clientLang(client), contact: smsContact({ clientId: client.id }) }
+  const msgCtx: MessageCtx & { amount: string } = { name: fullName(client), first: client.first, quoteNo: quote.no, company: company.name, rep: rep.first, amount: money((total * (schedule[0]?.pct ?? 15)) / 100), lang: clientLang(client), contact: smsContact({ clientId: client.id }), quoteId: quote.id, email: client.email ?? '' }
   const appointments = APPOINTMENTS.filter((a) => a.quoteNo === quote.no || (isDemo && a.clientId === client.id))
   const costCats = [...new Set(costs.map((l) => l.cat))]
   const filteredScope = scope.map((s) => ({ ...s, lines: s.lines.filter((l) => !scopeQuery || t(l).toLowerCase().includes(scopeQuery.toLowerCase())) })).filter((s) => s.lines.length)

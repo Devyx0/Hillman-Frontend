@@ -58,6 +58,8 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
     quoteNo: quote?.no,
     lang: clientLang(client),
     contact: smsContact({ clientId: client?.id, leadId: lead?.id }),
+    quoteId: quote?.id,
+    email: client ? (client.email ?? '') : undefined,
     date: inLang(clientLang(client), () => t('{date} à {time}', { date: dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(a.start) })),
   }
   const cancel = async () => {
