@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
-import type { MessageCtx, MessageKind } from '../../components/messaging'
+import { smsContact, type MessageCtx, type MessageKind } from '../../components/messaging'
 import { APPOINTMENTS, clientById, clientLang, companyById, fullName, repById, type Client, type MaterialLine } from '../../data/mock'
 import { PAYMENT_SCHEDULE_OPTIONS, defaultPaymentSchedule, paymentScheduleById } from '../../data/settings'
 import { updateQuote, useStore, type QuoteRecord } from '../../data/store'
@@ -242,7 +242,7 @@ export function useQuoteBuilder(quote: QuoteRecord) {
     }, 1300)
   }
 
-  const msgCtx: MessageCtx & { amount: string } = { name: fullName(client), first: client.first, quoteNo: quote.no, company: company.name, rep: rep.first, amount: money((total * (schedule[0]?.pct ?? 15)) / 100), lang: clientLang(client) }
+  const msgCtx: MessageCtx & { amount: string } = { name: fullName(client), first: client.first, quoteNo: quote.no, company: company.name, rep: rep.first, amount: money((total * (schedule[0]?.pct ?? 15)) / 100), lang: clientLang(client), contact: smsContact({ clientId: client.id }) }
   const appointments = APPOINTMENTS.filter((a) => a.quoteNo === quote.no || (isDemo && a.clientId === client.id))
   const costCats = [...new Set(costs.map((l) => l.cat))]
   const filteredScope = scope.map((s) => ({ ...s, lines: s.lines.filter((l) => !scopeQuery || t(l).toLowerCase().includes(scopeQuery.toLowerCase())) })).filter((s) => s.lines.length)

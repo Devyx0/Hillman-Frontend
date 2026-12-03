@@ -20,6 +20,7 @@ import { locale, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
 import { cn, money } from '../../../lib/utils'
 import { ApiDocumentsSection, ApiHistorySection, ApiPhotosSection } from './media'
+import { ApiFollowUpsCard, ApiSendSection } from './sending'
 import { ApiCoutantsSection, ApiExpertisesSection, ApiGarantiesSection, ApiInfosSection, ApiNotesSection, ApiObligationsSection, ApiPrixSection, ApiTravauxSection } from './sections'
 import { useApiQuote, type ApiQuoteState } from './useApiQuote'
 import { ApiNotes } from '../../../components/ApiNotes'
@@ -99,7 +100,7 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin } = s
   // The original editor's state, for the parts that have no API yet (gutter form, protection options, CAA, payment
-  // schedule, real profit, work-order note, attachments, sending, follow-up and payments). It works on this device's
+  // schedule, real profit, work-order note, attachments, follow-up decision and payments). It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
   const company = b.quote.company
@@ -232,10 +233,11 @@ function Editor({ s }: { s: S }) {
             'envoi',
             <>
               <ApiDocumentsSection s={s} />
-              <EnvoiSection b={b} />
+              <ApiSendSection s={s} />
+              <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at }} />
             </>,
           )}
-          {panel('suivi', <SuiviSection b={b} payments={false} />)}
+          {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} />)}
           {panel('paiements', <PaymentsSection b={b} />)}
           {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
@@ -343,7 +345,7 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {record && <StatusPicker q={record} via="soumission" align="right" onChange={() => void run(() => api.getQuote(quote.id))} />}
           <div className="flex flex-wrap items-center justify-end gap-2 ml-auto lg:ml-0">
-            {/* Client preview, sending and messages have no API yet: kept as in the original editor. */}
+            {/* « Envoyer » opens the Envoi tab (POST /quotes/:id/send); the preview and the Actions menu have no API yet. */}
             <a href={`#/portail/${quote.display_number}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-secondary" title={t('Aperçu client')} aria-label={t('Aperçu client')}>
               <Eye className="w-4 h-4" />
               <span className="hidden xl:inline">{t('Aperçu client')}</span>

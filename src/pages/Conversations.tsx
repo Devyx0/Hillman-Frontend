@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ban, Bot, ChevronLeft, Clock, Eye, FileText, Hand, Inbox, Mail, MapPin, MessageSquare, Paperclip, Phone, Search, Send, UserRound, X } from 'lucide-react'
 import { Composer, MessageBubble, applyStopReplies, deliver, type ChatMessage } from '../components/record'
@@ -352,7 +352,14 @@ const VIEW_TABS: [view: 'threads' | 'sent', label: string, icon: Icon][] = [
   ['sent', 'Courriels envoyés', Send],
 ]
 
+// With the backend: the real SMS inbox (GET /conversations).
+const ApiConversations = lazy(() => import('./conversations/ApiConversations'))
+
 export default function Conversations() {
+  return API_MODE ? <ApiConversations /> : <MockConversations />
+}
+
+function MockConversations() {
   useStore() // opt-out list
   const { scope } = useApp()
   const { user } = useAuth()

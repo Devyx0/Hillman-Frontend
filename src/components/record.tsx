@@ -61,7 +61,7 @@ const AI_SUGGESTIONS: Record<string, string> = {
 }
 
 /** Quick reply templates in the composer (mockup: `M3`). */
-const QUICK_REPLIES = [
+export const QUICK_REPLIES = [
   { name: 'Confirmation de rendez-vous', text: 'Bonjour, je vous confirme notre rendez-vous. Je vous texterai en route. Merci!' },
   { name: 'Soumission envoyée', text: 'Bonjour, votre soumission vient de vous être envoyée par courriel. Vous pouvez la signer en ligne en quelques minutes.' },
   { name: 'Suivi de soumission', text: 'Bonjour, je fais un suivi sur la soumission que nous vous avons envoyée. Avez-vous des questions? Je peux passer vous voir au besoin.' },
@@ -139,7 +139,7 @@ export function MessageBubble({ m, thread, onRetry }: { m: ChatMessage; thread: 
             <span className="font-semibold text-ink-secondary">{m.dir === 'out' ? m.by : thread.name}</span>
             <span className="ml-auto">{t(m.at)}</span>
           </div>
-          <p className="px-4 py-3 text-sm text-ink-secondary whitespace-pre-line">{t(m.text)}</p>
+          <p className="px-4 py-3 text-sm text-ink-secondary whitespace-pre-line [overflow-wrap:anywhere]">{t(m.text)}</p>
           {m.dir === 'out' && m.state && (
             <p className={cn('px-4 pb-3 text-2xs', m.state === 'failed' ? '' : 'text-ink-faint')}>
               <DeliveryState m={m} onRetry={onRetry} />
@@ -187,7 +187,7 @@ export function MessageBubble({ m, thread, onRetry }: { m: ChatMessage; thread: 
         )}
         <div
           className={cn(
-            'px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed',
+            'px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]',
             failed ? 'bg-tone-critical-soft text-tone-critical-ink border border-tone-critical rounded-br-md' : out ? (ai ? 'bg-lavender text-ink rounded-br-md' : 'bg-primary text-white rounded-br-md') : 'bg-white text-ink shadow-card rounded-bl-md',
             m.state === 'sending' && 'opacity-70',
           )}

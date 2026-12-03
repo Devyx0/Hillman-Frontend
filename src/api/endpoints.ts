@@ -10,9 +10,30 @@ import type {
   ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
   ClientFields, ClientType, CreateConsentBody, CreateLeadBody, DownloadLink, ExpertiseStatus, IntakeLeadBody, LeadStage,
   ManualQuoteStatus, MeResponse, Page, QuoteStatus, RefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
+  SendQuoteBody, SendQuoteResult, ApiConversation, ApiConversationMessage, ApiQuoteFollowUps,
 } from './types'
 
 const enc = encodeURIComponent
+
+// ── Quote sending and follow-ups (B5, B7) ────────────────────────────────────
+/** Sends the stored client PDF by e-mail and/or SMS: 201 sent, 202 pending (a provider did not answer). */
+export const sendQuote = (id: Uuid, body: SendQuoteBody) => http.post<SendQuoteResult>(`/quotes/${enc(id)}/send`, body)
+export const quoteFollowUps = (id: Uuid) => http.get<ApiQuoteFollowUps>(`/quotes/${enc(id)}/follow-ups`)
+/** « Arrêter les relances » */
+export const stopQuoteFollowUps = (id: Uuid) => http.post<ApiQuoteFollowUps>(`/quotes/${enc(id)}/follow-ups/stop`)
+
+// ── SMS conversations (B5, B8) ───────────────────────────────────────────────
+export const listConversations = (q: { company?: Uuid; unread?: boolean; client_id?: Uuid; lead_id?: Uuid; cursor?: string; limit?: number } = {}) =>
+  http.get<Page<ApiConversation>>('/conversations', q)
+/** The thread of a client or a lead, created on first use. */
+export const openConversation = (contact: { client_id: Uuid } | { lead_id: Uuid }) => http.post<ApiConversation>('/conversations', contact)
+export const getConversation = (id: Uuid) => http.get<ApiConversation>(`/conversations/${enc(id)}`)
+/** Newest first. */
+export const listConversationMessages = (id: Uuid, q: { cursor?: string; limit?: number } = {}) =>
+  http.get<Page<ApiConversationMessage>>(`/conversations/${enc(id)}/messages`, q)
+/** 201 sent (or stored failed), 202 still « scheduled » (Twilio did not answer: do not resend). */
+export const sendConversationSms = (id: Uuid, body: string) => http.post<ApiConversationMessage>(`/conversations/${enc(id)}/messages`, { body })
+export const markConversationRead = (id: Uuid) => http.post<void>(`/conversations/${enc(id)}/read`)
 
 // ── Reference data ───────────────────────────────────────────────────────────
 export const getMe = () => http.get<MeResponse>('/me')

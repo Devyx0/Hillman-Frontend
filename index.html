@@ -1,7 +1,10 @@
 <!doctype html>
-<html lang="fr-CA">
+<html lang="fr-CA" translate="no">
   <head>
     <meta charset="UTF-8" />
+    <!-- The app has its own FR / EN switch. Browser translation rewrites the page's text nodes behind React and
+         crashes it (« Failed to execute 'insertBefore' on 'Node' »). -->
+    <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Hillman Centrale</title>
     <meta name="description" content="Plateforme de gestion du Groupe Hillman." />
