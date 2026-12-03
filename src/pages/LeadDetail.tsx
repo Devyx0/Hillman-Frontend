@@ -5,7 +5,8 @@ import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { NoAccessPage } from '../auth/guards'
 import { LeadStageBadge } from '../components/leads'
-import { MessageButton, type MessageCtx } from '../components/messaging'
+import { MessageButton, type MessageCtx, smsContact } from '../components/messaging'
+import { ApiContactThread } from '../components/api-thread'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, StageBar, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ComingSoon, confirmAction } from '../components/states'
 import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, StatusBadge, Tabs } from '../components/ui'
@@ -140,7 +141,7 @@ export default function LeadDetail() {
   const client = clientById(API_MODE ? (detail?.client?.id ?? lead.clientId) : lead.clientId)
   // Drafts go out in the client's language once the lead is linked to a client; French otherwise.
   const lang = clientLang(client)
-  const ctx: MessageCtx = { name: lead.name, first: lead.name.split(' ')[0], company: company.name, rep: rep.first, lang }
+  const ctx: MessageCtx = { name: lead.name, first: lead.name.split(' ')[0], company: company.name, rep: rep.first, lang, contact: smsContact({ leadId: lead.id }) }
   const aiLead = !!profile // seeded mockup leads carry the AI-agent demo
 
   const activity: TimelineItem[] = [
@@ -461,7 +462,7 @@ export default function LeadDetail() {
                 { value: 'notes', label: t('Notes'), icon: StickyNote },
               ]}
             />
-            {tab === 'conversation' && <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />}
+            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ lead_id: lead.id }} name={lead.name} company={lead.company} lang={lang} /> : <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />)}
             {tab === 'activite' && <Timeline items={activity} />}
             {tab === 'notes' && API_MODE && <ApiNotes subject="lead" id={lead.id} company={lead.company} />}
             {tab === 'notes' && !API_MODE && <Notes canDelete={access.canDelete} initial={lead.id === 'l3' ? [{ at: t('Hier'), by: 'Hélène Petitpas', text: t('Le CA se réunit jeudi. Demander les plans des toits.') }] : []} />}

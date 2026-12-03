@@ -203,8 +203,18 @@ function pdfPages(b: Builder) {
   )
 }
 
-/** PDF preview, send form (email + text from the company's number), client preview / tablet signing and the send log. */
-export function EnvoiSection({ b }: { b: Builder }) {
+/** What the API knows of the sends (API mode): replaces this device's send log in the signature steps. */
+export interface ApiSendInfo {
+  sentAt: string | null
+  views: number
+  lastViewed: string | null
+}
+
+/**
+ * PDF preview, send form (email + text from the company's number), client preview / tablet signing and the send log.
+ * With `api` (API mode) the send form and log are left out: sending goes through ApiSendSection.
+ */
+export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
   const { user } = useAuth()
   const { quote, client, company, sendVia, pdfShow } = b
   const rep = repById(quote.repId) ?? b.rep
@@ -241,14 +251,21 @@ export function EnvoiSection({ b }: { b: Builder }) {
     toast(t('Soumission {no} envoyée par {via}', { no: quote.no, via: channels.map((c) => (c === 'email' ? t('courriel') : t('texto'))).join(` ${t('et')} `) }))
   }
 
-  const signatureSteps: [string, string, boolean][] = [
-    [t('Envoyée'), log[log.length - 1] ? shortDateTime(log[log.length - 1].at) : sent ? longDate(quote.date) : '—', sent],
-    [quote.views ? t('Consultée ({n} fois)', { n: quote.views }) : t('Consultée'), quote.lastViewed ? longDate(quote.lastViewed) : '—', quote.views > 0],
+  const signatureSteps: [string, string, boolean][] = api
+    ? [
+        [t('Envoyée'), api.sentAt ? shortDateTime(api.sentAt) : '—', !!api.sentAt],
+        [api.views ? t('Consultée ({n} fois)', { n: api.views }) : t('Consultée'), api.lastViewed ? shortDateTime(api.lastViewed) : '—', api.views > 0],
+      ]
+    : [
+        [t('Envoyée'), log[log.length - 1] ? shortDateTime(log[log.length - 1].at) : sent ? longDate(quote.date) : '—', sent],
+        [quote.views ? t('Consultée ({n} fois)', { n: quote.views }) : t('Consultée'), quote.lastViewed ? longDate(quote.lastViewed) : '—', quote.views > 0],
+      ]
+  signatureSteps.push(
     [t('Signée par le client'), quote.signature ? shortDateTime(quote.signature.at) : signed ? t('Au bureau') : '—', signed],
-  ]
+  )
 
   return (
-    <BuilderSection id="envoi" title={t('Envoi')}>
+    <BuilderSection id="envoi" title={api ? t('Aperçu et signature') : t('Envoi')}>
       <div className="grid lg:grid-cols-2 gap-5 [&>*]:min-w-0">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -276,6 +293,8 @@ export function EnvoiSection({ b }: { b: Builder }) {
               {t('Signer sur la tablette')}
             </a>
           </div>
+          {!api && (
+            <>
           {b.missing.length > 0 && <Notice>{t('Photos obligatoires manquantes : {list}.', { list: b.missing.map((m) => t(m)).join(', ') })}</Notice>}
           <div className="flex flex-wrap gap-1.5">
             <ToggleChip active={sendVia.email} onClick={() => b.setSendVia({ ...sendVia, email: !sendVia.email })}>
@@ -369,6 +388,8 @@ export function EnvoiSection({ b }: { b: Builder }) {
               </div>
             )}
           </div>
+            </>
+          )}
           <div className="rounded-xl border border-hairline p-4">
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-semibold text-ink flex items-center gap-2">

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Activity, Archive, Ban, CalendarDays, Download, Eye, FilePenLine, FileText, FolderOpen, History, House, Inbox, Languages, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Settings2, ShieldCheck, Smartphone, StickyNote, Tag, Trash2, UserX } from 'lucide-react'
-import { MessageButton, type MessageCtx } from '../components/messaging'
+import { MessageButton, type MessageCtx, smsContact } from '../components/messaging'
+import { ApiContactThread } from '../components/api-thread'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
 import { API_MODE } from '../api/config'
@@ -294,7 +295,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const owner = repById(open[0]?.repId ?? quotes[0]?.repId ?? (API_MODE ? '' : 'jph')) ?? { id: '', first: '', name: t('Non assigné') }
   // Everything sent to the client (texts, emails, drafts) is written in the client's language.
   const lang = clientLang(client)
-  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: companyById(activeCompany).name, rep: companyRep?.first ?? 'Jean-Pierre', lang }
+  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: companyById(activeCompany).name, rep: companyRep?.first ?? 'Jean-Pierre', lang, contact: smsContact({ clientId: client.id }) }
   const lifetime = isDemo ? 2700 : client.lifetime
 
   const thread = useMemo<Thread>(() => {
@@ -550,7 +551,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 { value: 'fichiers', label: t('Fichiers'), icon: FolderOpen },
               ]}
             />
-            {tab === 'conversation' && <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />}
+            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
             {tab === 'logicia' && <LogiciaHistory client={client} />}
             {tab === 'activite' && <Timeline items={activity} />}
             {tab === 'soumissions' && quotes.length === 0 && (

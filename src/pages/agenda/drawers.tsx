@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ban, Bell, BellOff, CalendarClock, CalendarPlus, Clock, FilePenLine, Info, MapPin, Navigation, Pencil, Phone, Sparkles, UserRound } from 'lucide-react'
-import { MessageButton, type MessageCtx } from '../../components/messaging'
+import { MessageButton, type MessageCtx, smsContact } from '../../components/messaging'
 import { Drawer, Field, RepAvatar } from '../../components/ui'
 import { ComingSoon, Notice, confirmAction } from '../../components/states'
 import { CLIENTS, QUOTES, clientById, clientLang, companyById, fullName, repById, type Quote, type Rep } from '../../data/mock'
@@ -57,6 +57,7 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
     rep: rep.first,
     quoteNo: quote?.no,
     lang: clientLang(client),
+    contact: smsContact({ clientId: client?.id, leadId: lead?.id }),
     date: inLang(clientLang(client), () => t('{date} à {time}', { date: dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(a.start) })),
   }
   const cancel = async () => {

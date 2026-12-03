@@ -23,6 +23,7 @@ import { toast } from '../../../lib/toast'
 import { cn, money } from '../../../lib/utils'
 import { AnnotationEditor } from '../AnnotationEditor'
 import type { ApiQuoteState } from './useApiQuote'
+import { documentsChanged } from './sending'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
@@ -225,6 +226,7 @@ export function ApiDocumentsSection({ s }: { s: S }) {
       const r = await api.uploadDocument(quote.id, o, pdf)
       if (win) win.location.href = r.url
       setDocs((d) => ({ status: 'ready', rows: [r.document, ...d.rows] }))
+      documentsChanged(quote.id)
       toast(t('PDF enregistré sur la soumission'))
     } catch (e) {
       win?.close()

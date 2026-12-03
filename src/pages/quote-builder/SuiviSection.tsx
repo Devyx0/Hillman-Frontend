@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Ban, Check, CircleDollarSign, Clock, Mail, MessageSquare, Pause, PenLine, Play, Workflow } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge, Field } from '../../components/ui'
@@ -239,14 +239,15 @@ function Payments({ b }: { b: Builder }) {
 
 /**
  * Decision, follow-ups, payments and real profit — everything after the quote is sent. `payments: false` leaves the
- * payments out (the API quote screen shows them in their own tab, see PaymentsSection).
+ * payments out (the API quote screen shows them in their own tab, see PaymentsSection); `followUps` replaces the
+ * follow-up card (API mode: ApiFollowUpsCard).
  */
-export function SuiviSection({ b, payments = true }: { b: Builder; payments?: boolean }) {
+export function SuiviSection({ b, payments = true, followUps }: { b: Builder; payments?: boolean; followUps?: ReactNode }) {
   return (
     <BuilderSection id="suivi" title={payments ? t('Suivi et paiements') : t('Suivi')}>
       <div className="grid lg:grid-cols-2 gap-4 [&>*]:min-w-0">
         <Decision b={b} />
-        <FollowUps b={b} />
+        {followUps ?? <FollowUps b={b} />}
         {payments && (
           <div className="lg:col-span-2">
             <Payments b={b} />

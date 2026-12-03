@@ -827,3 +827,97 @@ export interface ScheduleConflict {
   starts_at: string
   ends_at: string
 }
+
+// ── Quote sending, SMS conversations, automatic follow-ups (backend PRs #5–#8) ──
+export type MessageDirection = 'inbound' | 'outbound'
+export type MessageStatus = 'scheduled' | 'sent' | 'delivered' | 'failed' | 'received' | 'cancelled'
+
+/** POST /quotes/:id/send */
+export interface SendQuoteBody {
+  channels: MessageChannel[]
+  /** A stored client PDF of the quote; default: the latest one. */
+  document_id?: Uuid
+}
+export interface ApiSentMessage {
+  id: Uuid
+  conversation_id: Uuid | null
+  channel: MessageChannel
+  status: MessageStatus
+  to_address: string | null
+  subject: string | null
+  body: string | null
+  document_id: Uuid | null
+  sent_at: string | null
+  failure_reason: string | null
+  created_at: string
+}
+/** 201 (sent), 202 (pending: a provider did not answer) and the details of a 502 SEND_FAILED. */
+export interface SendQuoteResult {
+  sent: boolean
+  pending: boolean
+  /** The client's link to the quote (same for every send; each open is counted). */
+  portal_url: string
+  messages: ApiSentMessage[]
+}
+
+/** A thread of the SMS inbox: the contact (client, else lead) and the latest message. */
+export interface ApiConversation {
+  id: Uuid
+  company_id: Uuid
+  client_id: Uuid | null
+  lead_id: Uuid | null
+  first_name: string | null
+  last_name: string | null
+  organization_name: string | null
+  phone: string | null
+  unread_count: number
+  last_message_at: string | null
+  activity_at: string
+  last_message_body: string | null
+  last_message_direction: MessageDirection | null
+  last_message_status: MessageStatus | null
+}
+export interface ApiConversationMessage {
+  id: Uuid
+  conversation_id: Uuid
+  direction: MessageDirection
+  channel: MessageChannel
+  purpose: MessagePurpose
+  sender_type: 'user' | 'system' | 'contact' | string
+  sender_user_id: Uuid | null
+  status: MessageStatus
+  from_address: string | null
+  to_address: string | null
+  subject: string | null
+  /** Plain text: show it as text, never as HTML. */
+  body: string | null
+  quote_id: Uuid | null
+  sent_at: string | null
+  delivered_at: string | null
+  failure_reason: string | null
+  created_at: string
+  sender_first_name: string | null
+  sender_last_name: string | null
+}
+
+export type FollowUpStopReason = 'accepted_at_office' | 'cancelled_by_user' | 'client_replied' | 'quote_deleted' | 'refused' | 'signed'
+export type QuoteFollowUpState = MessageStatus | 'waiting' | 'stopped' | 'inactive' | 'planned' | 'missed'
+export interface ApiQuoteFollowUpStep {
+  step_id: Uuid
+  offset_days: number
+  channel: MessageChannel
+  /** null until the quote is sent */
+  due_at: string | null
+  state: QuoteFollowUpState
+  message_id: Uuid | null
+  sent_at: string | null
+  failure_reason: string | null
+}
+/** GET /quotes/:id/follow-ups */
+export interface ApiQuoteFollowUps {
+  quote_id: Uuid
+  first_sent_at: string | null
+  stopped_at: string | null
+  stop_reason: FollowUpStopReason | null
+  steps: ApiQuoteFollowUpStep[]
+}

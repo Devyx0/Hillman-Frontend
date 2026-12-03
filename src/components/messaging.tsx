@@ -5,6 +5,9 @@ import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 import { Drawer, Field, type Icon } from './ui'
 import { Dropdown } from './dropdown'
+import { API_MODE } from '../api/config'
+import * as api from '../api/endpoints'
+import { sendError, type ContactRef } from '../data/conversations-api'
 
 export type MessageKind = 'sms' | 'email' | 'sequence' | 'reminder'
 
@@ -21,7 +24,16 @@ export interface MessageCtx {
    * it, whatever the rep's UI language. Default French.
    */
   lang?: Lang
+  /**
+   * API mode: the client or lead the text goes to. With it, « Envoyer un texto » really sends the SMS (their thread,
+   * POST /conversations/:id/messages); the other kinds have no API yet.
+   */
+  contact?: ContactRef
 }
+
+/** The SMS contact of a client / lead id (API mode only; undefined otherwise). */
+export const smsContact = (ids: { clientId?: string | null; leadId?: string | null }): ContactRef | undefined =>
+  !API_MODE ? undefined : ids.clientId ? { client_id: ids.clientId } : ids.leadId ? { lead_id: ids.leadId } : undefined
 
 /** Language a draft is written in: the client's, French by default. */
 const draftLang = (c: MessageCtx): Lang => c.lang ?? 'fr'
@@ -86,7 +98,25 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
   const [templateId, setTemplateId] = useState('')
   const lang = draftLang(ctx)
   const [improving, setImproving] = useState(false)
+  const [sending, setSending] = useState(false)
   const meta = kind ? MESSAGE_KINDS[kind] : null
+  /** A real SMS (API mode, contact known). */
+  const realSms = kind === 'sms' && !!ctx.contact
+
+  const sendSms = async () => {
+    if (!ctx.contact || !text.trim() || sending) return
+    setSending(true)
+    try {
+      const conv = await api.openConversation(ctx.contact)
+      const m = await api.sendConversationSms(conv.id, text.trim())
+      toast(m.status === 'failed' ? t('Le fournisseur de textos a refusé le message') : m.status === 'scheduled' ? t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas le message.') : t('Texto envoyé'))
+      close()
+    } catch (e) {
+      toast(sendError(e))
+    } finally {
+      setSending(false)
+    }
+  }
   const templates = TEMPLATES.filter((t) => kind && t.kinds.includes(kind))
 
   useEffect(() => {
@@ -199,27 +229,34 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
                   )}
                 </div>
               </Field>
-              {kind !== 'email' && <p className="text-2xs text-ink-mute tnum">{t('{n} caractères · consentement texto ✓', { n: text.length })}</p>}
+              {kind !== 'email' && <p className="text-2xs text-ink-mute tnum">{realSms ? t('{n} / 1600 caractères · envoyé du numéro de la compagnie', { n: text.length }) : t('{n} caractères · consentement texto ✓', { n: text.length })}</p>}
             </>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
-            <button
-              className="btn btn-sm btn-ghost"
-              onClick={() => {
-                toast(t('Programmé pour demain 8 h 30'))
-                close()
-              }}
-            >
-              {t('Programmer')}
-            </button>
+            {/* Scheduling has no API: offered only where the send is not a real SMS. */}
+            {!realSms ? (
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  toast(t('Programmé pour demain 8 h 30'))
+                  close()
+                }}
+              >
+                {t('Programmer')}
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               className="btn btn-sm btn-primary"
+              disabled={sending || (realSms && (!text.trim() || text.length > 1600))}
               onClick={() => {
+                if (realSms) return void sendSms()
                 toast(kind === 'sequence' ? t('Relance automatique démarrée') : t('Envoyé'))
                 close()
               }}
             >
-              <Send className="w-4 h-4" />
+              {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               {kind === 'sequence' ? t('Démarrer') : t('Envoyer')}
             </button>
           </div>

@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { MultiSelect } from '../components/multi-select'
-import { ComposeDrawer, type MessageCtx, type MessageKind } from '../components/messaging'
+import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { StatusPicker } from '../components/quote-shared'
 import { followUpState, statusDetail, useChangeStatus } from '../components/quote-status'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
@@ -234,7 +234,7 @@ export default function Quotes() {
   const allSelected = page.length > 0 && page.every((q) => selected.has(q.id))
   const ctxFor = (q: Q): MessageCtx => {
     const c = clientById(q.clientId)
-    return { name: clientName(q), first: c?.first, quoteNo: q.no, company: companyById(q.company).name, rep: repById(q.repId)?.first, lang: clientLang(c) }
+    return { name: clientName(q), first: c?.first, quoteNo: q.no, company: companyById(q.company).name, rep: repById(q.repId)?.first, lang: clientLang(c), contact: smsContact({ clientId: q.clientId }) }
   }
   const clearFilters = () => {
     setStatuses([])
