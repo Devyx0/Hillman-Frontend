@@ -6,7 +6,7 @@ import { http, request } from './http'
 import type {
   ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
-  ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
+  ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
   ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
   ClientFields, ClientType, CreateConsentBody, CreateLeadBody, DownloadLink, ExpertiseStatus, IntakeLeadBody, LeadStage,
   ManualQuoteStatus, MeResponse, Page, QuoteStatus, RefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
@@ -216,6 +216,13 @@ export const getCompanySettings = (companyId: Uuid) => http.get<ApiCompanySettin
 /** Admin of the company. Numbers are stored in their printed form; rates are percent strings. */
 export const updateCompanySettings = (companyId: Uuid, body: UpdateCompanySettingsBody) =>
   http.patch<ApiCompanySettings>(`/companies/${enc(companyId)}/settings`, body)
+/**
+ * Sending setup (admin of the company): the SMS number (a number of the Twilio account, any North American format;
+ * stored E.164) and the e-mail sender (domain verified in Resend). null clears one. 422 NUMBER_NOT_IN_ACCOUNT,
+ * 409 NUMBER_IN_USE, 502 TWILIO_FAILED.
+ */
+export const updateCompanySending = (companyId: Uuid, body: UpdateCompanySendingBody) =>
+  http.patch<ApiCompanySettings>(`/companies/${enc(companyId)}/sending`, body)
 /** PNG, JPG or WebP, 2 MB max (no SVG). Admin of the company. */
 export function uploadCompanyLogo(companyId: Uuid, file: Blob, filename?: string) {
   const form = new FormData()
