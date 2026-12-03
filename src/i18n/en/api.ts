@@ -477,7 +477,28 @@ export const apiEn: Record<string, string> = {
   'arrêtées à la main': 'stopped by hand',
   'soumission supprimée': 'quote deleted',
   'Aperçu et signature': 'Preview and signature',
-  'Le courriel est écrit à partir du modèle « Envoi de soumission » de la compagnie (Paramètres → Modèles de messages), dans la langue du client, avec le lien qui ouvre la soumission et son PDF. Le PDF client est créé s’il n’y en a pas encore.':
-    "The email is written from the company's « Quote delivery » template (Settings → Message templates), in the client's language, with the link that opens the quote and its PDF. The client PDF is created if there isn't one yet.",
-  'Aucune soumission à envoyer : créez d’abord une soumission pour ce client.': 'No quote to send: create a quote for this client first.',
+  // Paramètres › Compagnies › Connexions (ApiSendingCard)
+  'Numéro texto retiré': 'Text number removed',
+  'Numéro texto enregistré': 'Text number saved',
+  "Adresse d'envoi retirée": 'Sender address removed',
+  "Adresse d'envoi enregistrée": 'Sender address saved',
+  'Les soumissions, relances et conversations de {name} ne pourront plus partir par texto, et les textos reçus ne lui seront plus acheminés.':
+    "{name}'s quotes, follow-ups and conversations will no longer be sent by text, and incoming texts will no longer reach it.",
+  'Les soumissions et relances de {name} ne pourront plus partir par courriel.': "{name}'s quotes and follow-ups will no longer be sent by email.",
+  'Retirer le numéro texto?': 'Remove the text number?',
+  "Retirer l'adresse d'envoi?": 'Remove the sender address?',
+  'Numéro du compte Twilio': 'Twilio account number',
+  'Les soumissions, relances et conversations partent de ce numéro, et les textos reçus sur ce numéro arrivent dans les conversations de cette compagnie.':
+    "Quotes, follow-ups and conversations are sent from this number, and texts received on it arrive in this company's conversations.",
+  'Dans Twilio, réglez le webhook « A message comes in » de ce numéro (POST) sur :': 'In Twilio, set this number\'s "A message comes in" webhook (POST) to:',
+  'Webhook Twilio': 'Twilio webhook',
+  "Adresse d'envoi des courriels": 'Email sender address',
+  'Le domaine de l’adresse doit être vérifié dans Resend. Le nom de la compagnie ({name}) est affiché comme expéditeur.':
+    "The address's domain must be verified in Resend. The company name ({name}) is shown as the sender.",
+  'Sans adresse d’envoi, les soumissions et relances de cette compagnie ne peuvent pas partir par courriel.': "Without a sender address, this company's quotes and follow-ups can't be sent by email.",
+  // PATCH /companies/:id/sending errors
+  'Numéro invalide (ex. +1 418 555-0142).': 'Invalid number (e.g. +1 418 555-0142).',
+  'Adresse courriel invalide.': 'Invalid email address.',
+  'Ce numéro est déjà celui d’une autre compagnie.': 'This number already belongs to another company.',
+  'Twilio n’a pas pu vérifier le numéro.': "Twilio couldn't check the number.",
 }

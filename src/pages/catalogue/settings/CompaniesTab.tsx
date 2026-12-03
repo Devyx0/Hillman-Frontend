@@ -19,8 +19,8 @@ import { ConnectionBadge, CopyField, useScopeCompany } from './shared'
 const MAX_IMAGE = 2 * 1024 * 1024
 
 export function CompaniesTab() {
-  // With the backend: the company record from the server; the connections card (no API yet) stays as is.
-  if (API_MODE) return <ApiCompaniesTab connections={(c) => <ConnectionsCard key={c} company={c} />} />
+  // With the backend: the company record and its sending setup from the server.
+  if (API_MODE) return <ApiCompaniesTab />
   return <MockCompaniesTab />
 }
 

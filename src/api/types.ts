@@ -654,7 +654,7 @@ export interface InviteUserBody {
 export interface ApiCompanySettings extends ApiCompany {
   is_active: boolean
   country_code: string
-  /** Shown here, set with the sending setup. */
+  /** Shown here, set with PATCH /companies/:id/sending (E.164 / bare address). */
   twilio_phone: string | null
   email_from: string | null
   reply_to_email: string | null
@@ -921,3 +921,6 @@ export interface ApiQuoteFollowUps {
   stop_reason: FollowUpStopReason | null
   steps: ApiQuoteFollowUpStep[]
 }
+
+/** PATCH /companies/:id/sending: only the fields sent change; null clears one. */
+export type UpdateCompanySendingBody = Partial<{ twilio_phone: string | null; email_from: string | null }>

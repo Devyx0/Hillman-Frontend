@@ -1,10 +1,10 @@
 /**
  * Paramètres → Compagnies with the backend: GET /companies/:id/settings (members), PATCH …/settings (admin of the
  * company; only the changed fields are sent, cleared optional fields as null), PUT / DELETE …/logo (PNG, JPG or WebP,
- * 2 MB max, no SVG). Same layout as the demo screen. What the API does not store (fax, displayed e-mail, footer image)
- * keeps its local behaviour; the texting / e-mail connections card (no API) is rendered by the caller, unchanged.
+ * 2 MB max, no SVG), PATCH …/sending (the SMS number and e-mail sender: ApiSendingCard). Same layout as the demo screen.
+ * What the API does not store (fax, displayed e-mail, footer image) keeps its local behaviour.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Building2, Check, LoaderCircle, Percent, RotateCcw, ShieldCheck, Target, Trash2, Upload, Wallet } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { ApiError, errorMessage } from '../../../api/http'
@@ -21,6 +21,7 @@ import { t } from '../../../i18n'
 import { DEFAULT_TERMS, PDF_COLORS } from '../data'
 import { COMPANY_IDENTITY, logChange, saveIdentity } from './data'
 import { useScopeCompany } from './shared'
+import { ApiSendingCard } from './ApiSendingCard'
 
 const MAX_IMAGE = 2 * 1024 * 1024
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
@@ -176,7 +177,7 @@ function serverFieldErrors(e: unknown): Errors {
 
 type Load = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ready'; settings: ApiCompanySettings }
 
-export function ApiCompaniesTab({ connections }: { connections: (company: CompanyId) => ReactNode }) {
+export function ApiCompaniesTab() {
   useStore()
   const { user } = useAuth()
   // Only the user's companies can be read (members); the others are not offered.
@@ -519,7 +520,7 @@ export function ApiCompaniesTab({ connections }: { connections: (company: Compan
           </div>
         </>
       )}
-      {connections(id)}
+      {settings && <ApiSendingCard key={settings.id} settings={settings} canEdit={canEdit} onSaved={applyServer} />}
     </div>
   )
 }

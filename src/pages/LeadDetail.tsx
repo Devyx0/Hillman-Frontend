@@ -141,7 +141,7 @@ export default function LeadDetail() {
   const client = clientById(API_MODE ? (detail?.client?.id ?? lead.clientId) : lead.clientId)
   // Drafts go out in the client's language once the lead is linked to a client; French otherwise.
   const lang = clientLang(client)
-  const ctx: MessageCtx = { name: lead.name, first: lead.name.split(' ')[0], company: company.name, rep: rep.first, lang, contact: smsContact({ leadId: lead.id }), quoteId: quote?.id, quoteNo: quote?.no, email: client ? (client.email ?? '') : (lead.email ?? '') }
+  const ctx: MessageCtx = { name: lead.name, first: lead.name.split(' ')[0], company: company.name, rep: rep.first, lang, contact: smsContact({ leadId: lead.id }) }
   const aiLead = !!profile // seeded mockup leads carry the AI-agent demo
 
   const activity: TimelineItem[] = [
