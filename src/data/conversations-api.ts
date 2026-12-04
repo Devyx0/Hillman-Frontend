@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../api/endpoints'
 import { ApiError, errorMessage } from '../api/http'
 import type { ApiConversation, ApiConversationMessage, Uuid } from '../api/types'
-import type { ChatMessage } from '../components/record'
+import type { ChatMessage, EmailView } from '../components/record'
 import { getLang, locale, t } from '../i18n'
 import { formatHour } from '../lib/utils'
 
@@ -65,6 +65,32 @@ export function plainText(body: string | null | undefined): string {
     .trim()
 }
 
+const ANCHOR = /<a\s[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+const tagless = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e] ?? e).replace(/\s+/g, ' ').trim()
+
+/**
+ * A stored e-mail split for display: the legal footer (sender identity and unsubscribe link, the small last paragraph
+ * the backend appends) apart, the web links as buttons (« Voir la soumission »), the rest as plain text.
+ */
+export function emailView(subject: string | null | undefined, body: string | null | undefined): EmailView {
+  let html = body ?? ''
+  if (!/<[a-z!/][^>]*>/i.test(html)) return { subject: subject || undefined, body: html.trim(), links: [] }
+  html = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, '')
+  let footer: string | undefined
+  const foot = [...html.matchAll(/<p[^>]*font-size:\s*12px[^>]*>[\s\S]*?<\/p>/gi)].pop()
+  if (foot) {
+    footer = plainText(foot[0].replace(ANCHOR, (_, _h: string, label: string) => tagless(label))).replace(/\s*\n\s*/g, ' · ')
+    html = html.slice(0, foot.index) + html.slice(foot.index! + foot[0].length)
+  }
+  const links: EmailView['links'] = []
+  for (const [, url, label] of html.matchAll(ANCHOR)) {
+    if (/^https?:/i.test(url) && !links.some((l) => l.url === url)) links.push({ url, label: tagless(label) && tagless(label) !== url ? tagless(label) : t('Ouvrir le lien') })
+  }
+  // A paragraph that is only a link becomes its button; a link inside a sentence keeps its words.
+  html = html.replace(/<(p|div)[^>]*>\s*<a\s[^>]*>[\s\S]*?<\/a>\s*<\/\1>/gi, '').replace(ANCHOR, (_, _h: string, label: string) => tagless(label))
+  return { subject: subject || undefined, body: plainText(html), links, footer }
+}
+
 const senderName = (m: ApiConversationMessage) => [m.sender_first_name, m.sender_last_name].filter(Boolean).join(' ')
 
 /** A message as the shared bubbles show it (components/record). */
@@ -73,7 +99,9 @@ export function toChatMessage(m: ApiConversationMessage): ChatMessage {
   const by =
     m.purpose === 'follow_up' ? 'Automatisation · Relance de la soumission' : m.purpose === 'appointment_reminder' ? 'Automatisation · Rappel de rendez-vous' : senderName(m) || (out ? t('Système') : undefined)
   const body = plainText(m.body)
+  const email = m.channel === 'email' ? emailView(m.subject, m.body) : undefined
   return {
+    email,
     id: m.id,
     dir: out ? 'out' : 'in',
     channel: m.channel,

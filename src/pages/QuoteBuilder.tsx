@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, FileQuestion, GitBranch, MapPin, Printer, Send, WifiOff } from 'lucide-react'
+import { ArrowLeft, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, FileQuestion, GitBranch, MapPin, Printer, Send, UserRound, WifiOff } from 'lucide-react'
 import { useAccess } from '../auth/access'
 import { ActionsMenu, ComposeDrawer } from '../components/messaging'
 import { StatusPicker } from '../components/quote-shared'
@@ -93,7 +93,13 @@ function Header({ b }: { b: Builder }) {
             {quote.no}
             {(quote.version ?? 1) > 1 && ` · V${quote.version}`}
           </p>
-          <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-ink">{client.company ?? fullName(client)}</h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-ink min-w-0">{client.company ?? fullName(client)}</h1>
+            <Link to={`/clients/${client.id}`} className="btn btn-xs btn-secondary shrink-0 tracking-normal">
+              <UserRound className="w-3.5 h-3.5" />
+              {t('Voir le client')}
+            </Link>
+          </div>
           {client.company && <p className="text-sm text-ink-mute">{t('Contact : {name}', { name: fullName(client) })}</p>}
           <p className="text-md text-ink-secondary -mt-1">
             {t(quote.workType)} · <span className="tnum">{money(b.subtotal, false)}</span>

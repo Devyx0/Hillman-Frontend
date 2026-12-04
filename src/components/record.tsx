@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Ban, Bot, Check, Clock, Copy, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Ban, Bot, Check, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { ME, companyById, type Message, type Thread } from '../data/mock'
 import { isOptedOut, optOut } from '../data/settings'
@@ -24,6 +24,16 @@ export type ChatMessage = Message & {
   state?: 'sending' | 'failed'
   /** Provider error shown under a failed message (French, translated at display). */
   error?: string
+  /** A sent e-mail read from its stored HTML (API mode): shown as an e-mail card instead of plain text. */
+  email?: EmailView
+}
+
+/** An e-mail as the thread shows it: subject, text, its links as buttons, the legal footer apart. */
+export interface EmailView {
+  subject?: string
+  body: string
+  links: { label: string; url: string }[]
+  footer?: string
 }
 
 /** Opt-out keywords a client can text back (CRTC / Loi 25). */
@@ -94,6 +104,55 @@ function DeliveryState({ m, onRetry }: { m: ChatMessage; onRetry?: (m: ChatMessa
   return <>{t('Livré')}</>
 }
 
+/** A sent e-mail (API mode): header, subject, text, link buttons, then the legal footer in small print. */
+function EmailCard({ m, e, thread, onRetry }: { m: ChatMessage; e: EmailView; thread: Thread; onRetry?: (m: ChatMessage) => void }) {
+  const out = m.dir === 'out'
+  const auto = m.by?.startsWith('Automatisation · ')
+  const sender = out ? (auto ? t('Envoi automatique') : (m.by ?? t('Système'))) : thread.name
+  return (
+    <div className={cn('flex', out ? 'justify-end' : 'justify-start')}>
+      <article className={cn('w-full max-w-lg bg-white rounded-xl shadow-card overflow-hidden border', m.state === 'failed' ? 'border-tone-critical' : 'border-transparent')}>
+        <header className="px-4 py-2.5 bg-sand/50 border-b border-hairline flex items-center gap-2.5">
+          <span className="w-7 h-7 rounded-full bg-primary-wash text-primary-press flex items-center justify-center shrink-0">
+            <Mail className="w-3.5 h-3.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-ink truncate">{sender}</p>
+            <p className="text-2xs text-ink-mute truncate">{out ? t('Courriel à {name}', { name: thread.name }) : t('Courriel')}</p>
+          </div>
+          {auto && (
+            <Badge tone="info" className="shrink-0">
+              <Clock className="w-3 h-3" />
+              {t(m.by!.slice('Automatisation · '.length))}
+            </Badge>
+          )}
+          <span className="text-2xs text-ink-mute shrink-0">{t(m.at)}</span>
+        </header>
+        <div className="px-4 py-3 space-y-2">
+          {e.subject && <h4 className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{e.subject}</h4>}
+          {e.body && <p className="text-sm text-ink-secondary leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{e.body}</p>}
+          {e.links.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {e.links.map((l) => (
+                <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="btn btn-xs btn-secondary max-w-full" title={l.url}>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{l.label}</span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+        {e.footer && <p className="px-4 py-2 border-t border-hairline text-2xs text-ink-faint leading-relaxed [overflow-wrap:anywhere]">{e.footer}</p>}
+        {out && m.state && (
+          <p className="px-4 pb-3 text-2xs text-ink-faint">
+            <DeliveryState m={m} onRetry={onRetry} />
+          </p>
+        )}
+      </article>
+    </div>
+  )
+}
+
 /** One message in a thread (mockup: `H0`). */
 export function MessageBubble({ m, thread, onRetry }: { m: ChatMessage; thread: Thread; onRetry?: (m: ChatMessage) => void }) {
   const ChannelIcon = CHANNEL_ICONS[m.channel]
@@ -130,6 +189,7 @@ export function MessageBubble({ m, thread, onRetry }: { m: ChatMessage; thread: 
         </div>
       </div>
     )
+  if (m.channel === 'email' && m.email) return <EmailCard m={m} e={m.email} thread={thread} onRetry={onRetry} />
   if (m.channel === 'email')
     return (
       <div className={cn('flex', m.dir === 'out' ? 'justify-end' : 'justify-start')}>
