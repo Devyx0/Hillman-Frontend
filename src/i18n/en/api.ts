@@ -501,4 +501,8 @@ export const apiEn: Record<string, string> = {
   'Adresse courriel invalide.': 'Invalid email address.',
   'Ce numéro est déjà celui d’une autre compagnie.': 'This number already belongs to another company.',
   'Twilio n’a pas pu vérifier le numéro.': "Twilio couldn't check the number.",
+  // Conversation e-mail card, quote header
+  'Envoi automatique': 'Automatic send',
+  'Courriel à {name}': 'Email to {name}',
+  'Voir le client': 'View client',
 }

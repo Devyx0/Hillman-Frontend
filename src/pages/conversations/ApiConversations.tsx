@@ -15,7 +15,7 @@ import { ErrorState, SkeletonRows } from '../../components/states'
 import { Avatar, Badge, CompanyBadge, Empty, StatusBadge } from '../../components/ui'
 import { inScope, useApp } from '../../context/AppContext'
 import { companySlug, companyUuid } from '../../data/api-sync'
-import { conversationName, listTime, plainText, usePoll, useThread } from '../../data/conversations-api'
+import { conversationName, emailView, listTime, usePoll, useThread } from '../../data/conversations-api'
 import { leadById } from '../../data/leads'
 import { QUOTES, clientById, clientLang, type CompanyId } from '../../data/mock'
 import { useStore } from '../../data/store'
@@ -202,7 +202,7 @@ function ThreadRow({ r, active, showCompany, onOpen }: { r: ApiConversation; act
           <span className="text-2xs text-ink-mute shrink-0">{listTime(r.last_message_at ?? r.activity_at)}</span>
         </div>
         <p className={cn('text-xs truncate mt-0.5', r.unread_count ? 'text-ink' : 'text-ink-mute')}>
-          {r.last_message_body ? `${out ? t('Vous : ') : ''}${plainText(r.last_message_body).replace(/\s+/g, ' ')}` : t('Aucun message')}
+          {r.last_message_body ? `${out ? t('Vous : ') : ''}${emailView(null, r.last_message_body).body.replace(/\s+/g, ' ')}` : t('Aucun message')}
         </p>
         {(showCompany || failed || r.unread_count > 0 || !r.client_id) && (
           <div className="flex items-center gap-1.5 mt-1.5">

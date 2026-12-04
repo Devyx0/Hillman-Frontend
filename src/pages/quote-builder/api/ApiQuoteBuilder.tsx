@@ -4,7 +4,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Copy, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, UserRound } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { OPEN_API_STATUSES, REFUSAL_FR, toNum } from '../../../api/mappers'
@@ -311,15 +311,23 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
             {quote.variant_label && ` · ${t('Version {label}', { label: quote.variant_label })}`}
             {company && <CompanyBadge id={company} />}
           </p>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-ink break-words">
-            {client ? (
-              <Link to={`/clients/${client.id}`} className="hover:underline underline-offset-4">
-                {client.company ?? fullName(client)}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-ink break-words min-w-0">
+              {client ? (
+                <Link to={`/clients/${client.id}`} className="hover:underline underline-offset-4">
+                  {client.company ?? fullName(client)}
+                </Link>
+              ) : (
+                '—'
+              )}
+            </h1>
+            {client && (
+              <Link to={`/clients/${client.id}`} className="btn btn-xs btn-secondary shrink-0 tracking-normal">
+                <UserRound className="w-3.5 h-3.5" />
+                {t('Voir le client')}
               </Link>
-            ) : (
-              '—'
             )}
-          </h1>
+          </div>
           <p className="text-sm md:text-md text-ink-secondary -mt-1">
             {[quote.work_type ? t(quote.work_type.name) : '', quote.work_summary].filter(Boolean).join(' · ')}
             <span className="whitespace-nowrap">
