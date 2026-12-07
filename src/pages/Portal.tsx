@@ -63,7 +63,8 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([q.company === 'toit' ? "Bardeaux d'asphalte" : '']))
-  const [name, setName] = useState('')
+  // On the tablet the rep hands over a form already addressed to the client: the name is filled in (still editable).
+  const [name, setName] = useState(() => (tablet ? fullName(client) : ''))
   const [signed, setSigned] = useState(false)
   const [image, setImage] = useState<string>()
   const [agreed, setAgreed] = useState(false)
@@ -331,10 +332,12 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
                   <input id="sign-agree" type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0" />
                   {t("J'accepte la soumission {no} et les termes et conditions.", { no: q.no })}
                 </label>
-                <p className="text-2xs text-ink-mute flex items-center gap-1.5">
-                  <Lock className="w-3 h-3" />
-                  {t('Votre nom, la date, l’heure et votre adresse IP seront enregistrés avec la signature.')}
-                </p>
+                {!tablet && (
+                  <p className="text-2xs text-ink-mute flex items-center gap-1.5">
+                    <Lock className="w-3 h-3" />
+                    {t('Votre nom, la date, l’heure et votre adresse IP seront enregistrés avec la signature.')}
+                  </p>
+                )}
                 <button disabled={signDisabled} onClick={sign} className={cn('btn btn-lg btn-primary w-full', big && 'h-14 text-lg')}>
                   {t('Accepter et signer')} · {money(pricing.total)}
                   <ArrowRight className="w-4 h-4" />

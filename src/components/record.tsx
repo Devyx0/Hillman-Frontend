@@ -481,13 +481,14 @@ interface InfoRow {
 }
 
 /** Grouped definition lists with copy buttons (mockup: `V0`). */
-export function InfoGroups({ groups }: { groups: { title: string; rows: InfoRow[] }[] }) {
+export function InfoGroups({ groups }: { groups: { title: string; rows?: InfoRow[]; content?: ReactNode }[] }) {
   return (
     <section className="bg-white rounded-xl shadow-card divide-y divide-hairline">
       {groups.map((g) => (
         <div key={g.title} className="p-4">
           <p className="label-caps mb-3">{g.title}</p>
-          <dl className="space-y-3">
+          {g.content}
+          {g.rows && <dl className="space-y-3">
             {g.rows.map((r) => (
               <div key={r.label} className="group flex items-start gap-2.5 min-w-0">
                 {r.icon && <r.icon className="w-4 h-4 text-ink-faint mt-0.5 shrink-0" />}
@@ -509,7 +510,7 @@ export function InfoGroups({ groups }: { groups: { title: string; rows: InfoRow[
                 )}
               </div>
             ))}
-          </dl>
+          </dl>}
         </div>
       ))}
     </section>
@@ -642,12 +643,16 @@ export function Notes({ initial, canDelete = false }: { initial: Note[]; canDele
 }
 
 /** Three-column record layout (mockup: `Z0`). */
-export function RecordLayout({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
+/**
+ * Without `right`, the center (conversation) takes the whole width beside the left column.
+ * `stretch`: from lg up the center column is as tall as the left one (its last child can grow with `lg:flex-1`).
+ */
+export function RecordLayout({ left, center, right, stretch }: { left: ReactNode; center: ReactNode; right?: ReactNode; stretch?: boolean }) {
   return (
-    <div className="grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)_19rem]">
-      <aside className="space-y-5 min-w-0">{left}</aside>
-      <div className="space-y-4 min-w-0">{center}</div>
-      <aside className="space-y-5 min-w-0 lg:col-start-2 xl:col-start-auto">{right}</aside>
+    <div className={cn('grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)]', right && 'xl:grid-cols-[17rem_minmax(0,1fr)_19rem]', stretch && 'lg:items-stretch')}>
+      <aside className={cn('space-y-5 min-w-0', stretch && 'lg:self-start')}>{left}</aside>
+      <div className={cn('space-y-4 min-w-0', stretch && 'lg:flex lg:flex-col lg:space-y-0 lg:gap-4')}>{center}</div>
+      {right && <aside className="space-y-5 min-w-0 lg:col-start-2 xl:col-start-auto">{right}</aside>}
     </div>
   )
 }

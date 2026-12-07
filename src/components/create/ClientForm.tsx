@@ -282,7 +282,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
             <p className="text-xs text-ink-secondary">
               {API_MODE
                 ? t('Même téléphone ou courriel dans cette compagnie : ouvrez la fiche existante plutôt que de créer un doublon.')
-                : t('Même téléphone, courriel ou adresse. Un client peut être servi par les trois compagnies : ouvrez la fiche existante plutôt que de créer un doublon.')}
+                : t('Même téléphone, courriel ou adresse. Un client peut être servi par plusieurs compagnies : ouvrez la fiche existante plutôt que de créer un doublon.')}
             </p>
             <div className="space-y-2">
               {dups.slice(0, 4).map((c) => (

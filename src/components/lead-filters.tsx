@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Filter, X } from 'lucide-react'
 import { Dropdown } from './dropdown'
-import { COMPANIES, repById, type Lead } from '../data/mock'
+import { COMPANIES, repById, type Lead, ALL_COMPANIES } from '../data/mock'
 import { EMPTY_LEAD_FILTERS, RECEIVED_LABEL, activeCount, type LeadFilterValues } from '../lib/lead-filter'
 import { t } from '../i18n'
 import { cn } from '../lib/utils'
@@ -55,7 +55,7 @@ export function LeadFilters({ value, onChange, leads, sources, showCompany, clas
               ))}
             </Dropdown>
           </FilterRow>
-          <FilterRow label={t('Reçu')}>
+          <FilterRow label={t('Créé le')}>
             <Dropdown className="form-input h-9" value={value.received} onChange={(e) => set('received', e.target.value as LeadFilterValues['received'])}>
               <option value="">{t('En tout temps')}</option>
               {(Object.keys(RECEIVED_LABEL) as (keyof typeof RECEIVED_LABEL)[]).map((k) => (
@@ -124,10 +124,10 @@ function FilterRow({ label, children }: { label: string; children: React.ReactNo
 export function LeadFilterChips({ value, onChange }: { value: LeadFilterValues; onChange: (f: LeadFilterValues) => void }) {
   const chips: { key: keyof LeadFilterValues; label: string }[] = []
   if (value.owner) chips.push({ key: 'owner', label: `${t('Responsable')} : ${value.owner === 'none' ? t('Non assigné') : (repById(value.owner)?.name ?? '—')}` })
-  if (value.received) chips.push({ key: 'received', label: `${t('Reçu')} : ${t(RECEIVED_LABEL[value.received])}` })
+  if (value.received) chips.push({ key: 'received', label: `${t('Créé le')} : ${t(RECEIVED_LABEL[value.received])}` })
   if (value.source) chips.push({ key: 'source', label: `${t('Source')} : ${t(value.source)}` })
   if (value.city) chips.push({ key: 'city', label: `${t('Ville')} : ${value.city}` })
-  if (value.company) chips.push({ key: 'company', label: `${t('Compagnie')} : ${COMPANIES.find((c) => c.id === value.company)?.name ?? value.company}` })
+  if (value.company) chips.push({ key: 'company', label: `${t('Compagnie')} : ${ALL_COMPANIES.find((c) => c.id === value.company)?.name ?? value.company}` })
   if (!chips.length) return null
   return (
     <div className="flex flex-wrap items-center gap-2">

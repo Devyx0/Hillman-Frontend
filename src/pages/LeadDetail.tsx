@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, ExternalLink, FilePenLine, FileText, Flame, History, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, RotateCcw, SearchX, Settings2, StickyNote, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
+import { BadgeCheck, Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, ExternalLink, FilePenLine, FileText, Flame, History, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Sparkles, SearchX, Settings2, StickyNote, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { NoAccessPage } from '../auth/guards'
-import { LeadStageBadge } from '../components/leads'
-import { MessageButton, type MessageCtx, smsContact } from '../components/messaging'
+import { ComposeDrawer, MessageButton, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { ApiContactThread } from '../components/api-thread'
-import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, StageBar, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
+import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ComingSoon, confirmAction } from '../components/states'
 import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, StatusBadge, Tabs } from '../components/ui'
 import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, leadById, leadStage, threadForLead } from '../data/leads'
@@ -86,6 +85,7 @@ export default function LeadDetail() {
   const [detail, setDetail] = useState<ApiLeadDetail | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(API_MODE ? 'loading' : 'ready')
   const [editing, setEditing] = useState(false)
+  const [compose, setCompose] = useState<MessageKind | null>(null)
   useEffect(() => {
     if (!API_MODE || !id) return
     let live = true
@@ -265,10 +265,49 @@ export default function LeadDetail() {
     if (await confirmAction({ title: t('Marquer ce lead non qualifié?'), body: t('Il sort de la liste de suivi. Vous pourrez le réactiver.'), confirmLabel: t('Marquer non qualifié') })) setStatus(LEAD_LOST, t('Marqué non qualifié'))
   }
   const actionItems: MenuItem[] = [
-    ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
-    ...(stage >= 0 && stage < 4 ? [{ label: t('Marquer non qualifié'), icon: Ban, onSelect: () => void markLost() }] : []),
-    ...(stage < 0 ? [{ label: t('Réactiver le lead'), icon: RotateCcw, onSelect: () => setStatus('Nouveau', t('Lead réactivé')) }] : []),
-    ...(API_MODE && can('delete') && roleIn(lead.company) === 'admin' ? [{ label: t('Supprimer le lead'), icon: Trash2, danger: true, onSelect: () => void removeLead() }] : []),
+    ...(lead.phone ? [{ label: t('Appeler'), icon: Phone, hint: lead.phone, onSelect: () => void (window.location.href = telHref(lead.phone)) }] : []),
+    { label: t('Texto'), icon: MessageSquare, onSelect: () => setCompose('sms') },
+    { label: t('Courriel'), icon: Mail, onSelect: () => setCompose('email') },
+    ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, divider: true, onSelect: () => setEditing(true) }] : []),
+    ...(API_MODE && can('delete') && roleIn(lead.company) === 'admin' ? [{ label: t('Supprimer le lead'), icon: Trash2, danger: true, divider: !API_MODE, onSelect: () => void removeLead() }] : []),
+  ]
+
+  /** A stage picked in the « Étape » menu: booking and quote stages run their flow; « Non qualifié » asks first. */
+  const pickStage = (i: number) => {
+    if (i === stage) return
+    if (i < 0) return void markLost()
+    if (i === 4) return createQuote()
+    if (i === 3 && !lead.booked) return addVisit()
+    setStatus(LEAD_STATUS[i], stage < 0 ? t('Lead réactivé · {stage}', { stage: t(LEAD_STAGES[i]) }) : t('Étape : {stage}', { stage: t(LEAD_STAGES[i]) }))
+  }
+  const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
+  const STAGE_HINTS = ['Demande reçue, pas encore contacté', 'Premier contact fait', 'Projet et budget confirmés', 'Estimation au calendrier', 'Une soumission est créée']
+  const stageDot = stage < 0 ? 'bg-tone-neutral' : stage === 0 ? 'bg-tone-warn' : stage >= 3 ? 'bg-tone-good' : 'bg-primary'
+  const stageName = stage < 0 ? t('Non qualifié') : stage === 4 ? t('Converti') : t(LEAD_STAGES[stage])
+  const converted = stage === 4
+  const stageItems: MenuItem[] = [
+    ...LEAD_STAGES.map(
+      (s, i): MenuItem => ({
+        label: i === 4 ? (converted ? t('Converti') : t(s)) : t(s),
+        icon: STAGE_ICONS[i],
+        hint: i === 3 && !lead.booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : t(STAGE_HINTS[i]),
+        active: i === stage,
+        // Converted: the quote now carries the status; only its link stays.
+        disabled: converted && i !== 4,
+        end: i === stage ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+        onSelect: () => (converted && i === 4 ? createQuote() : pickStage(i)),
+      }),
+    ),
+    {
+      label: t('Non qualifié'),
+      icon: Ban,
+      hint: stage < 0 ? t('Hors du suivi') : t('Sort le lead de la liste de suivi'),
+      active: stage < 0,
+      disabled: converted,
+      divider: true,
+      end: stage < 0 ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+      onSelect: () => pickStage(-1),
+    },
   ]
 
   return (
@@ -278,21 +317,25 @@ export default function LeadDetail() {
         name={lead.name}
         chips={
           <>
-            <LeadStageBadge lead={lead} />
             <CompanyBadge id={lead.company} />
             {profile && <span className="text-xs text-ink-mute">{t(profile.type)}</span>}
           </>
         }
         actions={
           <>
-            {lead.phone && (
-              <a href={telHref(lead.phone)} className="btn btn-sm btn-secondary">
-                <Phone className="w-4 h-4" />
-                {t('Appeler')}
-              </a>
-            )}
-            <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
-            <MessageButton kind="email" ctx={ctx} label={t('Courriel')} />
+            {/* The lead's stage: a menu instead of the old progress bar. */}
+            <MenuButton
+              label={
+                <span className="inline-flex items-center gap-2">
+                  <span className={cn('w-2 h-2 rounded-full', stageDot)} />
+                  <span className="text-ink-mute font-normal">{t('Étape')}</span>
+                  {stageName}
+                </span>
+              }
+              width="w-80"
+              header={<p className="label-caps px-3 pt-1.5 pb-1">{t('Étape du lead')}</p>}
+              items={stageItems}
+            />
             {/* The lead's quotes (drafts and sent), and creating one. */}
             <MenuButton
               label={t('Soumissions')}
@@ -315,6 +358,7 @@ export default function LeadDetail() {
               ]}
             />
             <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
+            <ComposeDrawer kind={compose} ctx={ctx} onClose={() => setCompose(null)} />
           </>
         }
       />
@@ -433,26 +477,6 @@ export default function LeadDetail() {
         }
         center={
           <>
-            {/* Progress first in the middle column: level with the contact box, not under the heading. */}
-            {stage >= 0 && (
-              <StageBar
-                size="lg"
-                stages={LEAD_STAGES.map((s) => t(s))}
-                current={stage}
-                onPick={(i) => {
-                  if (i === 4) {
-                    createQuote()
-                    return
-                  }
-                  if (i === 3 && !lead.booked) {
-                    addVisit()
-                    return
-                  }
-                  if (stage === 4) return // converted: the quote now carries the status
-                  setStatus(LEAD_STATUS[i], t('Étape : {stage}', { stage: t(LEAD_STAGES[i]) }))
-                }}
-              />
-            )}
             <Tabs<Tab>
               value={tab}
               onChange={setTab}

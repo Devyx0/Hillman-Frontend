@@ -12,6 +12,7 @@ import { toast } from '../../lib/toast'
 import { cn, money } from '../../lib/utils'
 import { ActualProfit } from './CoutantsSection'
 import type { Builder } from './useQuoteBuilder'
+import { NumberInput } from '../../components/number-input'
 import { Dropdown } from '../../components/dropdown'
 
 const DAY = 864e5
@@ -148,7 +149,8 @@ function FollowUps({ b }: { b: Builder }) {
 }
 
 /** Payments received, balance and the company's payment schedule (PDF item 13). */
-function Payments({ b }: { b: Builder }) {
+/** Payment schedule, payments received and the form to record one. `bare`: no frame or title (inside a dialog). */
+export function Payments({ b, bare }: { b: Builder; bare?: boolean }) {
   const { can } = useAuth()
   const q = b.quote
   const payments = q.payments ?? []
@@ -169,12 +171,14 @@ function Payments({ b }: { b: Builder }) {
     setForm({ ...form, amount: '' })
   }
   return (
-    <div className="rounded-xl border border-hairline p-4 space-y-3">
+    <div className={cn('space-y-3', !bare && 'rounded-xl border border-hairline p-4')}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-semibold text-ink flex items-center gap-2 mr-auto">
-          <CircleDollarSign className="w-4 h-4" />
-          {t('Paiements')}
-        </p>
+        {!bare && (
+          <p className="text-sm font-semibold text-ink flex items-center gap-2 mr-auto">
+            <CircleDollarSign className="w-4 h-4" />
+            {t('Paiements')}
+          </p>
+        )}
         <span className="text-xs text-ink-mute tnum">
           {t('Reçu {paid} · solde {balance}', { paid: money(paid, false), balance: money(balance, false) })}
         </span>
@@ -211,7 +215,7 @@ function Payments({ b }: { b: Builder }) {
               <input type="date" className="form-input tnum" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
             <Field label={t('Montant')}>
-              <input inputMode="decimal" className="form-input tnum" value={form.amount} placeholder={String(Math.round((nextStep?.amount ?? balance) * 100) / 100)} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+              <NumberInput inputMode="decimal" wrapClassName="flex w-full" step={1} className="form-input tnum" value={form.amount} placeholder={String(Math.round((nextStep?.amount ?? balance) * 100) / 100)} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
             </Field>
             <Field label={t('Mode')} className="col-span-2 sm:col-span-1">
               <Dropdown className="form-input" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
@@ -239,7 +243,7 @@ function Payments({ b }: { b: Builder }) {
 
 /**
  * Decision, follow-ups, payments and real profit — everything after the quote is sent. `payments: false` leaves the
- * payments out (the API quote screen shows them in their own tab, see PaymentsSection); `followUps` replaces the
+ * payments out (the API quote screen opens them in a dialog from « Enregistrer un paiement »); `followUps` replaces the
  * follow-up card (API mode: ApiFollowUpsCard).
  */
 export function SuiviSection({ b, payments = true, followUps }: { b: Builder; payments?: boolean; followUps?: ReactNode }) {
@@ -259,12 +263,3 @@ export function SuiviSection({ b, payments = true, followUps }: { b: Builder; pa
   )
 }
 
-/** Payments received and the real profit, on their own (API quote screen: « Paiements » tab). */
-export function PaymentsSection({ b }: { b: Builder }) {
-  return (
-    <BuilderSection id="paiements" title={t('Paiements')}>
-      <Payments b={b} />
-      {b.canProfit && <ActualProfit b={b} />}
-    </BuilderSection>
-  )
-}

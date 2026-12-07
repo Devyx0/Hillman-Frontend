@@ -4,33 +4,48 @@
  * texts and the quote e-mails sent to the client; replies go out by SMS from the company's number.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronLeft, Eye, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Phone, Search, UserRound, X } from 'lucide-react'
+import { ChevronLeft, Inbox, LoaderCircle, MessageSquare, Phone, Search } from 'lucide-react'
 import * as api from '../../api/endpoints'
 import { errorMessage } from '../../api/http'
 import type { ApiConversation } from '../../api/types'
 import { useAccess } from '../../auth/access'
 import { ApiThreadView } from '../../components/api-thread'
 import { ErrorState, SkeletonRows } from '../../components/states'
-import { Avatar, Badge, CompanyBadge, Empty, StatusBadge } from '../../components/ui'
+import { Avatar, CompanyBadge, Empty, RecordLink } from '../../components/ui'
+import { ContactSidePanel, PANEL_VIEWS, recordHref, type PanelView } from './ContactSidePanel'
 import { inScope, useApp } from '../../context/AppContext'
-import { companySlug, companyUuid } from '../../data/api-sync'
+import { companySlug, companyUuid, isHiddenCompanyId } from '../../data/api-sync'
 import { conversationName, emailView, listTime, usePoll, useThread } from '../../data/conversations-api'
+import { QUOTES, clientById, clientLang, repById, type CompanyId } from '../../data/mock'
 import { leadById } from '../../data/leads'
-import { QUOTES, clientById, clientLang, type CompanyId } from '../../data/mock'
+import { Dropdown } from '../../components/dropdown'
 import { useStore } from '../../data/store'
 import { t } from '../../i18n'
-import { cn, money } from '../../lib/utils'
+import { cn } from '../../lib/utils'
+import { formatPhone } from '../../api/mappers'
 
 type Filter = 'all' | 'unread'
 
+const NO_OWNER = '__none'
+
+/** The reps a chat belongs to: every rep assigned to one of the client's quotes, else the lead's rep. */
+function ownersOf(c: ApiConversation): string[] {
+  if (c.client_id) return [...new Set(QUOTES.filter((q) => q.clientId === c.client_id && q.repId).map((q) => q.repId))]
+  const rep = c.lead_id ? leadById(c.lead_id)?.repId : undefined
+  return rep ? [rep] : []
+}
+
 const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
+/** A page of chats without those of hidden companies. */
+const visiblePage = <P extends { items: ApiConversation[] }>(p: P): P => ({ ...p, items: p.items.filter((c) => !isHiddenCompanyId(c.company_id)) })
 
 export default function ApiConversations() {
-  useStore()
+  const version = useStore()
   const { scope } = useApp()
   const access = useAccess()
   const [filter, setFilter] = useState<Filter>('all')
+  // '' = every owner; NO_OWNER = chats whose contact has no rep yet.
+  const [owner, setOwner] = useState('')
   const [query, setQuery] = useState('')
   const [rows, setRows] = useState<ApiConversation[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -39,7 +54,8 @@ export default function ApiConversations() {
   const [more, setMore] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [pane, setPane] = useState<'list' | 'thread'>('list')
-  const [contactOpen, setContactOpen] = useState(false)
+  // The side panel is closed until the user picks one of its views (contact, quotes, notes).
+  const [panel, setPanel] = useState<PanelView | null>(null)
 
   const params = useMemo(() => ({ company: scope === 'all' ? undefined : companyUuid(scope), unread: filter === 'unread' ? true : undefined }), [scope, filter])
 
@@ -48,7 +64,7 @@ export default function ApiConversations() {
     async (quiet: boolean) => {
       try {
         if (!quiet) setStatus('loading')
-        const page = await api.listConversations({ ...params, limit: 50 })
+        const page = visiblePage(await api.listConversations({ ...params, limit: 50 }))
         setRows((prev) => {
           if (!quiet) return page.items
           const fresh = new Map(page.items.map((r) => [r.id, r]))
@@ -73,7 +89,7 @@ export default function ApiConversations() {
     if (!cursor || more) return
     setMore(true)
     try {
-      const page = await api.listConversations({ ...params, cursor, limit: 50 })
+      const page = visiblePage(await api.listConversations({ ...params, cursor, limit: 50 }))
       setRows((prev) => [...prev, ...page.items.filter((r) => !prev.some((p) => p.id === r.id))])
       setCursor(page.next_cursor)
     } catch (e) {
@@ -83,6 +99,12 @@ export default function ApiConversations() {
     }
   }
 
+  // Owners of each chat: the reps on the client's quotes (as « Responsable » on the client), or the lead's rep.
+  const ownersById = useMemo(() => new Map(rows.map((r) => [r.id, ownersOf(r)])), [rows, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ownerOptions = useMemo(() => {
+    const ids = new Set([...ownersById.values()].flat())
+    return [...ids].map((id) => ({ id, name: repById(id)?.name ?? '—' })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [ownersById])
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     const digits = q.replace(/\D/g, '')
@@ -91,8 +113,13 @@ export default function ApiConversations() {
         const slug = companySlug(r.company_id)
         return !slug || inScope(scope, slug)
       })
+      .filter((r) => {
+        if (!owner) return true
+        const ids = ownersById.get(r.id) ?? []
+        return owner === NO_OWNER ? ids.length === 0 : ids.includes(owner)
+      })
       .filter((r) => !q || conversationName(r).toLowerCase().includes(q) || (r.last_message_body ?? '').toLowerCase().includes(q) || (digits.length >= 3 && (r.phone ?? '').replace(/\D/g, '').includes(digits)))
-  }, [rows, query, scope])
+  }, [rows, query, scope, owner, ownersById])
   // Nothing opens by itself: opening a thread marks it read.
   const active = rows.find((r) => r.id === activeId)
   const unreadCount = rows.filter((r) => r.unread_count > 0).length
@@ -125,10 +152,21 @@ export default function ApiConversations() {
                 {v === 'unread' && unreadCount > 0 && <span className="tnum opacity-70">{unreadCount}</span>}
               </button>
             ))}
-            <span className="ml-auto self-center text-2xs text-ink-mute inline-flex items-center gap-1">
-              <MessageSquare className="w-3 h-3" />
-              {t('Textos')}
-            </span>
+            <Dropdown
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              className={cn('form-input h-7 py-0 pl-2 text-xs ml-auto w-auto max-w-[11rem]', owner && 'border-primary text-primary-press font-semibold')}
+              aria-label={t('Filtrer par responsable')}
+              title={t('Filtrer par responsable')}
+            >
+              <option value="">{t('Tous les responsables')}</option>
+              {ownerOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+              <option value={NO_OWNER}>{t('Non assigné')}</option>
+            </Dropdown>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -159,23 +197,23 @@ export default function ApiConversations() {
       </div>
 
       {active ? (
-        <ThreadPane key={active.id} c={active} onBack={() => setPane('list')} onContact={() => setContactOpen(true)} hidden={pane === 'list'} />
+        <ThreadPane key={active.id} c={active} onBack={() => setPane('list')} panel={panel} onPanel={(v) => setPanel((cur) => (cur === v ? null : v))} hidden={pane === 'list'} />
       ) : (
         <div className="flex-1 hidden md:flex items-center justify-center">
           <Empty icon={MessageSquare} title={t('Aucune conversation sélectionnée')} />
         </div>
       )}
 
-      {active && (
-        <aside className="hidden xl:block w-80 bg-white border-l border-hairline overflow-y-auto shrink-0">
-          <ContactPanel c={active} />
+      {active && panel && (
+        <aside className="hidden xl:block w-80 bg-white border-l border-hairline shrink-0">
+          <ContactSidePanel key={active.id} c={active} view={panel} onView={setPanel} onClose={() => setPanel(null)} />
         </aside>
       )}
-      {active && contactOpen && (
+      {active && panel && (
         <div className="fixed inset-0 z-[60] xl:hidden flex justify-end">
-          <div className="absolute inset-0 bg-black/30" onClick={() => setContactOpen(false)} />
-          <div className="relative w-full max-w-sm h-full bg-white overflow-y-auto menu-in">
-            <ContactPanel c={active} onClose={() => setContactOpen(false)} />
+          <div className="absolute inset-0 bg-black/30" onClick={() => setPanel(null)} />
+          <div className="relative w-full max-w-sm h-full bg-white menu-in">
+            <ContactSidePanel key={active.id} c={active} view={panel} onView={setPanel} onClose={() => setPanel(null)} tabs />
           </div>
         </div>
       )}
@@ -217,7 +255,7 @@ function ThreadRow({ r, active, showCompany, onOpen }: { r: ApiConversation; act
   )
 }
 
-function ThreadPane({ c, onBack, onContact, hidden }: { c: ApiConversation; onBack: () => void; onContact: () => void; hidden: boolean }) {
+function ThreadPane({ c, onBack, panel, onPanel, hidden }: { c: ApiConversation; onBack: () => void; panel: PanelView | null; onPanel: (v: PanelView) => void; hidden: boolean }) {
   const state = useThread({ id: c.id })
   const name = conversationName(c)
   const company = companySlug(c.company_id) as CompanyId | undefined
@@ -230,92 +268,35 @@ function ThreadPane({ c, onBack, onContact, hidden }: { c: ApiConversation; onBa
         </button>
         <Avatar name={name} size="md" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-ink truncate">{name}</p>
-          <p className="text-2xs text-ink-mute truncate tnum">{c.phone ?? t('Aucun numéro')}</p>
+          <p className="text-sm font-semibold text-ink min-w-0 flex">
+            <RecordLink to={recordHref(c)} title={c.client_id ? t('Ouvrir la fiche client') : t('Ouvrir le lead')}>
+              {name}
+            </RecordLink>
+          </p>
+          <p className="text-2xs text-ink-mute truncate tnum">{c.phone ? formatPhone(c.phone) : t('Aucun numéro')}</p>
         </div>
         {c.phone && (
           <a href={telHref(c.phone)} className="btn btn-xs btn-secondary" aria-label={t('Appeler')} title={t('Appeler')}>
             <Phone className="w-3.5 h-3.5" />
           </a>
         )}
-        <button onClick={onContact} className="btn btn-xs btn-secondary xl:hidden" aria-label={t('Fiche')}>
-          <UserRound className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex rounded-md border border-hairline-input overflow-hidden shrink-0" role="group" aria-label={t('Panneau du contact')}>
+          {PANEL_VIEWS.map((v, i) => (
+            <button
+              key={v.id}
+              onClick={() => onPanel(v.id)}
+              aria-pressed={panel === v.id}
+              title={t(v.label)}
+              className={cn('h-8 px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold', i > 0 && 'border-l border-hairline-input', panel === v.id ? 'bg-ink text-white' : 'bg-white text-ink-secondary hover:bg-sand')}
+            >
+              <v.icon className="w-3.5 h-3.5" />
+              {/* Labels while there is room: with the panel open, icons only so the name keeps its place. */}
+              <span className={cn('hidden', !panel && 'lg:inline')}>{t(v.label)}</span>
+            </button>
+          ))}
+        </div>
       </div>
       <ApiThreadView state={state} name={name} company={company} lang={clientLang(client)} className="flex-1" />
-    </div>
-  )
-}
-
-/** The contact beside the thread: phone, e-mail, address, their latest quote and a link to their file. */
-function ContactPanel({ c, onClose }: { c: ApiConversation; onClose?: () => void }) {
-  const access = useAccess()
-  const name = conversationName(c)
-  const client = clientById(c.client_id ?? undefined)
-  const lead = c.lead_id ? leadById(c.lead_id) : undefined
-  const email = client?.email || lead?.email
-  const address = client ? [[client.no, client.street].filter(Boolean).join(', '), client.city].filter(Boolean).join(', ') : lead?.city
-  const quote = client ? QUOTES.filter((q) => q.clientId === client.id && access.quote(q)).sort((a, b) => (a.date < b.date ? 1 : -1))[0] : undefined
-  const href = c.client_id ? `/clients/${c.client_id}` : c.lead_id ? `/leads/${c.lead_id}` : undefined
-  const slug = companySlug(c.company_id)
-  return (
-    <div className="p-5 space-y-5">
-      <div className="flex items-center gap-3">
-        <Avatar name={name} size="lg" />
-        <div className="flex-1 min-w-0">
-          <p className="text-md font-semibold text-ink truncate">{name}</p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            {slug && <CompanyBadge id={slug} />}
-            <Badge tone="neutral">{c.client_id ? t('Client') : t('Lead')}</Badge>
-          </div>
-        </div>
-        {onClose && (
-          <button onClick={onClose} className="p-1.5 rounded-md hover:bg-sand xl:hidden" aria-label={t('Fermer')}>
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-      <div className="space-y-2 text-sm text-ink-secondary">
-        {c.phone && (
-          <a href={telHref(c.phone)} className="flex items-center gap-2 tnum hover:text-primary-press">
-            <Phone className="w-4 h-4 text-ink-mute shrink-0" />
-            {c.phone}
-          </a>
-        )}
-        {email && (
-          <a href={`mailto:${email}`} className="flex items-center gap-2 min-w-0 hover:text-primary-press">
-            <Mail className="w-4 h-4 text-ink-mute shrink-0" />
-            <span className="truncate">{email}</span>
-          </a>
-        )}
-        {address && (
-          <p className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-ink-mute shrink-0" />
-            {address}
-          </p>
-        )}
-      </div>
-      {quote && (
-        <Link to={`/soumissions/${quote.id}`} className="block rounded-xl border border-hairline p-4 hover:border-primary transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-ink tnum">{quote.no}</p>
-            <StatusBadge status={quote.status} />
-          </div>
-          <p className="text-xl font-semibold tnum mt-1">{money(quote.amount, false)}</p>
-          {quote.views > 0 && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-primary-press font-semibold">
-              <Eye className="w-3.5 h-3.5" />
-              {t('Ouverte {n} fois', { n: quote.views })}
-            </p>
-          )}
-        </Link>
-      )}
-      {href && (
-        <Link to={href} className="btn btn-sm btn-secondary w-full">
-          <UserRound className="w-4 h-4" />
-          {t('Ouvrir la fiche')}
-        </Link>
-      )}
     </div>
   )
 }

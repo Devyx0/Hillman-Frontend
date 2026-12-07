@@ -10,6 +10,7 @@ import { t } from '../../i18n'
 import { toast } from '../../lib/toast'
 import { cn, money, num } from '../../lib/utils'
 import type { Builder } from './useQuoteBuilder'
+import { NumberInput } from '../../components/number-input'
 import { Dropdown } from '../../components/dropdown'
 
 const COLORS = ['Blanc', 'Noir', 'Brun commercial', 'Gris ardoise', 'Kaki', 'Ivoire', 'Bleu nuit']
@@ -91,7 +92,7 @@ export function FormulaireSection({ b }: { b: Builder }) {
             </div>
           </Field>
           <Field label={t('Échelles')}>
-            <input type="number" min={0} className="form-input tnum max-w-[120px]" value={g.ladders} step={1} onChange={(e) => set({ ladders: Math.max(0, Math.trunc(Number(e.target.value))) })} />
+            <NumberInput type="number" min={0} wrapClassName="w-full max-w-[120px]" className="form-input tnum" value={g.ladders} step={1} onChange={(e) => set({ ladders: Math.max(0, Math.trunc(Number(e.target.value))) })} />
           </Field>
           <Field label={t('Gouttières existantes')}>
             <label className="flex items-center gap-2 text-sm text-ink-secondary h-9">
@@ -121,13 +122,13 @@ export function FormulaireSection({ b }: { b: Builder }) {
                       <input className="form-input h-9" value={t(f.label)} onChange={(e) => setFace(i, { label: e.target.value })} aria-label={t('Nom du côté')} />
                     </td>
                     <td className="py-1.5 px-1 w-28">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.gutter || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { gutter: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Gouttières {side}', { side: t(f.label) })} />
+                      <NumberInput type="number" min={0} inputMode="numeric" wrapClassName="flex w-full" className={NUM} value={f.gutter || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { gutter: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Gouttières {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 px-1 w-24">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downspouts || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downspouts: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Descentes {side}', { side: t(f.label) })} />
+                      <NumberInput type="number" min={0} inputMode="numeric" wrapClassName="flex w-full" className={NUM} value={f.downspouts || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downspouts: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Descentes {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 px-1 w-28">
-                      <input type="number" min={0} inputMode="numeric" className={NUM} value={f.downLen || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downLen: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Longueur des descentes {side}', { side: t(f.label) })} />
+                      <NumberInput type="number" min={0} inputMode="numeric" wrapClassName="flex w-full" className={NUM} value={f.downLen || ''} placeholder="0" step={1} onChange={(e) => setFace(i, { downLen: Math.max(0, Math.trunc(Number(e.target.value))) })} aria-label={t('Longueur des descentes {side}', { side: t(f.label) })} />
                     </td>
                     <td className="py-1.5 pl-1 w-9">
                       <button onClick={() => set({ faces: g.faces.filter((_, k) => k !== i) })} className="p-1.5 rounded-md text-ink-faint hover:text-tone-critical-ink hover:bg-tone-critical-soft" aria-label={t('Retirer ce côté')}>
@@ -337,7 +338,7 @@ export function QuantitesSection({ b }: { b: Builder }) {
                     </td>
                     <td className="py-1.5 text-right">
                       <span className="inline-flex items-center gap-1.5">
-                        <input type="number" min={0} value={l.qty} onChange={(e) => b.setQty(l.item, Number(e.target.value))} className={cn('w-20 h-8 px-2 rounded-md border text-right tnum text-sm focus:outline-none focus:border-primary', manual ? 'border-tone-warn' : 'border-hairline-input')} aria-label={t('Quantité {item}', { item: t(l.item) })} />
+                        <NumberInput type="number" min={0} value={l.qty} onChange={(e) => b.setQty(l.item, Number(e.target.value))} className={cn('w-20 h-8 px-2 rounded-md border text-right tnum text-sm focus:outline-none focus:border-primary', manual ? 'border-tone-warn' : 'border-hairline-input')} aria-label={t('Quantité {item}', { item: t(l.item) })} />
                         <span className="text-2xs text-ink-mute w-10 text-left">{t(l.unit)}</span>
                       </span>
                     </td>

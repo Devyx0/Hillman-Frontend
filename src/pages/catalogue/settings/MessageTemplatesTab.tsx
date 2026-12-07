@@ -7,7 +7,7 @@ import { Badge, Card, CompanyBadge, Empty, Field } from '../../../components/ui'
 import { Select } from '../../../components/filters'
 import { Notice, confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { FOLLOW_UP_SEQUENCES, MESSAGE_TEMPLATES, removeTemplate, saveTemplate, type MessageTemplate } from '../../../data/settings'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
@@ -124,7 +124,7 @@ function MockMessageTemplatesTab() {
                   {m.channel === 'sms' ? <MessageSquare className="w-4 h-4 mt-0.5 shrink-0" /> : <Mail className="w-4 h-4 mt-0.5 shrink-0" />}
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold truncate">{t(m.name)}</span>
-                    <span className="block text-2xs text-ink-mute">{m.company === 'all' ? t('Toutes les compagnies') : COMPANIES.find((c) => c.id === m.company)?.name}</span>
+                    <span className="block text-2xs text-ink-mute">{m.company === 'all' ? t('Toutes les compagnies') : ALL_COMPANIES.find((c) => c.id === m.company)?.name}</span>
                   </span>
                 </button>
               </li>

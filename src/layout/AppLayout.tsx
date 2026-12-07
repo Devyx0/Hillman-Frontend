@@ -10,7 +10,7 @@ import { setViewAsOrigin, viewAsOrigin } from '../auth/session'
 import { useStore } from '../data/store'
 import { REF, retrySync } from '../data/api-sync'
 import { API_MODE } from '../api/config'
-import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId } from '../data/mock'
+import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId, ALL_COMPANIES } from '../data/mock'
 import { t } from '../i18n'
 import { LanguageSwitch } from '../i18n/LanguageProvider'
 import { useRestoreStaffLanguage } from '../pages/portal/shell'
@@ -89,7 +89,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
   const access = useAccess()
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const current = scope === 'all' ? null : COMPANIES.find((c) => c.id === scope)
+  const current = scope === 'all' ? null : ALL_COMPANIES.find((c) => c.id === scope)
   const options = COMPANIES.filter((c) => companies.includes(c.id))
   const group = can('groupView') && options.length > 1
   const manage = can('settings.manage')
@@ -105,7 +105,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
     setScope(s)
     setOpen(false)
     onPick?.()
-    toast(s === 'all' ? t('Vue Groupe Hillman — les 3 compagnies') : t('Compte : {name}', { name: COMPANIES.find((c) => c.id === s)!.name }))
+    toast(s === 'all' ? t('Vue Groupe Hillman — toutes les compagnies') : t('Compte : {name}', { name: ALL_COMPANIES.find((c) => c.id === s)!.name }))
   }
   const openQuotes = (id: CompanyId) => QUOTES.filter((q) => q.company === id && access.quote(q) && ['En soumission', 'À rappeler', 'Rappel courriel envoyé'].includes(q.status)).length
   return (
@@ -148,7 +148,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-ink">Groupe Hillman</span>
-                  <span className="block text-2xs text-ink-mute">{manage ? t("Vue d'ensemble des 3 compagnies · admin") : t("Vue d'ensemble des 3 compagnies")}</span>
+                  <span className="block text-2xs text-ink-mute">{manage ? t("Vue d'ensemble des compagnies · admin") : t("Vue d'ensemble des compagnies")}</span>
                 </span>
                 {scope === 'all' && <Check className="w-4 h-4 text-primary-press shrink-0" />}
               </button>}
@@ -275,8 +275,8 @@ function CommandPalette() {
 
 /** One-line description of what the user can see, under their name. */
 function accessLine(a: Account) {
-  if (a.role === 'admin') return t('Administrateur · accès aux 3 comptes')
-  const where = a.companies.length === COMPANIES.length ? t('3 compagnies') : a.companies.map((c) => t(COMPANIES.find((x) => x.id === c)!.short)).join(', ')
+  if (a.role === 'admin') return t('Administrateur · accès à tous les comptes')
+  const where = COMPANIES.every((c) => a.companies.includes(c.id)) ? t('Toutes les compagnies') : a.companies.map((c) => t(ALL_COMPANIES.find((x) => x.id === c)!.short)).join(', ')
   return `${t(ROLE_LABELS[a.role])} · ${where}`
 }
 

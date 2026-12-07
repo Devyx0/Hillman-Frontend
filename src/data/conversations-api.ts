@@ -10,6 +10,7 @@ import type { ApiConversation, ApiConversationMessage, Uuid } from '../api/types
 import type { ChatMessage, EmailView } from '../components/record'
 import { getLang, locale, t } from '../i18n'
 import { formatHour } from '../lib/utils'
+import { phoneOrText } from '../api/mappers'
 
 export type ContactRef = { client_id: Uuid } | { lead_id: Uuid }
 
@@ -18,7 +19,7 @@ export const POLL_MS = 20_000
 
 /** The contact's name as the inbox shows it (organization, else first + last name). */
 export const conversationName = (c: Pick<ApiConversation, 'organization_name' | 'first_name' | 'last_name'>) =>
-  c.organization_name || [c.first_name, c.last_name].filter(Boolean).join(' ') || t('Contact sans nom')
+  phoneOrText(c.organization_name || [c.first_name, c.last_name].filter(Boolean).join(' ')) || t('Contact sans nom')
 
 /** "14 h 05" today, "hier · 14 h 05", "3 déc. · 14 h 05" otherwise. */
 export function messageTime(iso: string | null | undefined): string {

@@ -16,7 +16,7 @@ import { langName, locale, t, type Lang } from '../i18n'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 import { SideCard } from './record'
-import { ErrorState, SkeletonRows } from './states'
+import { ErrorState, SkeletonRows, confirmAction } from './states'
 import { Badge, Drawer, Empty, Field } from './ui'
 import { Dropdown } from './dropdown'
 
@@ -34,6 +34,119 @@ const SOURCE_LABEL: Record<string, string> = {
   import_implied: 'Importé (implicite)',
 }
 const MANUAL_SOURCES: ManualConsentSource[] = ['verbal', 'written', 'web_form', 'email', 'sms', 'portal']
+
+// ── Do not disturb ───────────────────────────────────────────────────────────
+/**
+ * « Ne pas déranger » per channel, on the consent register: a channel is on DND when the client's latest consent for it
+ * is withdrawn (a STOP reply included). The backend then refuses every message on that channel, quotes included.
+ * Ticking records a withdrawal; unticking records a (verbal) consent, after a confirmation.
+ */
+export function DndSection({ client }: { client: Client }) {
+  const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; data?: ApiConsents }>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  // Shown at once while saving (the register is reloaded after), so a tick never seems ignored.
+  const [pending, setPending] = useState<Partial<Record<ConsentChannel, boolean>>>({})
+
+  useEffect(() => {
+    let live = true
+    api.listConsents(client.id).then(
+      (data) => {
+        if (!live) return
+        setState({ status: 'ready', data })
+        setPending({})
+      },
+      () => live && setState({ status: 'error' }),
+    )
+    return () => {
+      live = false
+    }
+  }, [client.id, attempt])
+
+  const dnd = (ch: ConsentChannel) => {
+    if (pending[ch] !== undefined) return pending[ch]
+    const c = state.data?.current.find((x) => x.channel === ch)
+    return !!c && !c.is_granted
+  }
+  const CHANNELS: ConsentChannel[] = ['email', 'sms']
+  const all = CHANNELS.every(dnd)
+  const some = CHANNELS.some(dnd)
+
+  const set = async (channels: ConsentChannel[], on: boolean) => {
+    const todo = channels.filter((ch) => dnd(ch) !== on)
+    if (!todo.length) return
+    const names = todo.map((ch) => t(CHANNEL_LABEL[ch]).toLowerCase()).join(t(' et '))
+    if (
+      !on &&
+      !(await confirmAction({
+        title: t('Retirer « Ne pas déranger »?'),
+        body: t('Le client accepte de nouveau les {channels}. Un consentement verbal sera inscrit au registre (Loi 25).', { channels: names }),
+        confirmLabel: t('Confirmer'),
+      }))
+    )
+      return
+    setBusy(true)
+    setPending(Object.fromEntries(todo.map((ch) => [ch, on])))
+    try {
+      for (const channel of todo) await recordConsent(client.id, { channel, is_granted: !on, source: 'verbal', evidence: on ? 'Ne pas déranger (fiche client)' : 'Ne pas déranger retiré (fiche client)' })
+      toast(on ? t('Ne pas déranger : {channels}', { channels: names }) : t('Ne pas déranger retiré : {channels}', { channels: names }))
+    } catch (e) {
+      toast(errorMessage(e))
+      setPending({})
+    } finally {
+      setBusy(false)
+      setAttempt((n) => n + 1)
+    }
+  }
+
+  if (state.status === 'loading') return <SkeletonRows rows={2} />
+  if (state.status === 'error') return <ErrorState onRetry={() => setAttempt((n) => n + 1)} />
+  const box = (label: string, checked: boolean, onChange: (on: boolean) => void, indeterminate = false) => (
+    <label className="flex items-center gap-2.5 text-sm text-ink cursor-pointer">
+      <input
+        type="checkbox"
+        checked={checked}
+        ref={(el) => {
+          if (el) el.indeterminate = indeterminate
+        }}
+        disabled={busy}
+        onChange={(e) => void onChange(e.target.checked)}
+        className="w-4 h-4 accent-[var(--color-primary)]"
+      />
+      {label}
+    </label>
+  )
+  const history = state.data?.history ?? []
+  return (
+    <div className="space-y-2.5">
+      {box(t('Courriel'), dnd('email'), (on) => set(['email'], on))}
+      {box(t('Texto'), dnd('sms'), (on) => set(['sms'], on))}
+      {box(t('Tous les canaux'), all, (on) => set(CHANNELS, on), some && !all)}
+      <p className="text-2xs text-ink-mute">{t('Coché : aucun message ne part sur ce canal, soumissions et relances comprises.')}</p>
+      {history.length > 0 && (
+        <div>
+          <button onClick={() => setShowHistory((o) => !o)} className="text-xs font-semibold text-ink-mute hover:text-ink">
+            {showHistory ? t('Masquer l’historique') : t('Historique ({n})', { n: history.length })}
+          </button>
+          {showHistory && (
+            <ul className="mt-2 space-y-2">
+              {history.map((h) => (
+                <li key={h.id} className="text-2xs text-ink-secondary">
+                  <span className={cn('font-semibold', h.is_granted ? 'text-tone-good-ink' : 'text-tone-critical-ink')}>
+                    {t(CHANNEL_LABEL[h.channel])} · {h.is_granted ? t('Consenti') : t('Retiré')}
+                  </span>{' '}
+                  · {t(SOURCE_LABEL[h.source] ?? h.source)} · {when(h.captured_at)}
+                  {h.recorded_by_name ? ` · ${h.recorded_by_name}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ── Consents ─────────────────────────────────────────────────────────────────
 export function ConsentsCard({ client }: { client: Client }) {
@@ -136,7 +249,7 @@ export function ConsentsCard({ client }: { client: Client }) {
   )
 }
 
-function ConsentDrawer({ client, onClose, onSaved }: { client: Client; onClose: () => void; onSaved: () => void }) {
+export function ConsentDrawer({ client, onClose, onSaved }: { client: Client; onClose: () => void; onSaved: () => void }) {
   const [channel, setChannel] = useState<ConsentChannel>('sms')
   const [granted, setGranted] = useState(true)
   const [source, setSource] = useState<ManualConsentSource>('verbal')

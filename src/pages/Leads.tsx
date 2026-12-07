@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Inbox, Plus, Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Plus, Search } from 'lucide-react'
 import { LeadFilterChips, LeadFilters } from '../components/lead-filters'
 import { EMPTY_LEAD_FILTERS, leadMatches, type LeadFilterValues } from '../lib/lead-filter'
 import { Pager } from '../components/Pager'
@@ -21,6 +21,8 @@ import { API_MODE } from '../api/config'
 import { cn, normalize } from '../lib/utils'
 
 type Filter = 'all' | LeadBucket
+type SortKey = 'name' | 'work' | 'source' | 'stage' | 'rep' | 'received'
+type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null
 
 /** Leads inbox (mockup: `C3`). */
 const PAGE_SIZE = 50
@@ -34,6 +36,8 @@ export default function Leads() {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<LeadFilterValues>(EMPTY_LEAD_FILTERS)
+  // null: the list's own order (newest first). A header click sorts by it, a second click reverses.
+  const [sort, setSort] = useState<Sort>(null)
   // API mode: the lists are already in memory (cached on this device and refreshed in the background).
   const [loading, setLoading] = useState(!API_MODE)
   useEffect(() => {
@@ -64,14 +68,39 @@ export default function Leads() {
   const work = (l: (typeof leads)[number]) => (LEAD_PROFILES[l.id] ? t(LEAD_PROFILES[l.id].work) : l.message || '—')
   const rows = useMemo(() => {
     const q = normalize(query)
-    return leads
+    const list = leads
       .filter((l) => (filter === 'all' ? inFunnel(l) : leadBucket(l) === filter))
       .filter((l) => leadMatches(l, filters))
       .filter((l) => !q || normalize(`${l.name} ${l.phone} ${l.city} ${l.email ?? ''} ${work(l)}`).includes(q))
-  }, [leads, filter, filters, query]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!sort) return list
+    const value = (l: (typeof leads)[number]): string | number => {
+      switch (sort.key) {
+        case 'name': return normalize(l.name)
+        case 'work': return normalize(work(l))
+        case 'source': return normalize(t(l.channel))
+        case 'stage': return leadStage(l)
+        case 'rep': return normalize(repById(l.repId ?? '')?.first ?? '~')
+        case 'received': return l.receivedAt ?? l.received ?? ''
+      }
+    }
+    const dir = sort.dir === 'asc' ? 1 : -1
+    return list
+      .map((l) => ({ l, v: value(l) }))
+      .sort((a, b) => (a.v < b.v ? -dir : a.v > b.v ? dir : 0))
+      .map((x) => x.l)
+  }, [leads, filter, filters, query, sort]) // eslint-disable-line react-hooks/exhaustive-deps
   // Long lists: one page at a time (the counts above still cover every lead).
   const [pageAt, setPageAt] = useState({ key: '', n: 1 })
-  const resetKey = `${filter}|${JSON.stringify(filters)}|${query}|${scope}`
+  const resetKey = `${filter}|${JSON.stringify(filters)}|${query}|${scope}|${sort?.key ?? ''}:${sort?.dir ?? ''}`
+  const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'received' ? 'desc' : 'asc' }))
+  const sortHead = (key: SortKey, label: string, className?: string) => (
+    <th className={cn('th', className)} aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button onClick={() => sortBy(key)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort?.key === key && 'text-ink')}>
+        {label}
+        {sort?.key === key ? sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" /> : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+      </button>
+    </th>
+  )
   const { page, pageCount, from, items: pageRows } = pageSlice(rows, PAGE_SIZE, pageAt, resetKey)
   const goTo = (n: number) => {
     setPageAt({ key: resetKey, n: Math.max(1, Math.min(pageCount, n)) })
@@ -118,12 +147,12 @@ export default function Leads() {
             <table className="w-full hidden md:table">
               <thead className="border-b border-hairline">
                 <tr>
-                  <th className="th">{t('Nom')}</th>
-                  <th className="th">{t('Demande')}</th>
-                  <th className="th">{t('Source')}</th>
-                  <th className="th">{t('Étape')}</th>
-                  <th className="th">{t('Responsable')}</th>
-                  <th className="th text-right">{t('Reçu')}</th>
+                  {sortHead('name', t('Nom'))}
+                  {sortHead('work', t('Demande'))}
+                  {sortHead('source', t('Source'))}
+                  {sortHead('stage', t('Étape'))}
+                  {sortHead('rep', t('Responsable'))}
+                  {sortHead('received', t('Reçu'), 'text-right')}
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">

@@ -14,7 +14,7 @@ import { useAuth } from '../../../auth/AuthContext'
 import { Badge, Card, Drawer, Empty, Field } from '../../../components/ui'
 import { ErrorState, Notice, SkeletonRows, confirmAction } from '../../../components/states'
 import { REF, companyUuid, refreshReps } from '../../../data/api-sync'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { locale, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
 import { normalize } from '../../../lib/utils'
@@ -211,7 +211,7 @@ function InviteDrawer({ company, onClose, onInvited }: { company: CompanyId; onC
   const [f, setF] = useState({ email: '', first: '', last: '', role: 'representative' as MembershipRole })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const companyName = COMPANIES.find((c) => c.id === company)?.name ?? ''
+  const companyName = ALL_COMPANIES.find((c) => c.id === company)?.name ?? ''
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()

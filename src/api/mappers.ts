@@ -101,6 +101,10 @@ export function formatPhone(e164: string | null | undefined): string {
   const ten = d.length === 11 && d.startsWith('1') ? d.slice(1) : d.length === 10 ? d : null
   return ten ? `${ten.slice(0, 3)} ${ten.slice(3, 6)}-${ten.slice(6)}` : e164
 }
+/** A label that is only a phone number (a contact saved without a name) shows as one: « +14185551234 » → « 418 555-1234 ». */
+export function phoneOrText(s: string): string {
+  return /^\+?[\d\s().-]+$/.test(s.trim()) && /^1?\d{10}$/.test(s.replace(/\D/g, '')) ? formatPhone(s) : s
+}
 
 /** A phone the API accepts (10 digits, or 11 starting with 1). Empty → null. */
 export function phoneOrNull(s: string | undefined): string | null {

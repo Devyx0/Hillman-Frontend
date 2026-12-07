@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, CalendarClock, Hash, Plus, Star, Trash2 } from 'luc
 import { Card, CompanyBadge, Field } from '../../../components/ui'
 import { Notice, confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
-import { COMPANIES, QUOTES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, QUOTES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { DEFAULT_PAYMENT_SCHEDULE, NUMBERING, PAYMENT_SCHEDULE_OPTIONS, saveNumbering, savePaymentSchedules, type PaymentSchedule, type PaymentStep } from '../../../data/settings'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
@@ -45,7 +45,7 @@ function NumberingCard({ company }: { company: CompanyId }) {
   const n = Number(next)
   const error = !/^[A-Z]{1,3}$/.test(prefix) ? t('1 à 3 lettres majuscules') : !Number.isInteger(n) || n <= 0 ? t('Nombre entier positif') : n <= maxUsed ? t('Doit être supérieur à {n} (déjà utilisé)', { n: `${prefix}${maxUsed}` }) : ''
   const dirty = prefix !== cur.prefix || n !== cur.next
-  const name = COMPANIES.find((c) => c.id === company)!.name
+  const name = ALL_COMPANIES.find((c) => c.id === company)!.name
 
   return (
     <Card title={name} icon={Hash}>
@@ -215,7 +215,7 @@ export function PaymentSchedulesTab() {
               disabled={!dirty || !valid}
               onClick={() => {
                 savePaymentSchedules(company, list, defaultId)
-                logChange(user?.name ?? '—', 'parametres', 'A modifié le calendrier de paiement ({name})', { name: COMPANIES.find((c) => c.id === company)!.name })
+                logChange(user?.name ?? '—', 'parametres', 'A modifié le calendrier de paiement ({name})', { name: ALL_COMPANIES.find((c) => c.id === company)!.name })
                 toast(t('Calendrier de paiement enregistré'))
               }}
             >

@@ -9,6 +9,7 @@ import * as api from '../../../api/endpoints'
 import { API_URL } from '../../../api/config'
 import { ApiError, errorMessage } from '../../../api/http'
 import type { ApiCompanySettings } from '../../../api/types'
+import { formatPhone } from '../../../api/mappers'
 import { Card, Field } from '../../../components/ui'
 import { Notice, confirmAction } from '../../../components/states'
 import { toast } from '../../../lib/toast'
@@ -25,12 +26,8 @@ function fieldError(e: unknown, key: Key): string | undefined {
   return typeof d?.message === 'string' ? t(d.message) : undefined
 }
 
-/** +14185550142 → « 418 555-0142 »; other numbers as stored. */
-export function formatPhone(e164: string | null | undefined): string {
-  if (!e164) return ''
-  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164)
-  return m ? `${m[1]} ${m[2]}-${m[3]}` : e164
-}
+// One phone format for the whole app (418 555-0142): the shared helper.
+export { formatPhone }
 
 export function ApiSendingCard({ settings, canEdit, onSaved }: { settings: ApiCompanySettings; canEdit: boolean; onSaved: (s: ApiCompanySettings) => void }) {
   const stored: Record<Key, string> = { twilio_phone: formatPhone(settings.twilio_phone), email_from: settings.email_from ?? '' }

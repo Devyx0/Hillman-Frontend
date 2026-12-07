@@ -62,7 +62,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'users.manage': 'Gérer les utilisateurs',
   'audit.view': 'Voir le journal des modifications et la sécurité',
   delete: 'Supprimer (soumissions, clients, notes, modèles…)',
-  groupView: 'Vue Groupe Hillman (3 compagnies)',
+  groupView: 'Vue Groupe Hillman (toutes les compagnies)',
 }
 
 /** Default permission table (editable by an admin in Settings → Users). */
