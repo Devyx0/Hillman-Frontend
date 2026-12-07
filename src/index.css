@@ -403,6 +403,14 @@
       color: var(--color-primary-press);
     }
   }
+  .no-spin::-webkit-inner-spin-button,
+  .no-spin::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  .no-spin {
+    -moz-appearance: textfield;
+  }
   .menu-in {
     animation: menu-in var(--duration-fast) var(--ease-out);
   }

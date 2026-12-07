@@ -37,13 +37,23 @@ export const COMPANY_NAMES: Record<CompanyId, string> = {
   reno: 'Rénovations Hillman',
 }
 
-export const COMPANIES: Company[] = [
+/**
+ * Companies hidden from the whole app for now (not deleted: their data stays on the server). Nothing of theirs is
+ * listed — not the company, its quotes, leads, clients or conversations. Empty this list to show them again.
+ */
+export const HIDDEN_COMPANIES: readonly CompanyId[] = ['reno']
+export const isHiddenCompany = (id: string | null | undefined) => !!id && HIDDEN_COMPANIES.includes(id as CompanyId)
+
+/** Every company, hidden ones included (lookups by id). The screens list COMPANIES. */
+export const ALL_COMPANIES: Company[] = [
   { id: 'toit', name: 'Toitures Hillman', short: 'Toitures', code: 'H', phone: '418 576-1993', rbq: '5648-0858-01', tone: 'bg-data-5 text-data-5-ink border-data-5-edge', dot: 'bg-data-5-ink' },
   { id: 'sg', name: 'Signature Gouttières', short: 'Gouttières', code: 'G', phone: '418 915-3443', rbq: '5701-4706-01', tone: 'bg-data-6 text-data-6-ink border-data-6-edge', dot: 'bg-data-6-ink' },
   { id: 'reno', name: 'Rénovations Hillman', short: 'Rénovations', code: 'R', phone: '418 576-1993', rbq: '5648-0858-01', tone: 'bg-data-7 text-data-7-ink border-data-7-edge', dot: 'bg-data-7-ink' },
 ]
 
-export const companyById = (id: string): Company => COMPANIES.find((c) => c.id === id)!
+export const COMPANIES: Company[] = ALL_COMPANIES.filter((c) => !isHiddenCompany(c.id))
+
+export const companyById = (id: string): Company => ALL_COMPANIES.find((c) => c.id === id)!
 
 export interface Rep {
   id: string
@@ -143,6 +153,8 @@ export interface Client {
   lifetime: number
   quotes: number
   lastActivity: string
+  /** YYYY-MM-DD the record was created (API); demo records fall back to `since`. */
+  createdAt?: string
   consentSms: boolean
   type: string
   /** Language for everything sent to this client (portal, PDF, emails, texts). Default French. */

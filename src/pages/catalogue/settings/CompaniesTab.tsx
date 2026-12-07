@@ -6,7 +6,7 @@ import { Building2, Check, Globe, LoaderCircle, Mail, MessageSquare, Percent, Pl
 import { Card, CompanyLogo, Field } from '../../../components/ui'
 import { Notice, confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { CONNECTIONS, saveConnections, type ConnectionState } from '../../../data/settings'
 import { request, useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
@@ -28,7 +28,7 @@ function MockCompaniesTab() {
   useStore()
   const { user } = useAuth()
   const [id, setId] = useScopeCompany()
-  const company = COMPANIES.find((c) => c.id === id)!
+  const company = ALL_COMPANIES.find((c) => c.id === id)!
   // Draft of the selected company's identity; reset when switching company.
   const [draft, setDraft] = useState<CompanyIdentity>(() => ({ ...COMPANY_IDENTITY[id] }))
   const [errors, setErrors] = useState<Partial<Record<keyof CompanyIdentity, string>>>({})

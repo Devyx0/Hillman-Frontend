@@ -17,6 +17,7 @@ import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
 import { editable, htmlToText, parseMoney, parseQty, textToHtml, type ApiQuoteState } from './useApiQuote'
 import { Dropdown } from '../../../components/dropdown'
+import { NumberInput } from '../../../components/number-input'
 import { AddressPicker, GoogleMapsLink } from '../../../components/address-picker'
 
 type S = ApiQuoteState & { quote: ApiQuote }
@@ -55,6 +56,29 @@ function SaveBar({ dirty, busy, onSave, onReset }: { dirty: boolean; busy?: bool
 const nz = (s: string) => (s.trim() ? s.trim() : null)
 
 // ── Infos ────────────────────────────────────────────────────────────────────
+/** Canadian provinces and territories (ISO 3166-2 codes, as the backend stores them). */
+const PROVINCES: [string, string][] = [
+  ['QC', 'Québec'],
+  ['ON', 'Ontario'],
+  ['NB', 'Nouveau-Brunswick'],
+  ['NS', 'Nouvelle-Écosse'],
+  ['PE', 'Île-du-Prince-Édouard'],
+  ['NL', 'Terre-Neuve-et-Labrador'],
+  ['MB', 'Manitoba'],
+  ['SK', 'Saskatchewan'],
+  ['AB', 'Alberta'],
+  ['BC', 'Colombie-Britannique'],
+  ['YT', 'Yukon'],
+  ['NT', 'Territoires du Nord-Ouest'],
+  ['NU', 'Nunavut'],
+]
+
+/** « 123A rue Principale » → civic « 123A », street « rue Principale ». No leading number → all street. */
+function splitAddress(v: string): { civic: string; street: string } {
+  const m = /^\s*(\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?)[\s,]+(.*)$/.exec(v)
+  return m ? { civic: m[1], street: m[2].trim() } : { civic: '', street: v.trim() }
+}
+
 export function ApiInfosSection({ s }: { s: S }) {
   const { quote, company, isRep, run } = s
   const reps = repsOf(company)
@@ -63,10 +87,10 @@ export function ApiInfosSection({ s }: { s: S }) {
     source_id: q.source_id,
     quote_date: q.quote_date,
     work_summary: q.work_summary ?? '',
-    site_civic_number: q.site_civic_number ?? '',
-    site_street: q.site_street ?? '',
+    site_address: [q.site_civic_number, q.site_street].filter(Boolean).join(' '),
     site_city: q.site_city ?? '',
     site_postal_code: q.site_postal_code ?? '',
+    site_province_code: q.site_province_code ?? 'QC',
     site_note: q.site_note ?? '',
   })
   const form = useSynced(toForm(quote))
@@ -77,7 +101,12 @@ export function ApiInfosSection({ s }: { s: S }) {
     const orig = toForm(quote)
     for (const k of Object.keys(f) as (keyof typeof f)[]) {
       if (f[k] === orig[k]) continue
-      body[k] = k === 'assigned_user_id' || k === 'source_id' || k === 'quote_date' ? f[k] : nz(f[k])
+      if (k === 'site_address') {
+        // One field on screen; the backend keeps the civic number and the street apart.
+        const { civic, street } = splitAddress(f[k])
+        body.site_civic_number = nz(civic)
+        body.site_street = nz(street)
+      } else body[k] = k === 'assigned_user_id' || k === 'source_id' || k === 'quote_date' || k === 'site_province_code' ? f[k] : nz(f[k])
     }
     if (body.assigned_user_id === '') delete body.assigned_user_id
     if (!Object.keys(body).length) return form.reset()
@@ -128,28 +157,34 @@ export function ApiInfosSection({ s }: { s: S }) {
             onPick={(a) =>
               form.setValue({
                 ...f,
-                site_civic_number: a.civic || f.site_civic_number,
-                site_street: a.street || f.site_street,
+                site_address: [a.civic, a.street].filter(Boolean).join(' ') || f.site_address,
                 site_city: a.city || f.site_city,
                 site_postal_code: a.postal || f.site_postal_code,
+                site_province_code: PROVINCES.some(([c]) => c === a.province) ? a.province : f.site_province_code,
               })
             }
           />
         </div>
-        <div className="sm:col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
-          <Field label={t('No civique')}>
-            <input className="form-input tnum" value={f.site_civic_number} onChange={(e) => set('site_civic_number', e.target.value)} />
-          </Field>
-          <Field label={t('Rue')}>
-            <input className="form-input" value={f.site_street} onChange={(e) => set('site_street', e.target.value)} />
-          </Field>
-        </div>
+        <Field label={t('Adresse')} className="sm:col-span-2">
+          <input className="form-input" value={f.site_address} onChange={(e) => set('site_address', e.target.value)} placeholder={t('ex. 123 rue Principale')} />
+        </Field>
         <Field label={t('Ville')}>
           <input className="form-input" value={f.site_city} onChange={(e) => set('site_city', e.target.value)} />
         </Field>
-        <Field label={t('Code postal')}>
-          <input className="form-input uppercase" value={f.site_postal_code} onChange={(e) => set('site_postal_code', e.target.value.toUpperCase())} />
-        </Field>
+        <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3">
+          <Field label={t('Province')}>
+            <Dropdown className="form-input" value={f.site_province_code} onChange={(e) => set('site_province_code', e.target.value)}>
+              {PROVINCES.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {t(name)}
+                </option>
+              ))}
+            </Dropdown>
+          </Field>
+          <Field label={t('Code postal')}>
+            <input className="form-input uppercase" value={f.site_postal_code} onChange={(e) => set('site_postal_code', e.target.value.toUpperCase())} />
+          </Field>
+        </div>
         <Field label={t('Note sur le chantier')} className="sm:col-span-2">
           <textarea className="form-input py-2 min-h-20" rows={3} value={f.site_note} onChange={(e) => set('site_note', e.target.value)} />
         </Field>
@@ -265,14 +300,17 @@ export function ApiObligationsSection({ s }: { s: S }) {
               </Dropdown>
             ) : f.kind === 'area' ? (
               <textarea className="form-input py-2 min-h-20" rows={3} value={String(v[f.key] ?? '')} onChange={(e) => state.setValue({ ...v, [f.key]: e.target.value })} />
+            ) : f.kind === 'text' ? (
+              <input className="form-input" value={String(v[f.key] ?? '')} onChange={(e) => state.setValue({ ...v, [f.key]: e.target.value })} />
             ) : (
-              <input
-                className={cn('form-input', f.kind !== 'text' && 'tnum')}
+              <NumberInput
+                className="form-input tnum"
+                wrapClassName="flex w-full"
                 // Measurements: whole numbers only (numeric keypad on phones; anything else is dropped as it is typed).
-                inputMode={f.kind === 'text' ? undefined : 'numeric'}
-                pattern={f.kind === 'text' ? undefined : '[0-9]*'}
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={String(v[f.key] ?? '')}
-                onChange={(e) => state.setValue({ ...v, [f.key]: f.kind === 'text' ? e.target.value : e.target.value.replace(/\D/g, '') })}
+                onChange={(e) => state.setValue({ ...v, [f.key]: e.target.value.replace(/\D/g, '') })}
               />
             )}
           </Field>
@@ -723,8 +761,8 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
                     <tr key={l.id}>
                       <td className="td">{l.description}</td>
                       <td className="td text-right">
-                        <input
-                          className="form-input h-8 w-20 text-right tnum"
+                        <NumberInput
+                          className="form-input h-8 w-24 text-right tnum"
                           inputMode="decimal"
                           value={qtyDraft[l.id] ?? editable(l.quantity)}
                           onChange={(e) => setQtyDraft((d) => ({ ...d, [l.id]: e.target.value }))}
@@ -777,7 +815,7 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
             )),
           )}
         </Dropdown>
-        <input className="form-input sm:w-24 tnum text-right" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} aria-label={t('Quantité')} />
+        <NumberInput className="form-input tnum text-right" wrapClassName="sm:w-28" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} aria-label={t('Quantité')} />
         <button className="btn btn-sm btn-secondary" onClick={add} disabled={!itemId || s.pending > 0}>
           <Plus className="w-4 h-4" />
           {t('Ajouter')}
@@ -853,10 +891,10 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('Prix de base (avant taxes)')}>
-              <input className="form-input tnum text-right" inputMode="decimal" value={price.value.base} onChange={(e) => price.setValue({ ...price.value, base: e.target.value })} placeholder="0,00" />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.base} onChange={(e) => price.setValue({ ...price.value, base: e.target.value })} placeholder="0,00" />
             </Field>
             <Field label={t('Escompte')}>
-              <input className="form-input tnum text-right" inputMode="decimal" value={price.value.discount} onChange={(e) => price.setValue({ ...price.value, discount: e.target.value })} placeholder="0,00" />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.discount} onChange={(e) => price.setValue({ ...price.value, discount: e.target.value })} placeholder="0,00" />
             </Field>
           </div>
           <Field label={t('Commentaires sur le prix')}>
@@ -866,7 +904,7 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
           <div className="rounded-lg bg-sand p-3">
             <p className="label-caps mb-1.5">{t('Prix à partir du total (« = »)')}</p>
             <div className="flex gap-2">
-              <input className="form-input tnum text-right" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t('Total visé, taxes incluses')} aria-label={t('Total visé, taxes incluses')} />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex-1" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t('Total visé, taxes incluses')} aria-label={t('Total visé, taxes incluses')} />
               <button className="btn btn-sm btn-secondary" onClick={fromTotal} disabled={!target.trim() || s.pending > 0}>
                 <Equal className="w-4 h-4" />
                 {t('Calculer')}
@@ -911,7 +949,7 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
                   onBlur={() => saveAddon(a.id)}
                   aria-label={t('Description')}
                 />
-                <input
+                <NumberInput
                   className="form-input h-8 w-28 text-sm text-right tnum"
                   inputMode="decimal"
                   value={d?.amount ?? editable(a.amount)}
@@ -954,7 +992,7 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
           </div>
           <div className="flex gap-2">
             <input className="form-input flex-1 min-w-0" value={custom.description} onChange={(e) => setCustom({ ...custom, description: e.target.value })} placeholder={t('Ajout libre')} aria-label={t('Description')} />
-            <input className="form-input w-28 text-right tnum" inputMode="decimal" value={custom.amount} onChange={(e) => setCustom({ ...custom, amount: e.target.value })} placeholder="0,00" aria-label={t('Montant')} />
+            <NumberInput className="form-input w-28 text-right tnum" inputMode="decimal" value={custom.amount} onChange={(e) => setCustom({ ...custom, amount: e.target.value })} placeholder="0,00" aria-label={t('Montant')} />
             <button className="btn btn-sm btn-secondary" onClick={addCustom} disabled={!custom.description.trim() || s.pending > 0}>
               <Plus className="w-4 h-4" />
             </button>

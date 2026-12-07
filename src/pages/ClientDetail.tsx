@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Activity, Archive, Ban, CalendarDays, Download, Eye, FilePenLine, FileText, FolderOpen, History, House, Inbox, Languages, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Settings2, ShieldCheck, Smartphone, StickyNote, Tag, Trash2, UserX } from 'lucide-react'
-import { MessageButton, type MessageCtx, smsContact } from '../components/messaging'
+import { ComposeDrawer, MessageButton, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { ApiContactThread } from '../components/api-thread'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
@@ -10,7 +10,7 @@ import { ApiNotes } from '../components/ApiNotes'
 import { ApiError, errorMessage } from '../api/http'
 import { STATUS_FR, subtotalFromTotal, toNum } from '../api/mappers'
 import type { ApiClientDetail } from '../api/types'
-import { ClientDocuments, ConsentsCard, EditClientDrawer } from '../components/client-api'
+import { ClientDocuments, ConsentDrawer, DndSection, EditClientDrawer } from '../components/client-api'
 import { deleteClient } from '../data/actions'
 import { companyRates, companySlug, refreshClient, roleIn } from '../data/api-sync'
 import { Badge, CompanyBadge, Drawer, Empty, Page, RepName, StatusBadge, Tabs } from '../components/ui'
@@ -267,6 +267,9 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const isDemo = !API_MODE && client.id === 'c66700'
   const [tab, setTab] = useState<TabId>('conversation')
   const [editing, setEditing] = useState(false)
+  const [compose, setCompose] = useState<MessageKind | null>(null)
+  const [addingConsent, setAddingConsent] = useState(false)
+  const [consentRev, setConsentRev] = useState(0)
   const textPhone = client.mobile ?? client.phone
   const optedOut = isOptedOut(client.mobile) || isOptedOut(client.phone)
 
@@ -344,7 +347,15 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const nextStep = isDemo ? { when: t('Mar. 20 oct. · 15 h 00'), whenForClient: tIn(lang, 'Mar. 20 oct. · 15 h 00'), what: t('Revoir le client') } : null
   const address = [[client.no, client.street].filter(Boolean).join(', '), [client.city, client.postal].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '—'
 
+  const callNumber = client.mobile || client.phone
   const actionItems: MenuItem[] = [
+    ...(callNumber ? [{ label: t('Appeler'), icon: Phone, hint: callNumber, onSelect: () => void (window.location.href = telHref(callNumber)) }] : []),
+    optedOut
+      ? { label: t('Texto'), icon: Ban, hint: t('Désabonné (STOP)'), disabled: true, onSelect: () => {} }
+      : { label: t('Texto'), icon: MessageSquare, onSelect: () => setCompose('sms') },
+    { label: t('Courriel'), icon: Mail, onSelect: () => setCompose('email') },
+    { label: t('Planifier un rendez-vous'), icon: CalendarDays, divider: true, onSelect: () => navigate(API_MODE && !open[0] ? '/agenda' : `/agenda?nouveau=${open[0]?.id ?? 'q64320'}`) },
+    ...(API_MODE ? [{ label: t('Enregistrer un consentement'), icon: ShieldCheck, divider: true, onSelect: () => setAddingConsent(true) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
     ...(API_MODE && can('delete') && !!client.companyId && roleIn(client.companyId) === 'admin' ? [{ label: t('Supprimer le client'), icon: Trash2, danger: true, onSelect: () => void remove() }] : []),
   ]
@@ -390,22 +401,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         }
         actions={
           <>
-            {(client.mobile || client.phone) && (
-              <a href={telHref(client.mobile ?? client.phone)} className="btn btn-sm btn-secondary">
-                <Phone className="w-4 h-4" />
-                {t('Appeler')}
-              </a>
-            )}
-            {optedOut ? (
-              <button disabled className="btn btn-sm btn-secondary" title={t('Ce client a répondu STOP : aucun texto ne peut lui être envoyé.')}>
-                <Ban className="w-4 h-4" />
-                {t('Texto')}
-              </button>
-            ) : (
-              <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
-            )}
-            <MessageButton kind="email" ctx={ctx} label={t('Courriel')} />
-            {actionItems.length > 0 && <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />}
+            <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
+            <ComposeDrawer kind={compose} ctx={ctx} onClose={() => setCompose(null)} />
             <button onClick={() => openCreate('quote', { clientId: client.id, company: API_MODE ? client.companyId : scope !== 'all' ? scope : undefined })} className="btn btn-sm btn-primary">
               <Plus className="w-4 h-4" />
               {t('Créer une soumission')}
@@ -428,9 +425,12 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         ))}
       </div>
       <RecordLayout
+        stretch={tab === 'conversation'}
         left={
+          <>
           <InfoGroups
             groups={[
+              { title: t('Responsable'), content: <RepName id={owner.id} size="md" /> },
               {
                 title: t('Coordonnées'),
                 rows: [
@@ -514,11 +514,16 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   },
                   { icon: Inbox, label: t('Source'), value: client.source ? t(client.source) : '—' },
                   { icon: House, label: t('Propriété'), value: isDemo ? t('Maison 1998 · 2 étages') : t(client.type) },
-                  {
-                    icon: ShieldCheck,
-                    label: t('Consentement texto'),
-                    value: optedOut ? <span className="font-semibold text-tone-critical-ink">{t('Désabonné des textos (STOP)')}</span> : client.consentSms ? t('Oui') : t('Non'),
-                  },
+                  // With the backend, consent lives in « Ne pas déranger » below (and Actions → Enregistrer un consentement).
+                  ...(API_MODE
+                    ? []
+                    : [
+                        {
+                          icon: ShieldCheck,
+                          label: t('Consentement texto'),
+                          value: optedOut ? <span className="font-semibold text-tone-critical-ink">{t('Désabonné des textos (STOP)')}</span> : client.consentSms ? t('Oui') : t('Non'),
+                        },
+                      ]),
                   {
                     icon: Tag,
                     label: t('Étiquettes'),
@@ -534,8 +539,52 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   },
                 ],
               },
+              ...(API_MODE ? [{ title: t('Ne pas déranger'), content: <DndSection key={consentRev} client={client} /> }] : []),
             ]}
           />
+          {nextStep && (
+            <SideCard title={t('Prochaine étape')}>
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-lg bg-primary-wash text-primary-press flex items-center justify-center">
+                    <CalendarDays className="w-5 h-5" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold">{nextStep.when}</p>
+                    <p className="text-xs text-ink-mute">
+                      {nextStep.what} · {owner.first}
+                    </p>
+                  </div>
+                </div>
+                {optedOut ? (
+                  <MessageButton kind="email" ctx={ctx} label={t('Envoyer le rappel')} variant="secondary" className="w-full" />
+                ) : (
+                  <MessageButton kind="reminder" ctx={{ ...ctx, date: nextStep.whenForClient }} label={t('Envoyer le rappel')} variant="secondary" className="w-full" />
+                )}
+              </div>
+            </SideCard>
+          )}
+          {open[0] && (
+            <SideCard title={t('Soumission ouverte')}>
+              <Link to={`/soumissions/${open[0].id}`} className="block group">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold group-hover:text-primary-press">{open[0].no}</p>
+                  <StatusBadge status={open[0].status} />
+                </div>
+                <p className="text-xs text-ink-mute mt-0.5 truncate">{t(open[0].workType)}</p>
+                <div className="flex items-center justify-between mt-2">
+                  <p className="text-xl font-semibold tnum">{money(open[0].amount, false)}</p>
+                  {open[0].views > 0 && (
+                    <span className="text-xs font-semibold text-primary-press inline-flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5" />
+                      {open[0].views}×
+                    </span>
+                  )}
+                </div>
+              </Link>
+            </SideCard>
+          )}
+          </>
         }
         center={
           <>
@@ -551,7 +600,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 { value: 'fichiers', label: t('Fichiers'), icon: FolderOpen },
               ]}
             />
-            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
+            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
             {tab === 'logicia' && <LogiciaHistory client={client} />}
             {tab === 'activite' && <Timeline items={activity} />}
             {tab === 'soumissions' && quotes.length === 0 && (
@@ -621,63 +670,9 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
             )}
           </>
         }
-        right={
-          <>
-            <SideCard title={t('Prochaine étape')}>
-              {nextStep ? (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <span className="w-10 h-10 rounded-lg bg-primary-wash text-primary-press flex items-center justify-center">
-                      <CalendarDays className="w-5 h-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold">{nextStep.when}</p>
-                      <p className="text-xs text-ink-mute">
-                        {nextStep.what} · {owner.first}
-                      </p>
-                    </div>
-                  </div>
-                  {optedOut ? (
-                    <MessageButton kind="email" ctx={ctx} label={t('Envoyer le rappel')} variant="secondary" className="w-full" />
-                  ) : (
-                    <MessageButton kind="reminder" ctx={{ ...ctx, date: nextStep.whenForClient }} label={t('Envoyer le rappel')} variant="secondary" className="w-full" />
-                  )}
-                </div>
-              ) : (
-                <button onClick={() => navigate(API_MODE && !open[0] ? '/agenda' : `/agenda?nouveau=${open[0]?.id ?? 'q64320'}`)} className="btn btn-sm btn-secondary w-full">
-                  <CalendarDays className="w-4 h-4" />
-                  {t('Planifier un rendez-vous')}
-                </button>
-              )}
-            </SideCard>
-            {open[0] && (
-              <SideCard title={t('Soumission ouverte')}>
-                <Link to={`/soumissions/${open[0].id}`} className="block group">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold group-hover:text-primary-press">{open[0].no}</p>
-                    <StatusBadge status={open[0].status} />
-                  </div>
-                  <p className="text-xs text-ink-mute mt-0.5 truncate">{t(open[0].workType)}</p>
-                  <div className="flex items-center justify-between mt-2">
-                    <p className="text-xl font-semibold tnum">{money(open[0].amount, false)}</p>
-                    {open[0].views > 0 && (
-                      <span className="text-xs font-semibold text-primary-press inline-flex items-center gap-1">
-                        <Eye className="w-3.5 h-3.5" />
-                        {open[0].views}×
-                      </span>
-                    )}
-                  </div>
-                </Link>
-              </SideCard>
-            )}
-            <SideCard title={t('Responsable')}>
-              <RepName id={owner.id} size="md" />
-            </SideCard>
-            {API_MODE && <ConsentsCard client={client} />}
-          </>
-        }
       />
       {editing && <EditClientDrawer client={client} onClose={() => setEditing(false)} />}
+      {addingConsent && <ConsentDrawer client={client} onClose={() => setAddingConsent(false)} onSaved={() => { setAddingConsent(false); setConsentRev((n) => n + 1) }} />}
     </Page>
   )
 }

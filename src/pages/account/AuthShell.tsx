@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Eye, EyeOff, X } from 'lucide-react'
 import { Wordmark } from '../../components/ui'
+import { COMPANIES } from '../../data/mock'
 import { passwordChecks } from '../../auth/session'
 import { t } from '../../i18n'
 import { LanguageSwitch } from '../../i18n/LanguageProvider'
@@ -24,7 +25,7 @@ export function AuthShell({ title, subtitle, children, aside }: { title: ReactNo
           {aside}
         </div>
       </main>
-      <footer className="px-6 py-4 text-2xs text-ink-faint text-center">{t('Toitures Hillman · Signature Gouttières · Rénovations Hillman')}</footer>
+      <footer className="px-6 py-4 text-2xs text-ink-faint text-center">{COMPANIES.map((c) => c.name).join(' · ')}</footer>
     </div>
   )
 }

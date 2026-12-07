@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Clock, Eye, Mail, MessageSquare, PenLine, Send, Tablet } from 'lucide-react'
+import { Check, Clock, Eye, Link2, Mail, MessageSquare, PenLine, Send, Tablet } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge, CompanyLogo, Field } from '../../components/ui'
 import { confirmAction, Notice } from '../../components/states'
@@ -65,12 +65,8 @@ function pdfPages(b: Builder) {
           <div>
             <p className="text-ink-mute">{t('Client')}</p>
             <p className="font-semibold text-ink">{fullName(client)}</p>
-            <p>
-              {client.no}, {client.street}
-            </p>
-            <p>
-              {client.city} {client.postal}
-            </p>
+            {(client.no || client.street) && <p>{[client.no, client.street].filter(Boolean).join(' ')}</p>}
+            {(client.city || client.postal) && <p>{[client.city, client.postal].filter(Boolean).join(' ')}</p>}
           </div>
           <div>
             <p className="text-ink-mute">{t('Représentant')}</p>
@@ -283,15 +279,21 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
           <p className="text-2xs text-ink-mute">{t('PDF, courriel et texto dans la langue du client : {lang}.', { lang: langName(lang) })}</p>
         </div>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
-            <a href={`#/portail/${quote.no}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-secondary">
-              <Eye className="w-4 h-4" />
-              {t('Aperçu client')}
-            </a>
-            <a href={`#/portail/${quote.no}?mode=tablette`} target="_blank" rel="noreferrer" className={cn('btn btn-sm btn-secondary', signed && 'pointer-events-none opacity-50')} aria-disabled={signed}>
-              <Tablet className="w-4 h-4" />
-              {t('Signer sur la tablette')}
-            </a>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-2">
+            <div className="flex gap-1.5 min-w-0">
+              <a href={`#/portail/${quote.no}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-secondary flex-1 min-w-0">
+                <Eye className="w-4 h-4" />
+                {t('Aperçu client')}
+              </a>
+              <CopyLinkButton path={`/portail/${quote.no}`} label={t("Copier le lien de l'aperçu client")} />
+            </div>
+            <div className="flex gap-1.5 min-w-0">
+              <a href={`#/portail/${quote.no}?mode=tablette`} target="_blank" rel="noreferrer" className={cn('btn btn-sm btn-secondary flex-1 min-w-0', signed && 'pointer-events-none opacity-50')} aria-disabled={signed}>
+                <Tablet className="w-4 h-4" />
+                {t('Signer sur la tablette')}
+              </a>
+              <CopyLinkButton path={`/portail/${quote.no}?mode=tablette`} label={t('Copier le lien de signature sur tablette')} disabled={signed} />
+            </div>
           </div>
           {!api && (
             <>
@@ -413,5 +415,33 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
         </div>
       </div>
     </BuilderSection>
+  )
+}
+
+/** Copies the full link of an in-app page (hash route) so it can be pasted on another device or in a message. */
+function CopyLinkButton({ path, label, disabled }: { path: string; label: string; disabled?: boolean }) {
+  const copy = async () => {
+    const url = `${location.origin}${location.pathname}#${path}`
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(url)
+      ok = true
+    } catch {
+      // Clipboard API refused (embedded browser, no permission): fall back to a selected textarea + copy.
+      const ta = document.createElement('textarea')
+      ta.value = url
+      ta.setAttribute('readonly', '')
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
+      document.body.appendChild(ta)
+      ta.select()
+      ok = document.execCommand('copy')
+      ta.remove()
+    }
+    toast(ok ? t('Lien copié') : t('Copie impossible'))
+  }
+  return (
+    <button type="button" className="btn btn-sm btn-secondary shrink-0 px-2.5" onClick={() => void copy()} disabled={disabled} aria-label={label} title={label}>
+      <Link2 className="w-4 h-4" />
+    </button>
   )
 }

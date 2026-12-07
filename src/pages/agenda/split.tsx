@@ -96,7 +96,7 @@ function JobBar({ j, onOpen, cutLeft, cutRight, tall }: { j: JobRecord; onOpen: 
   )
 }
 
-/** A week of work days: one bar per job across its days, packed into as few rows as possible. */
+/** Work days (a week, or one day): one bar per job across its days, packed into as few rows as possible. */
 export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOpenJob: (j: JobRecord) => void; filter: JobFilter }) {
   const first = days[0]
   const last = days[days.length - 1]
@@ -151,7 +151,7 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
   )
 }
 
-/** The current month: up to three jobs per day, « +n » for the rest. Clicking a day opens its week. */
+/** The current month: up to three jobs per day, « +n » for the rest. Clicking a day opens that day. */
 export function JobsMonthView({ onPickDay, onOpenJob, filter }: { onPickDay: (day: number) => void; onOpenJob: (j: JobRecord) => void; filter: JobFilter }) {
   const today = dayDate(TODAY_INDEX)
   const y = today.getFullYear()

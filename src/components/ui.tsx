@@ -1,5 +1,6 @@
 import { useEffect, type ComponentType, type ReactNode } from 'react'
-import { Bot, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { COMPANY_NAMES, STATUS_TONE, companyById, repById, type CompanyId, type Tone } from '../data/mock'
 import { getLang, locale, t } from '../i18n'
 import { cn } from '../lib/utils'
@@ -99,9 +100,10 @@ export function Stat({ label, value, sub, icon: IconC, delta, tone, iconSide }: 
           <IconC className="w-5 h-5 md:w-7 md:h-7" />
         </span>
         <div className="min-w-0">
-          <p className="text-3xl md:text-4xl font-semibold tracking-tight tnum leading-none text-ink">{value}</p>
-          <p className="label-caps leading-tight mt-1.5 truncate">{label}</p>
-          {sub && <p className="text-xs text-ink-mute truncate mt-0.5">{sub}</p>}
+          {/* 20 % under the text-3xl / text-4xl, 2xs and xs sizes. */}
+          <p className="text-[1.5rem] md:text-[1.8rem] font-semibold tracking-tight tnum leading-none text-ink">{value}</p>
+          <p className="label-caps !text-[calc(var(--text-2xs)*0.8)] leading-tight mt-1.5 truncate">{label}</p>
+          {sub && <p className="text-[0.6rem] text-ink-mute truncate mt-0.5">{sub}</p>}
         </div>
       </div>
     )
@@ -209,6 +211,20 @@ export function RepAvatar({ id, size = 'sm', className }: { id: string; size?: A
 }
 
 /** Mockup: `Cd`. */
+/**
+ * A person's name that opens their record (client or lead), with a small ↗ arrow after it. Sized by the text around it.
+ * Without `to` (no record, or not allowed to open it) it is plain text.
+ */
+export function RecordLink({ to, children, className, title }: { to?: string; children: ReactNode; className?: string; title?: string }) {
+  if (!to) return <span className={cn('min-w-0', className)}>{children}</span>
+  return (
+    <Link to={to} title={title} className={cn('group inline-flex items-center gap-[0.2em] min-w-0 max-w-full hover:text-primary-press', className)}>
+      <span className="truncate group-hover:underline underline-offset-4 decoration-from-font">{children}</span>
+      <ArrowUpRight className="w-[0.8em] h-[0.8em] shrink-0 text-ink-mute group-hover:text-primary-press" strokeWidth={2.25} aria-hidden />
+    </Link>
+  )
+}
+
 export function RepName({ id, size = 'sm' }: { id: string; size?: AvatarSize }) {
   const rep = repById(id) ?? { name: t('Non assigné') }
   return (
@@ -226,13 +242,16 @@ export interface TabItem<T extends string = string> {
   label: ReactNode
   icon?: Icon
   count?: number
+  /** A thin separator before this tab, to set it apart from the ones on its left. */
+  divider?: boolean
 }
 
 /** Segmented tabs (mockup: `Gs`). */
 export function Tabs<T extends string = string>({ tabs, value, onChange, className }: { tabs: TabItem<T>[]; value: T; onChange: (v: T) => void; className?: string }) {
   return (
     <div className={cn('inline-flex items-center gap-1 p-1 bg-white rounded-lg shadow-card overflow-x-auto max-w-full', className)} role="tablist">
-      {tabs.map((t) => (
+      {tabs.map((t) => [
+        t.divider && <span key={`${t.value}-divider`} className="w-px h-6 bg-ink-faint/70 mx-1.5 shrink-0" aria-hidden />,
         <button
           key={t.value}
           role="tab"
@@ -243,8 +262,8 @@ export function Tabs<T extends string = string>({ tabs, value, onChange, classNa
           {t.icon && <t.icon className="w-3.5 h-3.5" />}
           {t.label}
           {t.count !== undefined && <span className={cn('tnum text-2xs px-1.5 rounded-full', value === t.value ? 'bg-white/20' : 'bg-sand text-ink-mute')}>{t.count}</span>}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>
   )
 }

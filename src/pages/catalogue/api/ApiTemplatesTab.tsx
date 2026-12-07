@@ -16,7 +16,7 @@ import type { ApiQuoteTemplate, CatalogueCostItem, CatalogueTemplateItem, Templa
 import { CompanyBadge, Drawer, Empty, Field } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { Notice, confirmAction } from '../../../components/states'
-import { COMPANIES } from '../../../data/mock'
+import { ALL_COMPANIES } from '../../../data/mock'
 import { toast } from '../../../lib/toast'
 import { cn, money, normalize, pct } from '../../../lib/utils'
 import { t } from '../../../i18n'
@@ -195,7 +195,7 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
   const [addItem, setAddItem] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const companyName = COMPANIES.find((c) => c.id === slug)?.name ?? ''
+  const companyName = ALL_COMPANIES.find((c) => c.id === slug)?.name ?? ''
 
   const q = normalize(query.trim())
   const sections = bySort(cat.scope_sections)

@@ -1,5 +1,5 @@
 /** Merge fields available in message templates, and a sample renderer for previews. */
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { ALL_COMPANIES, type CompanyId } from '../../../data/mock'
 import { NUMBERING } from '../../../data/settings'
 
 /** Canonical (French) merge-field names, as written in templates. */
@@ -15,7 +15,7 @@ export const MERGE_LABELS: Record<(typeof MERGE_FIELDS)[number], string> = {
 
 /** Fill a template with sample values for a preview. */
 export function renderSample(body: string, company: CompanyId | 'all', sampleDate: string) {
-  const c = COMPANIES.find((x) => x.id === (company === 'all' ? 'toit' : company))!
+  const c = ALL_COMPANIES.find((x) => x.id === (company === 'all' ? 'toit' : company))!
   const n = NUMBERING[c.id]
   const values: Record<string, string> = { prénom: 'Catherine', représentant: 'Jean-Pierre Hillman', compagnie: c.name, no: `${n.prefix}${n.next}`, date: sampleDate }
   return body.replace(/\{([^}]+)\}/g, (m, k: string) => values[k] ?? m)

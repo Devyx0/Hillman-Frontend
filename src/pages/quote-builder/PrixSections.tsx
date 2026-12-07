@@ -9,9 +9,9 @@ import { CAA_LABEL, tierVideo, type QuoteAddon } from '../../data/quote-builder'
 import { tierCatalogueVideo } from '../../pages/catalogue/data'
 import { PhotoGrid } from './PhotosSection'
 import type { Builder } from './useQuoteBuilder'
+import { NumberInput } from '../../components/number-input'
 import { Dropdown } from '../../components/dropdown'
 
-const DOLLAR = <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-mute">$</span>
 
 /** Price, discount, taxes, add-ons and payment schedule. */
 export function PrixSection({ b }: { b: Builder }) {
@@ -21,16 +21,10 @@ export function PrixSection({ b }: { b: Builder }) {
       <div className="grid md:grid-cols-[260px_1fr] gap-5">
         <div className="space-y-3">
           <Field label={b.tiered ? t('Prix de base (sans protection)') : t('Prix')}>
-            <div className="relative">
-              <input type="number" value={b.price} onChange={(e) => b.setPrice(Number(e.target.value))} className="form-input pr-8 tnum" />
-              {DOLLAR}
-            </div>
+            <NumberInput type="number" value={b.price} onChange={(e) => b.setPrice(Number(e.target.value))} className="form-input tnum" wrapClassName="flex w-full" suffix="$" />
           </Field>
           <Field label={t('Escompte')}>
-            <div className="relative">
-              <input type="number" value={b.discount || ''} placeholder="0" onChange={(e) => b.setDiscount(Number(e.target.value))} className="form-input pr-8 tnum" />
-              {DOLLAR}
-            </div>
+            <NumberInput type="number" value={b.discount || ''} placeholder="0" onChange={(e) => b.setDiscount(Number(e.target.value))} className="form-input tnum" wrapClassName="flex w-full" suffix="$" />
           </Field>
           {sg && <CaaOption b={b} />}
           <div className="rounded-lg bg-sand p-3 space-y-1 text-sm">
@@ -60,8 +54,9 @@ export function PrixSection({ b }: { b: Builder }) {
           </div>
           <Field label={t('Prix depuis un total')}>
             <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
+              <NumberInput
+                  wrapClassName="flex-1"
+                  suffix="$"
                   inputMode="decimal"
                   value={b.targetTotal}
                   onChange={(e) => b.setTargetTotal(e.target.value)}
@@ -69,10 +64,8 @@ export function PrixSection({ b }: { b: Builder }) {
                     if (e.key === 'Enter') b.priceFromTotal()
                   }}
                   placeholder={t('ex. 21 000')}
-                  className="form-input pr-8 tnum"
+                  className="form-input tnum"
                 />
-                {DOLLAR}
-              </div>
               <button className="btn btn-md btn-dark px-3" onClick={b.priceFromTotal} aria-label={t('Calculer le prix à partir du total')} title={t('Calculer le prix à partir du total')}>
                 <Equal className="w-4 h-4" />
               </button>
@@ -158,17 +151,15 @@ export function TierOptions({ b }: { b: Builder }) {
                   />
                 </span>
               </div>
-              <div className="relative">
-                <input
+              <NumberInput
                   type="number"
+                  suffix="$"
                   value={tier.price}
                   disabled={tier.id === 'standard'}
                   onChange={(e) => b.setTiers((prev) => prev.map((x, k) => (k === i ? { ...x, price: Number(e.target.value) } : x)))}
-                  className="w-24 h-8 pl-2 pr-6 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary disabled:bg-sand disabled:text-ink-mute"
+                  className="w-28 h-8 pl-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary disabled:bg-sand disabled:text-ink-mute"
                   aria-label={t('Prix {desc}', { desc: t(tier.label) })}
                 />
-                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-ink-mute">$</span>
-              </div>
             </div>
           )
         })}
@@ -217,7 +208,7 @@ function AddonsTable({ b }: { b: Builder }) {
                   <tr key={a.id}>
                     <td className="px-4 py-2 text-ink-secondary">{t(a.desc)}</td>
                     <td className="px-4 py-2 text-right">
-                      <input type="number" value={a.price} onChange={(e) => patch(i, (x) => ({ ...x, price: Number(e.target.value) }))} className="w-24 h-8 px-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary" aria-label={t('Prix {desc}', { desc: t(a.desc) })} />
+                      <NumberInput type="number" value={a.price} onChange={(e) => patch(i, (x) => ({ ...x, price: Number(e.target.value) }))} className="w-24 h-8 px-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary" aria-label={t('Prix {desc}', { desc: t(a.desc) })} />
                     </td>
                     <td className="px-4 py-2">
                       <Dropdown value={mode} onChange={(e) => patch(i, (x) => withMode(x, e.target.value as AddonMode))} className="form-input h-8 text-sm py-0" aria-label={t('Type : {desc}', { desc: t(a.desc) })}>

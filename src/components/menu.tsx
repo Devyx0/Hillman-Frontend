@@ -17,6 +17,10 @@ export interface MenuItem {
   hint?: ReactNode
   /** Drawn at the right of the item (e.g. a status badge). */
   end?: ReactNode
+  /** A line above the item, to group the menu. */
+  divider?: boolean
+  /** The current choice (highlighted). */
+  active?: boolean
 }
 
 export function MenuButton({
@@ -84,7 +88,8 @@ export function MenuButton({
       {open && (
         <div ref={list} role="menu" onKeyDown={move} className={cn('absolute z-40 mt-1.5 bg-white rounded-lg border border-hairline shadow-xl py-1 menu-in', width, align === 'right' ? 'right-0' : 'left-0')}>
           {header}
-          {items.map((it, i) => (
+          {items.map((it, i) => [
+            it.divider && i > 0 ? <div key={`d${i}`} role="separator" className="my-1 border-t border-hairline" /> : null,
             <button
               key={i}
               type="button"
@@ -94,16 +99,17 @@ export function MenuButton({
                 setOpen(false)
                 it.onSelect()
               }}
-              className={cn('w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-sand focus:bg-sand focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed', it.danger ? 'text-tone-critical-ink' : 'text-ink-secondary')}
+              aria-current={it.active || undefined}
+              className={cn('w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-sand focus:bg-sand focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed', it.danger ? 'text-tone-critical-ink' : it.active ? 'text-ink font-semibold bg-primary-wash/60' : 'text-ink-secondary')}
             >
               {it.icon && <it.icon className="w-4 h-4 shrink-0" />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{it.label}</span>
-                {it.hint && <span className="block text-2xs text-ink-mute truncate">{it.hint}</span>}
+                {it.hint && <span className="block text-2xs text-ink-mute font-normal truncate">{it.hint}</span>}
               </span>
               {it.end}
-            </button>
-          ))}
+            </button>,
+          ])}
           {footer}
         </div>
       )}

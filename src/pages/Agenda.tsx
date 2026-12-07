@@ -50,8 +50,6 @@ export default function Agenda() {
   const setCalendar = (c: CalendarKind) => {
     params.set('calendrier', c)
     setParams(params, { replace: true })
-    // The jobs calendar has no hour grid: its day view is the week.
-    if (c === 'travaux' && view === 'jour') setView('semaine')
   }
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<FilterValues>({ rep: '', type: '', company: '', stage: '' })
@@ -210,10 +208,10 @@ export default function Agenda() {
                 setView(v)
               }}
               tabs={[
-                ...(calendar === 'estimations' ? [{ value: 'jour' as View, label: t('Jour') }] : []),
+                { value: 'jour', label: t('Jour') },
                 { value: 'semaine', label: t('Semaine'), icon: CalendarRange },
                 { value: 'mois', label: t('Mois'), icon: CalendarDays },
-                { value: 'liste', label: t('Liste'), icon: List },
+                { value: 'liste', label: t('Liste'), icon: List, divider: true },
               ]}
             />
           </div>
@@ -242,6 +240,7 @@ export default function Agenda() {
           <Loading label={t('Chargement de l’agenda…')} />
         ) : calendar === 'travaux' ? (
           <>
+            {view === 'jour' && <JobsWeekView days={[day]} onOpenJob={setJob} filter={jobFilter} />}
             {view === 'semaine' && <JobsWeekView days={Array.from({ length: 7 }, (_, i) => weekStart + i)} onOpenJob={setJob} filter={jobFilter} />}
             {view === 'mois' && (
               <JobsMonthView
@@ -249,7 +248,7 @@ export default function Agenda() {
                 onOpenJob={setJob}
                 onPickDay={(d) => {
                   goTo(d)
-                  setView('semaine')
+                  setView('jour')
                 }}
               />
             )}

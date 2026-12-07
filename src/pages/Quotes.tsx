@@ -9,7 +9,7 @@ import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '..
 import { StatusPicker } from '../components/quote-shared'
 import { followUpState, statusDetail, useChangeStatus } from '../components/quote-status'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
-import { CompanyBadge, Empty, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs } from '../components/ui'
+import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, QUOTES, REPS, SOURCES, TODAY, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { internalNote, marginPct, shortDate } from '../data/quote-builder'
@@ -29,7 +29,7 @@ import { Dropdown } from '../components/dropdown'
 
 type Q = QuoteStatusRecord
 type View = 'all' | 'mine' | 'callback' | 'opened' | 'signed'
-type SortKey = 'date' | 'client' | 'amount' | 'margin' | 'status' | 'views' | 'next'
+type SortKey = 'no' | 'date' | 'client' | 'amount' | 'margin' | 'status' | 'views' | 'next'
 type Dir = 'asc' | 'desc'
 
 const PENDING = ['En soumission', 'À rappeler', 'Rappel courriel envoyé', 'Client va nous rappeler', 'En cours']
@@ -42,9 +42,8 @@ const VIEWS: { value: View; label: string; test: (q: Q, me?: string) => boolean 
   { value: 'signed', label: 'Signées', test: (q) => q.status === 'Signé' },
 ]
 
-const SORT_LABEL: Record<SortKey, string> = { date: 'Date', client: 'Client', amount: 'Montant', margin: 'Marge', status: 'Statut', views: 'Vues', next: 'Suivi' }
 /** Direction used the first time a column is sorted. */
-const DEFAULT_DIR: Record<SortKey, Dir> = { date: 'desc', client: 'asc', amount: 'desc', margin: 'desc', status: 'asc', views: 'desc', next: 'asc' }
+const DEFAULT_DIR: Record<SortKey, Dir> = { no: 'desc', date: 'desc', client: 'asc', amount: 'desc', margin: 'desc', status: 'asc', views: 'desc', next: 'asc' }
 const PAGE_SIZES = [25, 50, 100]
 
 /** Same folding as the mockup's inline search normaliser. */
@@ -127,7 +126,8 @@ export default function Quotes() {
   const [source, setSource] = useState('all')
   const [period, setPeriod] = useState('90')
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [sort, setSort] = useState<{ key: SortKey; dir: Dir }>({ key: 'date', dir: 'desc' })
+  // null: the list's own order (newest first), no column marked. A header click sorts by it, a second reverses.
+  const [sort, setSort] = useState<{ key: SortKey; dir: Dir } | null>(null)
   const [pageSize, setPageSize] = useState(25)
   const [compose, setCompose] = useState<{ kind: MessageKind; ctx: MessageCtx } | null>(null)
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false)
@@ -171,6 +171,7 @@ export default function Quotes() {
     const q = fold(dq.trim())
     const statusRank = (s: string) => STATUS_DEFS.findIndex((d) => d.name === s)
     const cmp: Record<SortKey, (a: Q, b: Q) => number> = {
+      no: (a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }),
       date: (a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no),
       client: (a, b) => clientName(a).localeCompare(clientName(b)),
       amount: (a, b) => a.amount - b.amount,
@@ -179,7 +180,8 @@ export default function Quotes() {
       views: (a, b) => a.views - b.views,
       next: (a, b) => (followUpState(a).date ?? '9999').localeCompare(followUpState(b).date ?? '9999'),
     }
-    const sign = sort.dir === 'asc' ? 1 : -1
+    const order = sort ?? { key: 'date' as SortKey, dir: 'desc' as Dir }
+    const sign = order.dir === 'asc' ? 1 : -1
     return scoped
       .filter((x) => {
         if (
@@ -200,11 +202,11 @@ export default function Quotes() {
         }
         return true
       })
-      .sort((a, b) => sign * cmp[sort.key](a, b) || b.no.localeCompare(a.no))
+      .sort((a, b) => sign * cmp[order.key](a, b) || b.no.localeCompare(a.no))
   }, [scoped, view, dq, statuses, company, rep, source, period, sort, group, me])
 
   // Pagination: back to page 1 whenever filters, sort or page size change.
-  const resetKey = `${filterKey}|${sort.key}${sort.dir}|${pageSize}`
+  const resetKey = `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}|${pageSize}`
   const [pageAt, setPageAt] = useState({ key: resetKey, n: 1 })
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize))
   const cur = Math.min(pageAt.key === resetKey ? pageAt.n : 1, pageCount)
@@ -246,7 +248,7 @@ export default function Quotes() {
     setDq('')
   }
   const filtered = statuses.length || company !== 'all' || rep !== 'all' || source !== 'all' || period !== '90' || query
-  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }))
+  const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }))
   const togglePause = (q: Q, paused: boolean) => {
     setFollowUpPaused(q.id, paused)
     toast(paused ? t('Relances en pause · {no}', { no: q.no }) : t('Relances reprises · {no}', { no: q.no }))
@@ -279,7 +281,7 @@ export default function Quotes() {
     ...(group && myCompanies.length > 1 ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.filter((c) => myCompanies.includes(c.id)).map((c) => ({ value: c.id as string, label: c.name })) }] : []),
     ...(viewAll ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: repChoices.map((r) => ({ value: r.id, label: r.name })) }] : []),
     { key: 'source', label: 'Source', all: 'Toutes les sources', options: (API_MODE ? LEAD_SOURCES.map((x) => x.name) : SOURCES).map((x) => ({ value: x, label: t(x) })) },
-    { key: 'period', label: 'Période', all: '90 derniers jours', options: [{ value: '7', label: t('7 derniers jours') }, { value: '30', label: t('30 derniers jours') }, { value: 'all', label: t('Depuis 2015') }] },
+    { key: 'period', label: 'Créé le', all: '90 derniers jours', options: [{ value: '7', label: t('7 derniers jours') }, { value: '30', label: t('30 derniers jours') }, { value: 'all', label: t('Depuis 2015') }] },
   ]
   const filterValues: FilterValues = { company: company === 'all' ? '' : company, rep: rep === 'all' ? '' : rep, source: source === 'all' ? '' : source, period: period === '90' ? '' : period }
   const applyFilterValues = (v: FilterValues) => {
@@ -290,10 +292,10 @@ export default function Quotes() {
   }
 
   const sortHead = (k: SortKey, children: string, className?: string) => (
-    <th className={cn('th px-2.5', className)} aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-      <button onClick={() => sortBy(k)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort.key === k && 'text-ink')}>
+    <th className={cn('th px-2.5', className)} aria-sort={sort?.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button onClick={() => sortBy(k)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort?.key === k && 'text-ink')}>
         {children}
-        {sort.key === k ? sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" /> : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+        {sort?.key === k ? sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" /> : <ArrowUpDown className="w-3 h-3 opacity-40" />}
       </button>
     </th>
   )
@@ -441,15 +443,6 @@ export default function Quotes() {
         ) : (
           <div className="px-4 py-2.5 border-b border-hairline flex flex-wrap items-center gap-3 text-xs text-ink-mute">
             <span className="tnum">{load === 'ready' ? t(results.length > 1 ? '{n} résultats' : '{n} résultat', { n: num(results.length) }) : t('Chargement…')}</span>
-            <span className="ml-auto flex items-center gap-1">
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              {(['date', 'amount', 'views'] as SortKey[]).map((k) => (
-                <button key={k} onClick={() => sortBy(k)} className={cn('px-1.5 py-0.5 rounded font-semibold inline-flex items-center gap-0.5', sort.key === k ? 'bg-ink text-white' : 'hover:text-ink')}>
-                  {t(SORT_LABEL[k])}
-                  {sort.key === k && (sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />)}
-                </button>
-              ))}
-            </span>
           </div>
         )}
         {load === 'loading' ? (
@@ -474,13 +467,14 @@ export default function Quotes() {
           </Empty>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className={cn('w-full', costs ? 'min-w-[1240px]' : 'min-w-[1160px]')}>
+            <table className={cn('w-full', costs ? 'min-w-[1330px]' : 'min-w-[1250px]')}>
               <thead className="bg-sand/60 border-b border-hairline">
                 <tr>
                   <th className="th px-2.5 w-10">
                     <input type="checkbox" aria-label={t('Tout sélectionner')} checked={allSelected} onChange={() => setSelected((s) => { const next = new Set(s); page.forEach((q) => (allSelected ? next.delete(q.id) : next.add(q.id))); return next })} className="accent-[var(--color-primary)]" />
                   </th>
-                  {sortHead('date', t('No'))}
+                  {sortHead('no', t('No'))}
+                  {sortHead('date', t('Créé le'))}
                   {sortHead('client', t('Client'))}
                   <th className="th px-2.5">{t('Courriel')}</th>
                   {group && <th className="th px-2.5">{t('Compagnie')}</th>}
@@ -506,11 +500,12 @@ export default function Quotes() {
                       <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={t('Sélectionner {no}', { no: q.no })} checked={selected.has(q.id)} onChange={() => toggle(q.id)} className="accent-[var(--color-primary)]" />
                       </td>
-                      <td className="td px-2.5 font-semibold text-ink tnum whitespace-nowrap">
-                        {q.no}
-                        <p className="text-2xs font-normal text-ink-mute">{shortDate(q.date)}</p>
-                      </td>
+                      <td className="td px-2.5 font-semibold text-ink tnum whitespace-nowrap">{q.no}</td>
+                      <td className="td px-2.5 text-xs text-ink-secondary tnum whitespace-nowrap">{shortDate(q.date)}</td>
                       <td className="td px-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Avatar name={clientName(q)} size="sm" />
+                          <div className="min-w-0">
                         <p className="font-semibold text-ink truncate max-w-[190px]">{clientName(q)}</p>
                         {(() => {
                           const c = clientById(q.clientId)
@@ -522,6 +517,8 @@ export default function Quotes() {
                           ) : null
                         })()}
                         {dq.trim().length >= 3 && note && fold(note).includes(fold(dq.trim())) && <p className="text-2xs text-primary-press truncate max-w-[170px]">{t('« {message} »', { message: t(note) })}</p>}
+                          </div>
+                        </div>
                       </td>
                       <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
                         {clientById(q.clientId)?.email ? (

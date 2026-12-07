@@ -14,7 +14,7 @@ import { Badge, Card, Empty, Field } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { ErrorState, Notice, SkeletonRows, confirmAction } from '../../../components/states'
 import { REF, companyUuid, roleIn } from '../../../data/api-sync'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import { t } from '../../../i18n'
@@ -112,7 +112,7 @@ export function ApiMessageTemplatesTab() {
   const editable = canEdit(original)
   const dirty = !!draft && (!original || JSON.stringify(draft) !== JSON.stringify(toDraft(original)))
   const list = state.items.filter((m) => filter === 'all' || m.channel === filter)
-  const companyName = COMPANIES.find((c) => c.id === company)?.name ?? ''
+  const companyName = ALL_COMPANIES.find((c) => c.id === company)?.name ?? ''
 
   const discard = async () => !dirty || (await confirmAction({ title: t('Abandonner les modifications?') }))
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Download, LoaderCircle, Mail, MapPin, Phone, Search, UserPlus, Users, Workflow, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, LoaderCircle, Mail, MapPin, Phone, Search, UserPlus, Users, Workflow, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
@@ -8,18 +8,27 @@ import { SkeletonRows } from '../components/states'
 import { Avatar, CompanyBadge, Empty, Page, PageHeader } from '../components/ui'
 import { useApp } from '../context/AppContext'
 import { CLIENT_COMPANIES, TOTAL_CLIENTS, companiesServing, relativeDay } from '../data/clients'
-import { CLIENTS, COMPANIES, TODAY, clientLang, fullName, type CompanyId } from '../data/mock'
+import { CLIENTS, COMPANIES, TODAY, clientLang, fullName, type CompanyId, ALL_COMPANIES } from '../data/mock'
 import { request, useStore } from '../data/store'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn, normalize, num } from '../lib/utils'
-import { t } from '../i18n'
+import { locale, t } from '../i18n'
 import { API_MODE } from '../api/config'
 import { REF, searchClients } from '../data/api-sync'
 
 const daysSince = (day: string) => Math.round((new Date(TODAY + 'T12:00').getTime() - new Date(day.slice(0, 10) + 'T12:00').getTime()) / 864e5)
 const mapsHref = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
 const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
+/** The day the client record was created; demo records only know the year they became a client (« since »). */
+const createdOf = (c: { createdAt?: string; since?: string }) => c.createdAt ?? (c.since ? `${c.since}-01-01` : '')
+const createdLabel = (c: { createdAt?: string; since?: string }) =>
+  c.createdAt ? new Date(c.createdAt.slice(0, 10) + 'T12:00').toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : (c.since ?? '')
+
+type SortKey = 'name' | 'phone' | 'email' | 'address' | 'companies' | 'created' | 'activity'
+type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null
+/** Dates start newest first; text starts A → Z. */
+const DESC_FIRST: SortKey[] = ['created', 'activity']
 
 export default function Clients() {
   const version = useStore()
@@ -39,7 +48,8 @@ export default function Clients() {
     }
   }, [])
   const [query, setQuery] = useState('')
-  const [filters, setFilters] = useState<FilterValues>({ type: '', company: '', city: '', lang: '', email: '', activity: '' })
+  const [sort, setSort] = useState<Sort>(null)
+  const [filters, setFilters] = useState<FilterValues>({ type: '', company: '', city: '', lang: '', email: '', created: '' })
   const type = filters.type || 'Tous'
   const company = filters.company || 'Toutes'
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -75,21 +85,22 @@ export default function Clients() {
     { key: 'city', label: 'Ville', all: 'Toutes les villes', options: cities.map((c) => ({ value: c, label: c })) },
     { key: 'lang', label: 'Langue de communication', all: 'Toutes les langues', options: [{ value: 'fr', label: t('Français') }, { value: 'en', label: t('Anglais') }] },
     { key: 'email', label: 'Courriel', all: 'Avec ou sans courriel', options: [{ value: 'yes', label: t('Avec courriel') }, { value: 'no', label: t('Sans courriel') }] },
-    { key: 'activity', label: 'Dernière activité', all: 'En tout temps', options: [{ value: '30', label: t('30 derniers jours') }, { value: '90', label: t('90 derniers jours') }, { value: '365', label: t('12 derniers mois') }, { value: 'old', label: t('Plus d’un an') }] },
+    { key: 'created', label: 'Créé le', all: 'En tout temps', options: [{ value: '30', label: t('30 derniers jours') }, { value: '90', label: t('90 derniers jours') }, { value: '365', label: t('12 derniers mois') }, { value: 'old', label: t('Plus d’un an') }] },
   ]
   const rows = useMemo(() => {
     const q = normalize(query.trim())
     const digits = query.replace(/\D/g, '')
-    return visible
+    const list = visible
       .map((c) => ({ c, served: companiesServing(c) }))
       .filter((r) => {
         if ((scope !== 'all' && !r.served.includes(scope)) || (company !== 'Toutes' && !r.served.includes(company as CompanyId)) || (type !== 'Tous' && r.c.type !== type)) return false
         if (filters.city && r.c.city !== filters.city) return false
         if (filters.lang && clientLang(r.c) !== filters.lang) return false
         if (filters.email && (filters.email === 'yes') !== !!r.c.email) return false
-        if (filters.activity) {
-          const age = r.c.lastActivity ? daysSince(r.c.lastActivity) : Infinity
-          if (filters.activity === 'old' ? age <= 365 : age > Number(filters.activity)) return false
+        if (filters.created) {
+          const created = createdOf(r.c)
+          const age = created ? daysSince(created) : Infinity
+          if (filters.created === 'old' ? age <= 365 : age > Number(filters.created)) return false
         }
         if (q) {
           const hay = normalize(`${fullName(r.c)} ${r.c.company ?? ''} ${r.c.email} ${r.c.no} ${r.c.street} ${r.c.city} ${r.c.postal}`)
@@ -98,9 +109,37 @@ export default function Clients() {
         }
         return true
       })
-  }, [visible, query, scope, company, type, filters])
+    if (!sort) return list
+    const text = (r: (typeof list)[number]): string => {
+      switch (sort.key) {
+        case 'name': return fullName(r.c)
+        case 'phone': return (r.c.phone || r.c.mobile || '').replace(/\D/g, '')
+        case 'email': return r.c.email ?? ''
+        case 'address': return `${r.c.city ?? ''} ${r.c.street ?? ''} ${r.c.no ?? ''}`.trim()
+        case 'companies': return r.served.map((id) => ALL_COMPANIES.find((x) => x.id === id)?.name ?? id).join(', ')
+        case 'created': return createdOf(r.c)
+        case 'activity': return r.c.lastActivity ?? ''
+      }
+    }
+    const dir = sort.dir === 'asc' ? 1 : -1
+    // Empty values always go last, whatever the direction.
+    return [...list].sort((a, b) => {
+      const x = text(a), y = text(b)
+      if (!x !== !y) return x ? -1 : 1
+      return dir * x.localeCompare(y, locale(), { numeric: true, sensitivity: 'base' })
+    })
+  }, [visible, query, scope, company, type, filters, sort])
+  const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DESC_FIRST.includes(key) ? 'desc' : 'asc' }))
+  const sortHead = (key: SortKey, label: string, className?: string) => (
+    <th className={cn('th', className)} aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button onClick={() => sortBy(key)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort?.key === key && 'text-ink')}>
+        {label}
+        {sort?.key === key ? sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" /> : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+      </button>
+    </th>
+  )
   // API mode: real pages of 25 (back to the first page when the filters change).
-  const pageKey = `${query}|${JSON.stringify(filters)}|${scope}`
+  const pageKey = `${query}|${JSON.stringify(filters)}|${scope}|${sort?.key}|${sort?.dir}`
   const [pageAt, setPageAt] = useState({ key: pageKey, n: 0 })
   const pageCount = Math.max(1, Math.ceil(rows.length / 25))
   const pageN = API_MODE ? Math.min(pageAt.key === pageKey ? pageAt.n : 0, pageCount - 1) : 0
@@ -136,7 +175,7 @@ export default function Clients() {
         }
       />
       <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1 min-w-0">
+        <div className="relative w-full sm:w-1/2 min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-mute" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Nom, téléphone, adresse, courriel…')} className="form-input pl-9 bg-white" aria-label={t('Rechercher un client')} />
         </div>
@@ -174,18 +213,19 @@ export default function Clients() {
       <div className="bg-white rounded-xl shadow-card overflow-hidden">
         {loading && <SkeletonRows rows={8} />}
         <div className={cn('overflow-x-auto', loading && 'hidden')}>
-          <table className="w-full min-w-[960px] [&_td]:px-3 [&_th]:px-3">
+          <table className="w-full min-w-[1060px] [&_td]:px-3 [&_th]:px-3">
             <thead className="border-b border-hairline">
               <tr>
                 <th className="th w-10">
                   <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.c.id)))} className="accent-[var(--color-primary)]" aria-label={t('Tout sélectionner')} />
                 </th>
-                <th className="th">{t('Client')}</th>
-                <th className="th">{t('Téléphone')}</th>
-                <th className="th">{t('Courriel')}</th>
-                <th className="th">{t('Adresse')}</th>
-                {scope === 'all' && <th className="th">{t('Compagnies')}</th>}
-                <th className="th">{t('Activité')}</th>
+                {sortHead('name', t('Client'))}
+                {sortHead('phone', t('Téléphone'))}
+                {sortHead('email', t('Courriel'))}
+                {sortHead('address', t('Adresse'))}
+                {scope === 'all' && sortHead('companies', t('Compagnies'))}
+                {sortHead('created', t('Créé le'))}
+                {sortHead('activity', t('Activité'))}
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
@@ -246,12 +286,13 @@ export default function Clients() {
                       <div className="flex flex-wrap gap-1">{served.length ? served.map((id) => <CompanyBadge key={id} id={id} />) : <span className="text-ink-faint">—</span>}</div>
                     </td>
                   )}
+                  <td className="td text-xs whitespace-nowrap text-ink-secondary tnum">{createdLabel(c) || <span className="text-ink-faint">—</span>}</td>
                   <td className="td text-xs whitespace-nowrap text-ink-mute">{relativeDay(c.lastActivity)}</td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <Empty icon={Users} title={t('Aucun client trouvé.')}>
                       {query.trim() || Object.values(filters).some(Boolean) ? t('Vérifiez l’orthographe ou retirez des filtres.') : t('Créez une fiche avec « Nouveau client ».')}
                     </Empty>

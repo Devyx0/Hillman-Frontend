@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Ban, Bot, ChevronLeft, Clock, Eye, FileText, Hand, Inbox, Mail, MapPin, MessageSquare, Paperclip, Phone, Search, Send, UserRound, X } from 'lucide-react'
 import { Composer, MessageBubble, applyStopReplies, deliver, type ChatMessage } from '../components/record'
 import { ComingSoon, SkeletonRows } from '../components/states'
-import { Avatar, Badge, CHANNEL_ICONS, CompanyBadge, Empty, StatusBadge, type Icon } from '../components/ui'
+import { Avatar, Badge, CHANNEL_ICONS, CompanyBadge, Empty, RecordLink, StatusBadge, type Icon } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
@@ -78,6 +78,15 @@ return [
 for (const th of [...THREADS, ...DEMO_THREADS]) applyStopReplies(th.messages, threadPhone(th))
 
 /** Contact card shown beside a thread (mockup: `Nx`). */
+/** The client or lead record of a thread, when the user may open it. */
+function threadRecordHref(thread: Thread, access: ReturnType<typeof useAccess>): string | undefined {
+  const client = thread.clientId ? clientById(thread.clientId) : undefined
+  if (client) return access.client(client) ? `/clients/${client.id}` : undefined
+  const leadId = THREAD_LEAD[thread.id]
+  const leadRecord = leadId ? LEADS.find((l) => l.id === leadId) : undefined
+  return leadId && (!leadRecord || access.lead(leadRecord)) ? `/leads/${leadId}` : undefined
+}
+
 function ContactPanel({ thread, onClose }: { thread: Thread; onClose?: () => void }) {
   useStore()
   const access = useAccess()
@@ -89,19 +98,21 @@ function ContactPanel({ thread, onClose }: { thread: Thread; onClose?: () => voi
     (a) => (client && a.clientId === client.id) || (quote && a.quoteNo === quote.no) || (thread.id === 't2' && a.id === 'a6') || (thread.id === 't3' && a.id === 'c3') || (thread.id === 't5' && a.id === 'd3'),
   )
   const lead = LEADS.find((l) => l.name === thread.name)
-  const leadId = THREAD_LEAD[thread.id]
   const phone = threadPhone(thread)
   const optedOut = isOptedOut(phone)
   const email = client?.email ?? lead?.email ?? (thread.id === 't4' ? 'gestion@laurentia.ca' : thread.id === 't6' ? 'louis.bergeron@outlook.com' : undefined)
   const address = client ? `${client.no}, ${client.street}, ${client.city}` : lead ? lead.city : thread.id === 't4' ? '2600, boul. Laurier, Sainte-Foy' : thread.id === 't6' ? 'Sillery' : undefined
-  const leadRecord = leadId ? LEADS.find((l) => l.id === leadId) : undefined
-  const recordHref = client ? (access.client(client) ? `/clients/${client.id}` : undefined) : leadId && (!leadRecord || access.lead(leadRecord)) ? `/leads/${leadId}` : undefined
+  const recordHref = threadRecordHref(thread, access)
 
   return (
     <div className="p-5 space-y-5">
       <div className="flex items-center gap-3">
         <Avatar name={thread.name} size="lg" />
-        <p className="flex-1 min-w-0 text-md font-semibold text-ink truncate">{thread.name}</p>
+        <p className="flex-1 min-w-0 text-md font-semibold text-ink flex">
+          <RecordLink to={recordHref} title={client ? t('Ouvrir la fiche client') : t('Ouvrir le lead')}>
+            {thread.name}
+          </RecordLink>
+        </p>
         {onClose && (
           <button onClick={onClose} className="p-1.5 rounded-md hover:bg-sand xl:hidden" aria-label={t('Fermer')}>
             <X className="w-4 h-4" />
@@ -567,7 +578,11 @@ function MockConversations() {
             </button>
             <Avatar name={active.name} size="md" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink truncate">{active.name}</p>
+              <p className="text-sm font-semibold text-ink min-w-0 flex">
+                <RecordLink to={threadRecordHref(active, access)} title={active.clientId ? t('Ouvrir la fiche client') : t('Ouvrir le lead')}>
+                  {active.name}
+                </RecordLink>
+              </p>
               <p className="text-2xs text-ink-mute truncate">{repById(active.assigned)!.name}</p>
             </div>
             <button
