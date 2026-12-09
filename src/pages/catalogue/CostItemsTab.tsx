@@ -13,6 +13,7 @@ import { COST_ITEMS, addCostCategory, addCostItem, allCostItems, applyTargetMarg
 import { useCanEditCatalogue } from './context'
 import { logChange } from './settings/data'
 import { Modal } from './settings/shared'
+import { Pagination, usePagination } from '../../components/pagination'
 
 const UNITS = ['paq.', 'rlx', 'unité', 'boîte', 'jour', 'h', 'pi', 'pi²', 'lot', 'panneau', 'forfait']
 
@@ -35,6 +36,7 @@ export function CostItemsTab() {
   const [newCat, setNewCat] = useState<string | null>(null)
   const categories = Object.keys(COST_ITEMS[general] ?? {})
   const items = COST_ITEMS[general]?.[category] ?? []
+  const itemsPages = usePagination(items, String(`${general}|${category}`))
   const atCost = allCostItems().filter((it) => it.sell <= it.cost && !isFixedFee(it)).length
 
   const applyMargin = async () => {
@@ -162,7 +164,7 @@ export function CostItemsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {items.map((it) => {
+                {itemsPages.items.map((it) => {
                   const margin = it.sell > 0 ? ((it.sell - it.cost) / it.sell) * 100 : 0
                   const embed = videoEmbed(it.video)
                   return (
@@ -217,6 +219,7 @@ export function CostItemsTab() {
               </tbody>
             </table>
           </div>
+          <Pagination {...itemsPages.pager} />
         </Card>
       </div>
       {videoFor && (

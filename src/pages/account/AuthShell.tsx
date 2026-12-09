@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils'
 /** Full-screen frame for the signed-out pages (sign-in, invitation, password reset). */
 export function AuthShell({ title, subtitle, children, aside }: { title: ReactNode; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="min-h-screen bg-sand font-sans flex flex-col">
+    <div className="min-h-dvh bg-sand font-sans flex flex-col">
       <header className="h-16 px-4 md:px-8 flex items-center justify-between">
         <Wordmark />
         <LanguageSwitch />

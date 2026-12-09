@@ -165,7 +165,7 @@ export default function Agenda() {
           calendar === 'estimations' && <>
             <button className="btn btn-sm btn-secondary" onClick={() => setAbsence('new')}>
               <Ban className="w-4 h-4" />
-              <span className="hidden sm:inline">{t('Absence')}</span>
+              <span>{t('Absence')}</span>
             </button>
             <button className="btn btn-sm btn-primary" onClick={openNew} disabled={reps.length === 0}>
               <CalendarPlus className="w-4 h-4" />
@@ -221,7 +221,7 @@ export default function Agenda() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={calendar === 'estimations' ? t('Rechercher un rendez-vous (client, ville, no)…') : t('Rechercher des travaux (client, ville, no)…')}
+                placeholder={t('Rechercher…')}
                 aria-label={calendar === 'estimations' ? t('Rechercher un rendez-vous') : t('Rechercher des travaux')}
                 className="form-input pl-9"
               />

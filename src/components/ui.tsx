@@ -1,5 +1,5 @@
-import { useEffect, type ComponentType, type ReactNode } from 'react'
-import { Bot, ExternalLink, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Bot, ChevronLeft, ChevronRight, ExternalLink, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { COMPANY_NAMES, STATUS_TONE, companyById, repById, type CompanyId, type Tone } from '../data/mock'
 import { getLang, locale, t } from '../i18n'
@@ -73,7 +73,9 @@ export function PageHeader({ title, subtitle, eyebrow, actions }: { title: strin
 /** Mockup: `ut`. */
 export function Card({ children, className, title, icon: IconC, actions, pad = true }: { children?: ReactNode; className?: string; title?: ReactNode; icon?: Icon; actions?: ReactNode; pad?: boolean }) {
   return (
-    <section className={cn('bg-white rounded-xl shadow-card overflow-hidden', className)}>
+    // A column: the body takes the card's full height when the card is stretched (a grid row), so a scroll area in it
+    // can reach the bottom edge.
+    <section className={cn('bg-white rounded-xl shadow-card overflow-hidden flex flex-col', className)}>
       {title && (
         <header className="px-5 py-3.5 border-b border-hairline flex items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-ink flex items-center gap-2 min-w-0">
@@ -83,7 +85,7 @@ export function Card({ children, className, title, icon: IconC, actions, pad = t
           {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
         </header>
       )}
-      <div className={cn(pad && 'p-5')}>{children}</div>
+      <div className={cn('flex-1 min-h-0', pad && 'p-5')}>{children}</div>
     </section>
   )
 }
@@ -164,6 +166,9 @@ export function StatusBadge({ status, className }: { status: string; className?:
     </Badge>
   )
 }
+
+/** The status's tint (background and text), for pills drawn outside Badge (the quotes table's status menu). */
+export const statusToneClass = (status: string) => TONE_CLASS[STATUS_TONE[status] ?? 'neutral']
 
 /** Mockup: `ql`. */
 export function CompanyBadge({ id, full, className }: { id: string; full?: boolean; className?: string }) {
@@ -248,22 +253,58 @@ export interface TabItem<T extends string = string> {
 
 /** Segmented tabs (mockup: `Gs`). */
 export function Tabs<T extends string = string>({ tabs, value, onChange, className }: { tabs: TabItem<T>[]; value: T; onChange: (v: T) => void; className?: string }) {
+  // Phones: swipe or use the arrows (left once scrolled, right until the end). From md it scrolls as before, no arrows.
+  const row = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ left: false, right: false })
+  const measure = useCallback(() => {
+    const el = row.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    setEdges({ left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 })
+  }, [])
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    el.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [measure, tabs.length])
+  const step = (dir: 1 | -1) => row.current?.scrollBy({ left: dir * Math.max(120, row.current.clientWidth * 0.6), behavior: 'smooth' })
+  const arrow = 'md:hidden absolute inset-y-0 z-10 w-10 flex items-center text-ink-secondary'
+
   return (
-    <div className={cn('inline-flex items-center gap-1 p-1 bg-white rounded-lg shadow-card overflow-x-auto max-w-full', className)} role="tablist">
-      {tabs.map((t) => [
-        t.divider && <span key={`${t.value}-divider`} className="w-px h-6 bg-ink-faint/70 mx-1.5 shrink-0" aria-hidden />,
-        <button
-          key={t.value}
-          role="tab"
-          aria-selected={value === t.value}
-          onClick={() => onChange(t.value)}
-          className={cn('flex items-center gap-1.5 px-3 h-8 rounded-md text-sm font-semibold whitespace-nowrap transition-colors', value === t.value ? 'bg-ink text-white' : 'text-ink-mute hover:text-ink hover:bg-sand')}
-        >
-          {t.icon && <t.icon className="w-3.5 h-3.5" />}
-          {t.label}
-          {t.count !== undefined && <span className={cn('tnum text-2xs px-1.5 rounded-full', value === t.value ? 'bg-white/20' : 'bg-sand text-ink-mute')}>{t.count}</span>}
-        </button>,
-      ])}
+    <div className={cn('relative inline-flex max-w-full bg-white rounded-lg shadow-card overflow-hidden', className)}>
+      <div ref={row} className="flex items-center gap-1 p-1 min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:[scrollbar-width:auto] md:[&::-webkit-scrollbar]:block" role="tablist">
+        {tabs.map((t) => [
+          t.divider && <span key={`${t.value}-divider`} className="w-px h-6 bg-ink-faint/70 mx-1.5 shrink-0" aria-hidden />,
+          <button
+            key={t.value}
+            role="tab"
+            aria-selected={value === t.value}
+            onClick={() => onChange(t.value)}
+            className={cn('flex items-center gap-1.5 px-3 h-8 rounded-md text-sm font-semibold whitespace-nowrap transition-colors', value === t.value ? 'bg-ink text-white' : 'text-ink-mute hover:text-ink hover:bg-sand')}
+          >
+            {t.icon && <t.icon className="w-3.5 h-3.5" />}
+            {t.label}
+            {t.count !== undefined && <span className={cn('tnum text-2xs px-1.5 rounded-full', value === t.value ? 'bg-white/20' : 'bg-sand text-ink-mute')}>{t.count}</span>}
+          </button>,
+        ])}
+      </div>
+      {edges.left && (
+        <button type="button" onClick={() => step(-1)} aria-label={t('Précédent')} className={cn(arrow, 'left-0 justify-start pl-1.5 bg-gradient-to-r from-white from-60% to-transparent')}>
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+      )}
+      {edges.right && (
+        <button type="button" onClick={() => step(1)} aria-label={t('Suivant')} className={cn(arrow, 'right-0 justify-end pr-1.5 bg-gradient-to-l from-white from-60% to-transparent')}>
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      )}
     </div>
   )
 }
@@ -324,5 +365,18 @@ export function Empty({ icon: IconC, title, children }: { icon: Icon; title: Rea
       <p className="text-sm font-semibold text-ink">{title}</p>
       {children && <p className="text-xs text-ink-mute max-w-xs">{children}</p>}
     </div>
+  )
+}
+
+/**
+ * Sort mark of a table header: two small stacked chevrons. Unsorted, both are faint; sorted, the chevron of the
+ * direction is dark and the other one fades.
+ */
+export function SortIcon({ dir }: { dir?: 'asc' | 'desc' | null }) {
+  return (
+    <svg viewBox="0 0 10 14" className="w-2.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2 5.25 5 2.25l3 3" className={dir === 'asc' ? 'text-ink' : 'text-ink-faint'} style={{ opacity: dir === 'desc' ? 0.35 : 1 }} />
+      <path d="M2 8.75 5 11.75l3-3" className={dir === 'desc' ? 'text-ink' : 'text-ink-faint'} style={{ opacity: dir === 'asc' ? 0.35 : 1 }} />
+    </svg>
   )
 }

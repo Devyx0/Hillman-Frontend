@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
 import { inScope, useApp, type Scope } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -183,7 +183,7 @@ function NewMenu() {
     <div className="relative">
       <button onClick={() => setOpen((o) => !o)} className="btn btn-sm btn-primary">
         <Plus className="w-4 h-4" />
-        <span className="hidden sm:inline">{t('Nouveau')}</span>
+        <span>{t('Nouveau')}</span>
         <ChevronDown className="w-3.5 h-3.5 opacity-80" />
       </button>
       {open && (
@@ -247,22 +247,23 @@ function CommandPalette() {
           {results.quotes.map((q) => (
             <button key={q.id} onClick={() => go(`/soumissions/${q.id}`)} className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-sand text-left">
               <FilePenLine className="w-4 h-4 text-ink-mute shrink-0" />
-              <span className="text-sm font-semibold text-ink tnum w-16">{q.no}</span>
-              <span className="text-sm text-ink-secondary truncate flex-1">
-                {fullName(clientById(q.clientId)!)} · {q.city}
-              </span>
+              <span className="text-sm font-semibold text-ink tnum w-16 shrink-0">{q.no}</span>
+              <span className="text-sm text-ink-secondary truncate flex-1 min-w-0">{[fullName(clientById(q.clientId)!), q.city].filter(Boolean).join(' · ')}</span>
               <StatusBadge status={q.status} />
-              <span className="text-sm font-semibold tnum w-24 text-right">{money(q.amount, false)}</span>
+              <span className="text-sm font-semibold tnum shrink-0 sm:w-24 text-right">{money(q.amount, false)}</span>
             </button>
           ))}
           <p className="label-caps px-3 pt-3 pb-1">{t('Clients')}</p>
           {results.clients.map((c) => (
             <button key={c.id} onClick={() => go(`/clients/${c.id}`)} className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-sand text-left">
               <Users className="w-4 h-4 text-ink-mute shrink-0" />
-              <span className="text-sm font-semibold text-ink truncate flex-1">{fullName(c)}</span>
-              <span className="text-xs text-ink-mute tnum">{c.phone}</span>
-              <span className="text-xs text-ink-mute truncate w-48">
-                {c.no}, {c.street}, {c.city}
+              {/* Name, then phone (from sm) and e-mail in set widths, so the rows line up; a long e-mail ends in « … ». */}
+              <span className="text-sm font-semibold text-ink truncate flex-1 min-w-0" title={fullName(c)}>
+                {fullName(c)}
+              </span>
+              <span className="hidden sm:block text-xs text-ink-mute tnum w-28 shrink-0 truncate">{c.mobile ?? c.phone ?? '—'}</span>
+              <span className={cn('text-xs truncate w-[45%] sm:w-56 shrink-0', c.email ? 'text-ink-mute' : 'text-ink-faint')} title={c.email}>
+                {c.email || '—'}
               </span>
             </button>
           ))}
@@ -514,17 +515,17 @@ export default function AppLayout() {
   )
 
   return (
-    <div className="min-h-screen bg-sand flex font-sans">
-      <aside className={cn('fixed md:sticky top-0 left-0 z-50 h-screen w-60 border-r border-hairline shrink-0 transition-transform duration-300', menuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0')}>{sidebar}</aside>
+    <div className="min-h-dvh bg-sand flex font-sans">
+      <aside className={cn('fixed md:sticky top-0 left-0 z-50 h-dvh pb-[env(safe-area-inset-bottom)] bg-white w-60 border-r border-hairline shrink-0 transition-transform duration-300', menuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0')}>{sidebar}</aside>
       {menuOpen && <div className="fixed inset-0 bg-black/30 z-40 md:hidden" onClick={() => setMenuOpen(false)} />}
       <div className="flex-1 flex flex-col min-w-0">
         <ViewAsBanner />
-        <header className="h-16 bg-white border-b border-hairline flex items-center gap-2 sm:gap-3 px-4 md:px-6 sticky top-0 z-30">
+        <header className="h-16 bg-white border-b border-hairline flex items-center gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 sticky top-0 z-30">
           <button onClick={() => setMenuOpen(true)} className="md:hidden p-2 -ml-2 text-ink-mute hover:bg-sand rounded-md" aria-label={t('Menu')}>
             <Menu className="w-5 h-5" />
           </button>
           <button onClick={() => setMenuOpen(true)} className="md:hidden shrink-0 h-9 flex items-center" aria-label={t('Changer de compagnie')}>
-            {scope === 'all' ? <Wordmark sub={false} /> : <CompanyLogo id={scope} className="h-6 max-w-[96px]" />}
+            {scope === 'all' ? <Wordmark sub={false} /> : <CompanyLogo id={scope} className="h-5 sm:h-6 max-w-[80px] sm:max-w-[96px]" />}
           </button>
           {/* Phones: an icon button (the bar is too narrow for a field); wider screens: the full search field. */}
           <button onClick={() => setPaletteOpen(true)} aria-label={t('Rechercher…')} className="flex-none w-9 justify-center sm:flex-1 sm:w-auto sm:justify-start min-w-0 max-w-xl h-9 sm:px-3 rounded-md bg-sand hover:bg-stone transition-colors flex items-center gap-2 text-sm text-ink-faint text-left">
@@ -535,15 +536,10 @@ export default function AppLayout() {
           <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
             {API_MODE && <SyncBadge />}
             <LanguageSwitch />
-            {/* Notifications have no API yet: with real data the bell has no demo message and no unread dot. */}
-            <button className="relative p-2 rounded-md text-ink-mute hover:bg-sand" aria-label={t('Notifications')} onClick={() => toast(API_MODE ? t('Aucune notification pour le moment') : t("Isabelle Gagnon vient d'ouvrir H64320 (3e fois)"))}>
-              <Bell className="w-5 h-5" />
-              {!API_MODE && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary ring-2 ring-white" />}
-            </button>
             <NewMenu />
           </div>
         </header>
-        <main className="flex-1 min-w-0">
+        <main className="flex-1 min-w-0 pb-[env(safe-area-inset-bottom)]">
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>

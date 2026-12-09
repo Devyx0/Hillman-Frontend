@@ -15,6 +15,7 @@ import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 import { ComingSoon, Notice, confirmAction } from './states'
 import { Avatar, Badge, CHANNEL_ICONS, Empty, type Icon } from './ui'
+import { PANEL_HEIGHT } from '../lib/panel'
 
 // ── Delivery state, STOP handling ───────────────────────────────────────────
 
@@ -574,10 +575,23 @@ export interface TimelineItem {
   tone?: 'primary'
 }
 
-/** Vertical activity timeline (mockup: `Y0`). */
-export function Timeline({ items }: { items: TimelineItem[] }) {
+/**
+ * A record tab's box, sized like the conversation (PANEL_HEIGHT): its content scrolls inside, `footer` (e.g. the
+ * pagination) stays at the bottom. A card inside it loses its own shadow and corners, so it reads as this one box.
+ */
+export function TabPanel({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
-    <ol className="bg-white rounded-xl shadow-card p-5">
+    <div className={cn('bg-white rounded-xl shadow-card overflow-hidden flex flex-col', PANEL_HEIGHT)}>
+      <div className="flex-1 min-h-0 overflow-y-auto nav-scroll [&>*]:shadow-none [&>*]:rounded-none">{children}</div>
+      {footer}
+    </div>
+  )
+}
+
+/** Vertical activity timeline (mockup: `Y0`). */
+export function Timeline({ items, fill }: { items: TimelineItem[]; fill?: boolean }) {
+  return (
+    <ol className={cn('bg-white rounded-xl shadow-card p-5', fill && cn(PANEL_HEIGHT, 'overflow-y-auto nav-scroll'))}>
       {items.map((it, i) => (
         <li key={i} className="flex gap-3.5 relative pb-5 last:pb-0">
           {i < items.length - 1 && <span className="absolute left-[15px] top-9 bottom-0 w-px bg-hairline" />}
@@ -604,7 +618,7 @@ interface Note {
 }
 
 /** Internal notes list with add box (mockup: `X0`). */
-export function Notes({ initial, canDelete = false }: { initial: Note[]; canDelete?: boolean }) {
+export function Notes({ initial, canDelete = false, fill }: { initial: Note[]; canDelete?: boolean; fill?: boolean }) {
   const { user } = useAuth()
   const [notes, setNotes] = useState(initial)
   const [draft, setDraft] = useState('')
@@ -617,14 +631,14 @@ export function Notes({ initial, canDelete = false }: { initial: Note[]; canDele
     if (await confirmAction({ title: t('Supprimer cette note?'), body: t('La note sera retirée pour toute l’équipe.'), confirmLabel: t('Supprimer'), danger: true })) setNotes((n) => n.filter((_, j) => j !== i))
   }
   return (
-    <div className="bg-white rounded-xl shadow-card p-5 space-y-4">
-      <div className="flex gap-2">
+    <div className={cn('bg-white rounded-xl shadow-card p-5 space-y-4', fill && cn(PANEL_HEIGHT, 'flex flex-col'))}>
+      <div className="flex gap-2 shrink-0">
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={t('Ajouter une note…')} className="form-input" aria-label={t('Nouvelle note')} />
         <button onClick={add} disabled={!draft.trim()} className="btn btn-md btn-primary">
           {t('Ajouter')}
         </button>
       </div>
-      <ul className="space-y-3">
+      <ul className={cn('space-y-3', fill && 'flex-1 min-h-0 overflow-y-auto nav-scroll -mx-5 px-5')}>
         {notes.map((n, i) => (
           <li key={i} className="group rounded-lg bg-sand px-3.5 py-3">
             <p className="text-2xs text-ink-mute mb-1 flex items-center gap-1">

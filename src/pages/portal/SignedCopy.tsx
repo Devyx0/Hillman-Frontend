@@ -46,7 +46,7 @@ export default function SignedCopy() {
   const quoteDate = new Date(q.date + 'T12:00').toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
-    <div className="min-h-screen bg-sand font-sans text-ink print:bg-white">
+    <div className="min-h-dvh bg-sand font-sans text-ink print:bg-white">
       <div className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-hairline print:hidden">
         <div className="max-w-3xl mx-auto h-14 px-4 flex items-center justify-between gap-2">
           <Link to={`/portail/${q.no}`} className="btn btn-sm btn-ghost -ml-2">

@@ -11,10 +11,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, status, error, retry, logout } = useAuth()
   const location = useLocation()
   // API mode: the session is being checked and the user's data loaded.
-  if (status === 'loading') return <Loading className="min-h-screen" />
+  if (status === 'loading') return <Loading className="min-h-dvh" />
   if (status === 'error')
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="min-h-dvh flex items-center justify-center p-4">
         <div className="card max-w-md w-full">
           <ErrorState onRetry={retry}>{error ?? undefined}</ErrorState>
           <div className="px-5 pb-5 text-center">

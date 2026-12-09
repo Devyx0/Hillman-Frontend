@@ -25,6 +25,7 @@ import { categoryVideo, setCategoryVideo, videoEmbed } from '../data'
 import { Modal, Toggle } from '../settings/shared'
 import { AMOUNT_RE, PCT_RE, PRICE_RE, UNITS, bySort, cleanDecimal, decimalText, isHttpsUrl, nextSort, swapOrder, useCatalogueApi } from './shared'
 import { ActiveButton, InactiveBadge } from './ui'
+import { Pagination, usePagination } from '../../../components/pagination'
 
 /** Item videos have no API yet: kept in memory for the session, like the mock catalogue. */
 const ITEM_VIDEOS = new Map<string, string>()
@@ -41,6 +42,7 @@ export function ApiCostItemsTab() {
   const categories = general ? bySort(general.categories) : []
   const category: CatalogueCostCategory | undefined = categories.find((c) => c.id === categoryId) ?? categories[0]
   const items = category ? bySort(category.items) : []
+  const itemsPages = usePagination(items, String(category?.id ?? ''))
 
   const [marginText, setMarginText] = useState('30')
   const [marginScope, setMarginScope] = useState<'all' | 'category'>('all')
@@ -237,7 +239,7 @@ export function ApiCostItemsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {items.map((it) => {
+                {itemsPages.items.map((it) => {
                   const cost = it.cost_price
                   const sell = toNum(it.sell_price)
                   const margin = cost != null && sell > 0 ? ((sell - toNum(cost)) / sell) * 100 : null
@@ -309,6 +311,7 @@ export function ApiCostItemsTab() {
               </tbody>
             </table>
           </div>
+          <Pagination {...itemsPages.pager} />
         </Card>
       </div>
       <AddonsCard />

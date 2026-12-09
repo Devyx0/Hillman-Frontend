@@ -31,7 +31,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false)
 
   if (auth.user && !busy) return <Navigate to={target} replace />
-  if (API_MODE && auth.status === 'loading' && !busy) return <Loading className="min-h-screen" />
+  if (API_MODE && auth.status === 'loading' && !busy) return <Loading className="min-h-dvh" />
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()

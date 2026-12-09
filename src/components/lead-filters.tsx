@@ -43,7 +43,7 @@ export function LeadFilters({ value, onChange, leads, sources, showCompany, clas
         {n > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-white/25 text-2xs font-bold tnum inline-flex items-center justify-center">{n}</span>}
       </button>
       {open && (
-        <div role="dialog" aria-label={t('Filtres')} className="absolute z-40 right-0 mt-1.5 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-xl border border-hairline shadow-xl p-4 space-y-3 menu-in">
+        <div role="dialog" aria-label={t('Filtres')} className="absolute z-40 left-0 md:left-auto md:right-0 mt-1.5 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-xl border border-hairline shadow-xl p-4 space-y-3 menu-in">
           <FilterRow label={t('Responsable')}>
             <Dropdown className="form-input h-9" value={value.owner} onChange={(e) => set('owner', e.target.value)}>
               <option value="">{t('Tous')}</option>

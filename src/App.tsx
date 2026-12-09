@@ -48,7 +48,7 @@ export default function App() {
       <AppProvider>
       <LanguageProvider>
       <HashRouter>
-        <Suspense fallback={<Loading className="min-h-screen" />}>
+        <Suspense fallback={<Loading className="min-h-dvh" />}>
         <Routes>
           {/* Client-facing portal (no app chrome) */}
           <Route path="/portail/:no" element={<Portal />} />

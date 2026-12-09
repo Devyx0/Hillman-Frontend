@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Activity, Archive, Ban, CalendarDays, Download, Eye, FilePenLine, FileText, FolderOpen, History, House, Inbox, Languages, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Settings2, ShieldCheck, Smartphone, StickyNote, Tag, Trash2, UserX } from 'lucide-react'
 import { ComposeDrawer, MessageButton, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { ApiContactThread } from '../components/api-thread'
-import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
+import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, TabPanel, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
 import { API_MODE } from '../api/config'
 import { ApiNotes } from '../components/ApiNotes'
@@ -28,6 +28,7 @@ import { GST, QST, money } from '../lib/utils'
 import { langName, locale, t, tIn, type Lang } from '../i18n'
 import { Dropdown } from '../components/dropdown'
 import { MenuButton, type MenuItem } from '../components/menu'
+import { Pagination, usePagination } from '../components/pagination'
 
 /** Statuses that count as an open quote (mockup: `x4`). */
 const OPEN_STATUSES = ['En soumission', 'À rappeler', 'Rappel courriel envoyé', 'Client va nous rappeler']
@@ -288,6 +289,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
       ).filter((q) => access.quote(q)),
     [client.id, isDemo, version, access.seesAll.quotes, detail], // eslint-disable-line react-hooks/exhaustive-deps
   )
+  const quotesPages = usePagination(quotes, String(client.id))
   // API mode: the client belongs to one company, even before its first quote.
   const companies = API_MODE ? (client.companyId ? [client.companyId] : []) : [...new Set(quotes.map((q) => q.company))]
   const open = quotes.filter((q) => OPEN_STATUSES.includes(q.status))
@@ -425,7 +427,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         ))}
       </div>
       <RecordLayout
-        fit={tab === 'conversation'}
+        fit
         left={
           <>
           <InfoGroups
@@ -601,9 +603,15 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               ]}
             />
             {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
-            {tab === 'logicia' && <LogiciaHistory client={client} />}
-            {tab === 'activite' && <Timeline items={activity} />}
-            {tab === 'soumissions' && quotes.length === 0 && (
+            {tab === 'logicia' && (
+              <TabPanel>
+                <LogiciaHistory client={client} />
+              </TabPanel>
+            )}
+            {tab === 'activite' && <Timeline items={activity} fill />}
+            {tab === 'soumissions' && (
+              <TabPanel footer={<Pagination {...quotesPages.pager} />}>
+            {quotes.length === 0 && (
               <div className="bg-white rounded-xl shadow-card">
                 <Empty icon={FileText} title={t('Aucune soumission')}>
                   {t('Créez la première soumission de ce client.')}
@@ -616,7 +624,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 </div>
               </div>
             )}
-            {tab === 'soumissions' && quotes.length > 0 && (
+            {quotes.length > 0 && (
               <div className="bg-white rounded-xl shadow-card overflow-x-auto">
                 <table className="w-full min-w-[560px]">
                   <thead className="border-b border-hairline">
@@ -629,7 +637,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">
-                    {quotes.map((q) => (
+                    {quotesPages.items.map((q) => (
                       <tr key={q.id} onClick={() => (q.id.startsWith('qx') ? toast(t('Soumission archivée')) : navigate(`/soumissions/${q.id}`))} className="hover:bg-sand/60 cursor-pointer">
                         <td className="td font-semibold text-ink tnum">{q.no}</td>
                         <td className="td">{t(q.workType)}</td>
@@ -646,15 +654,19 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 </table>
               </div>
             )}
-            {tab === 'notes' && API_MODE && <ApiNotes subject="client" id={client.id} company={client.companyId} />}
-            {tab === 'notes' && !API_MODE && <Notes canDelete={access.canDelete} initial={isDemo ? [{ at: t('16 oct.'), by: 'Jean-Pierre Hillman', text: t('Décide avec son conjoint. Préfère les textos après 17 h.') }] : []} />}
-            {tab === 'fichiers' && API_MODE && <ClientDocuments quotes={quotes} />}
-            {tab === 'fichiers' && !API_MODE && quotes.length === 0 && (
+              </TabPanel>
+            )}
+            {tab === 'notes' && API_MODE && <ApiNotes fill subject="client" id={client.id} company={client.companyId} />}
+            {tab === 'notes' && !API_MODE && <Notes fill canDelete={access.canDelete} initial={isDemo ? [{ at: t('16 oct.'), by: 'Jean-Pierre Hillman', text: t('Décide avec son conjoint. Préfère les textos après 17 h.') }] : []} />}
+            {tab === 'fichiers' && (
+              <TabPanel>
+            {API_MODE && <ClientDocuments quotes={quotes} />}
+            {!API_MODE && quotes.length === 0 && (
               <div className="bg-white rounded-xl shadow-card">
                 <Empty icon={FileText} title={t('Aucun fichier')} />
               </div>
             )}
-            {tab === 'fichiers' && !API_MODE && quotes.length > 0 && (
+            {!API_MODE && quotes.length > 0 && (
               <ul className="bg-white rounded-xl shadow-card divide-y divide-hairline">
                 {quotes.slice(0, 4).map((q) => (
                   <li key={q.id} className="flex items-center gap-3 px-5 py-3">
@@ -667,6 +679,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   </li>
                 ))}
               </ul>
+            )}
+              </TabPanel>
             )}
           </>
         }

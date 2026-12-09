@@ -107,9 +107,11 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
     if (row) row.push(j)
     else rows.push([j])
   }
+  // The empty message sits outside the sideways-scrolling grid, so on a phone it is centred on the screen, not on the 760px week.
   return (
+    <div>
     <div className="overflow-x-auto">
-      <div className="min-w-[760px]">
+      <div className={cn(days.length > 1 && 'min-w-[760px]')}>
         <div className="grid border-b border-hairline" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0,1fr))` }}>
           {days.map((d) => {
             const date = dayDate(d)
@@ -121,9 +123,7 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
             )
           })}
         </div>
-        {rows.length === 0 ? (
-          <Empty icon={HardHat} title={t('Aucun travail planifié pour cette période.')} />
-        ) : (
+        {rows.length === 0 ? null : (
           <div className="relative py-2 min-h-[18rem]">
             {/* Day columns behind the bars. */}
             <div className="absolute inset-0 grid pointer-events-none" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0,1fr))` }}>
@@ -147,6 +147,8 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
           </div>
         )}
       </div>
+    </div>
+    {rows.length === 0 && <Empty icon={HardHat} title={t('Aucun travail planifié pour cette période.')} />}
     </div>
   )
 }

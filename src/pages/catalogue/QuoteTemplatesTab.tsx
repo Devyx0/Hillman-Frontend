@@ -182,7 +182,7 @@ function TemplateEditor({ initial, readOnly, onClose, me, showCosts }: { initial
             <h4 className="text-sm font-semibold text-ink flex-1">{t('Lignes de travaux cochées ({n})', { n: tpl.checked.length })}</h4>
             <label className="relative w-full sm:w-56">
               <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input className="form-input h-8 pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Filtrer les clauses')} aria-label={t('Filtrer les clauses')} />
+              <input className="form-input h-8 pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} aria-label={t('Filtrer les clauses')} />
             </label>
           </div>
           <div className="rounded-lg border border-hairline divide-y divide-hairline max-h-[50vh] overflow-y-auto">

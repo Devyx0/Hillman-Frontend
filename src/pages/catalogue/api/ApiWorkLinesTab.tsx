@@ -16,6 +16,7 @@ import { ClauseText } from '../CatalogueTabs'
 import { GUTTER_TOKENS } from '../data'
 import { OBLIGATION_FORMS, bySort, nextSort, swapOrder, useCatalogueApi } from './shared'
 import { ActiveButton, InactiveBadge } from './ui'
+import { Pagination, usePagination } from '../../../components/pagination'
 
 export function ApiWorkLinesTab() {
   const { slug, uuid, cat, canEdit, canDelete, busy, run, remove, companyPicker } = useCatalogueApi()
@@ -283,6 +284,7 @@ export function ApiWorkLinesTab() {
 function WorkTypesCard() {
   const { uuid, workTypes, canEdit, canDelete, busy, run, remove } = useCatalogueApi()
   const types = bySort(workTypes)
+  const typesPages = usePagination(types, String(''))
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [draft, setDraft] = useState<{ name: string; form: ObligationForm }>({ name: '', form: 'pitched_roof' })
   const formLabel = (f: ObligationForm) => t(OBLIGATION_FORMS.find(([v]) => v === f)?.[1] ?? f)
@@ -314,7 +316,7 @@ function WorkTypesCard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
-              {types.map((w) => (
+              {typesPages.items.map((w) => (
                 <tr key={w.id} className={cn('hover:bg-sand/60', !w.is_active && 'opacity-60')}>
                   <td className="td font-medium text-ink">
                     {renaming?.id === w.id ? (
@@ -388,6 +390,7 @@ function WorkTypesCard() {
           </table>
         </div>
       )}
+      <Pagination {...typesPages.pager} />
       {canEdit && (
         <form
           className="flex flex-wrap gap-2 p-3 border-t border-hairline bg-sand/40"

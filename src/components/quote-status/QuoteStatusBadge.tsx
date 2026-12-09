@@ -16,7 +16,7 @@ export function statusDetail(q: Partial<QuoteStatusRecord> & { status: string })
 export function HoverTip({ tip, children, className }: { tip?: string; children: ReactNode; className?: string }) {
   if (!tip) return <>{children}</>
   return (
-    <span className={cn('relative inline-flex group/tip', className)}>
+    <span className={cn('relative inline-flex align-middle group/tip', className)}>
       {children}
       <span className="sr-only">{tip}</span>
       <span aria-hidden="true" className="pointer-events-none absolute left-0 bottom-full mb-1.5 z-50 hidden group-hover/tip:block w-max max-w-[16rem] whitespace-normal rounded-md bg-ink text-white text-2xs font-medium px-2 py-1.5 shadow-elevated">

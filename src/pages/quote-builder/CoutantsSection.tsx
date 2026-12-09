@@ -20,7 +20,7 @@ export function ListMode({ b }: { b: Builder }) {
         <span className="flex-1" />
         <div className="relative w-full sm:w-56">
           <Search className="w-3.5 h-3.5 text-ink-mute absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input value={listFilter} onChange={(e) => b.setListFilter(e.target.value)} placeholder={t('Filtrer…')} className="form-input h-8 pl-8 text-sm" aria-label={t('Filtrer les items du catalogue')} />
+          <input value={listFilter} onChange={(e) => b.setListFilter(e.target.value)} placeholder={t('Rechercher…')} className="form-input h-8 pl-8 text-sm" aria-label={t('Filtrer les items du catalogue')} />
         </div>
       </div>
       <div className="overflow-x-auto -mx-5 px-5">

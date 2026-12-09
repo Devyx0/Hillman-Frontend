@@ -13,12 +13,13 @@ import { roleIn } from '../data/api-sync'
 import type { CompanyId } from '../data/mock'
 import { locale, t } from '../i18n'
 import { toast } from '../lib/toast'
+import { PANEL_HEIGHT } from '../lib/panel'
 import { cn } from '../lib/utils'
 import { ErrorState, SkeletonRows, confirmAction } from './states'
 
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-export function ApiNotes({ subject, id, company, className }: { subject: NoteSubject; id: string; company?: CompanyId; className?: string }) {
+export function ApiNotes({ subject, id, company, className, fill }: { subject: NoteSubject; id: string; company?: CompanyId; className?: string; fill?: boolean }) {
   const { user } = useAuth()
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; notes: ApiNote[] }>({ status: 'loading', notes: [] })
   const [attempt, setAttempt] = useState(0)
@@ -85,8 +86,9 @@ export function ApiNotes({ subject, id, company, className }: { subject: NoteSub
   }
 
   return (
-    <div className={cn('bg-white rounded-xl shadow-card p-5 space-y-4', className)}>
-      <div className="flex gap-2 items-start">
+    <div className={cn('bg-white rounded-xl shadow-card p-5 space-y-4', fill && cn(PANEL_HEIGHT, 'flex flex-col'), className)}>
+      {/* With `fill`, the add box stays put and the notes scroll under it. */}
+      <div className="flex gap-2 items-start shrink-0">
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -104,6 +106,7 @@ export function ApiNotes({ subject, id, company, className }: { subject: NoteSub
           {t('Ajouter')}
         </button>
       </div>
+      <div className={cn('space-y-4', fill && 'flex-1 min-h-0 overflow-y-auto nav-scroll -mx-5 px-5')}>
       {state.status === 'loading' && <SkeletonRows rows={2} />}
       {state.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
       {state.status === 'ready' && (
@@ -144,6 +147,7 @@ export function ApiNotes({ subject, id, company, className }: { subject: NoteSub
           {state.notes.length === 0 && <li className="text-sm text-ink-mute">{t('Aucune note')}</li>}
         </ul>
       )}
+      </div>
     </div>
   )
 }

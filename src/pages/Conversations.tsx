@@ -451,7 +451,7 @@ function MockConversations() {
   }
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex bg-sand">
+    <div className="h-[calc(100dvh-4rem)] flex bg-sand">
       <div className={cn('w-full md:w-80 lg:w-96 bg-white border-r border-hairline flex flex-col shrink-0', pane === 'thread' && 'hidden md:flex')}>
         <div className="p-4 border-b border-hairline space-y-3">
           <h1 className="text-xl font-semibold text-ink">{access.seesAll.conversations ? t('Conversations') : t('Vos conversations')}</h1>
@@ -465,7 +465,7 @@ function MockConversations() {
           </div>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={view === 'sent' ? t('Client, no de soumission, objet…') : t('Rechercher une conversation')} className="form-input pl-9 h-9 bg-sand border-transparent" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9 h-9 bg-sand border-transparent" />
           </div>
           {view === 'sent' ? (
             <div className="grid grid-cols-3 gap-1.5">

@@ -436,7 +436,7 @@ const companyOf = (q: QuoteRecord) => companyById(q.company)
 /** Page frame of the portal; tablet mode hides the contact chrome. */
 function Shell({ q, tablet, padBottom, children }: { q: QuoteRecord; tablet: boolean; padBottom?: boolean; children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-sand font-sans text-ink">
+    <div className="min-h-dvh bg-sand font-sans text-ink">
       <PortalHeader company={q.company} bare={tablet} />
       <main className={cn('max-w-5xl mx-auto px-4 md:px-6 py-6 md:py-10 space-y-5', padBottom ? 'pb-32 md:pb-12' : 'pb-12')}>
         {children}

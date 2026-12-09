@@ -568,4 +568,7 @@ export const apiEn: Record<string, string> = {
   // Leads tab (list / kanban) and lead actions
   Kanban: 'Kanban',
   'Réserver une autre estimation': 'Book another estimate',
+  Trier: 'Sort',
+  'Précédent': 'Previous',
+  Suivant: 'Next',
 }

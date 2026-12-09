@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, ExternalLink, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Play, Plus, Search, Tags, Trash2, UserCog, Workflow, X, Zap } from 'lucide-react'
+import { Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Plus, Search, Settings2, Tags, Trash2, UserCog, Workflow, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { MultiSelect } from '../components/multi-select'
 import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { StatusPicker } from '../components/quote-shared'
-import { followUpState, statusDetail, useChangeStatus } from '../components/quote-status'
+import { followUpState, useChangeStatus } from '../components/quote-status'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
-import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs } from '../components/ui'
+import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs, SortIcon } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, QUOTES, REPS, SOURCES, TODAY, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { internalNote, marginPct, shortDate } from '../data/quote-builder'
@@ -24,8 +24,9 @@ import { deleteQuotes } from '../data/actions'
 import { roleIn } from '../data/api-sync'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
+import { MenuButton } from '../components/menu'
+import { Pagination, usePagination } from '../components/pagination'
 import { cn, money, moneyShort, num, pct } from '../lib/utils'
-import { Dropdown } from '../components/dropdown'
 
 type Q = QuoteStatusRecord
 type View = 'all' | 'mine' | 'callback' | 'opened' | 'signed'
@@ -44,7 +45,6 @@ const VIEWS: { value: View; label: string; test: (q: Q, me?: string) => boolean 
 
 /** Direction used the first time a column is sorted. */
 const DEFAULT_DIR: Record<SortKey, Dir> = { no: 'desc', date: 'desc', client: 'asc', amount: 'desc', margin: 'desc', status: 'asc', views: 'desc', next: 'asc' }
-const PAGE_SIZES = [25, 50, 100]
 
 /** Same folding as the mockup's inline search normaliser. */
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -52,19 +52,6 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 const clientName = (q: Q) => {
   const c = clientById(q.clientId)
   return c ? (c.company ?? fullName(c)) : '—'
-}
-
-/** Page numbers with gaps: 1 … 4 5 6 … 12. */
-function pageList(cur: number, count: number): (number | '…')[] {
-  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1)
-  const out: (number | '…')[] = [1]
-  const from = Math.max(2, cur - 1)
-  const to = Math.min(count - 1, cur + 1)
-  if (from > 2) out.push('…')
-  for (let n = from; n <= to; n++) out.push(n)
-  if (to < count - 1) out.push('…')
-  out.push(count)
-  return out
 }
 
 /** CSV download of the given quotes (cost columns only with `quotes.costs`). */
@@ -128,7 +115,6 @@ export default function Quotes() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // null: the list's own order (newest first), no column marked. A header click sorts by it, a second reverses.
   const [sort, setSort] = useState<{ key: SortKey; dir: Dir } | null>(null)
-  const [pageSize, setPageSize] = useState(25)
   const [compose, setCompose] = useState<{ kind: MessageKind; ctx: MessageCtx } | null>(null)
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -205,14 +191,8 @@ export default function Quotes() {
       .sort((a, b) => sign * cmp[order.key](a, b) || b.no.localeCompare(a.no))
   }, [scoped, view, dq, statuses, company, rep, source, period, sort, group, me])
 
-  // Pagination: back to page 1 whenever filters, sort or page size change.
-  const resetKey = `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}|${pageSize}`
-  const [pageAt, setPageAt] = useState({ key: resetKey, n: 1 })
-  const pageCount = Math.max(1, Math.ceil(results.length / pageSize))
-  const cur = Math.min(pageAt.key === resetKey ? pageAt.n : 1, pageCount)
-  const goTo = (n: number) => setPageAt({ key: resetKey, n: Math.max(1, Math.min(pageCount, n)) })
-  const from = (cur - 1) * pageSize
-  const page = results.slice(from, from + pageSize)
+  // Pagination: back to page 1 whenever filters or sort change.
+  const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`)
 
   const pending = scoped.filter((q) => PENDING.includes(q.status))
   const closed = scoped.filter((q) => ['Signé', 'Payé', 'Terminé', 'Refusé'].includes(q.status))
@@ -231,6 +211,10 @@ export default function Quotes() {
       return next
     })
   const selectedQuotes = scoped.filter((q) => selected.has(q.id))
+  const pauseSelected = () => {
+    selectedQuotes.forEach((q) => followUpState(q).kind === 'next' && setFollowUpPaused(q.id, true))
+    toast(t('Relances en pause pour {n} soumissions', { n: selectedQuotes.length }))
+  }
   // API mode: deleting is for admins of the quote's company (roles are per company).
   const canDelete = canDeleteAny && (!API_MODE || selectedQuotes.every((q) => roleIn(q.company) === 'admin'))
   const allSelected = page.length > 0 && page.every((q) => selected.has(q.id))
@@ -249,10 +233,6 @@ export default function Quotes() {
   }
   const filtered = statuses.length || company !== 'all' || rep !== 'all' || source !== 'all' || period !== '90' || query
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }))
-  const togglePause = (q: Q, paused: boolean) => {
-    setFollowUpPaused(q.id, paused)
-    toast(paused ? t('Relances en pause · {no}', { no: q.no }) : t('Relances reprises · {no}', { no: q.no }))
-  }
   const deleteSelected = async () => {
     const ids = [...selected]
     const ok = await confirmAction({
@@ -295,7 +275,7 @@ export default function Quotes() {
     <th className={cn('th px-2.5', className)} aria-sort={sort?.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
       <button onClick={() => sortBy(k)} className={cn('inline-flex items-center gap-1 uppercase hover:text-ink', sort?.key === k && 'text-ink')}>
         {children}
-        {sort?.key === k ? sort.dir === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" /> : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+        <SortIcon dir={sort?.key === k ? sort.dir : null} />
       </button>
     </th>
   )
@@ -378,6 +358,31 @@ export default function Quotes() {
         {selected.size > 0 ? (
           <div className="px-4 py-2.5 bg-ink text-white flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold mr-2 tnum">{t(selected.size > 1 ? '{n} sélectionnées' : '{n} sélectionnée', { n: selected.size })}</span>
+            {/* Phones: every action in one « Actions » menu (the row of buttons takes three lines there). */}
+            <div className="md:hidden">
+              <MenuButton
+                label={t('Actions')}
+                icon={Settings2}
+                width="w-64"
+                items={[
+                  { label: t('Relancer'), icon: Workflow, onSelect: () => setCompose({ kind: 'sequence', ctx: { name: t('{n} clients', { n: selected.size }) } }) },
+                  { label: t('Pause relances'), icon: Pause, onSelect: pauseSelected },
+                  ...(viewAll ? [{ label: t('Assigner'), icon: UserCog, onSelect: () => toast(t('Assignées à {name}', { name: 'Olivier Fontaine' })) }] : []),
+                  { label: t('Exporter'), icon: Download, onSelect: () => exportCsv(selectedQuotes, costs) },
+                  ...(bulk.canChange
+                    ? STATUS_DEFS.filter(({ name }) => !API_MODE || PICKABLE_STATUSES.includes(name)).map(({ name: st }, i) => ({
+                        label: <StatusBadge status={st} />,
+                        divider: i === 0,
+                        onSelect: async () => {
+                          if (await bulk.change([...selected], st)) setSelected(new Set())
+                        },
+                      }))
+                    : []),
+                  ...(canDelete ? [{ label: t('Supprimer'), icon: Trash2, danger: true, divider: true, onSelect: deleteSelected }] : []),
+                ]}
+              />
+            </div>
+            <div className="hidden md:contents">
             <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => setCompose({ kind: 'sequence', ctx: { name: t('{n} clients', { n: selected.size }) } })}>
               <Workflow className="w-3.5 h-3.5" />
               {t('Relancer')}
@@ -412,10 +417,7 @@ export default function Quotes() {
             )}
             <button
               className="btn btn-xs bg-white/10 hover:bg-white/20 text-white"
-              onClick={() => {
-                selectedQuotes.forEach((q) => followUpState(q).kind === 'next' && setFollowUpPaused(q.id, true))
-                toast(t('Relances en pause pour {n} soumissions', { n: selectedQuotes.length }))
-              }}
+              onClick={pauseSelected}
             >
               <Pause className="w-3.5 h-3.5" />
               {t('Pause relances')}
@@ -436,6 +438,7 @@ export default function Quotes() {
                 {t('Supprimer')}
               </button>
             )}
+            </div>
             <button className="ml-auto p-1 rounded hover:bg-white/10" aria-label={t('Désélectionner')} onClick={() => setSelected(new Set())}>
               <X className="w-4 h-4" />
             </button>
@@ -467,7 +470,25 @@ export default function Quotes() {
           </Empty>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className={cn('w-full', costs ? 'min-w-[1120px]' : 'min-w-[1040px]')}>
+            {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
+            {/* The narrowest the table gets before it scrolls sideways: room for every set width plus ~200px for « Client ». */}
+            <table className={cn('w-full table-fixed', group ? (costs ? 'min-w-[1260px]' : 'min-w-[1150px]') : costs ? 'min-w-[1130px]' : 'min-w-[1030px]')}>
+              {/* Short columns get a set width that fits their heading (never shared out, so headings can't run together on
+                  a narrow screen); « Courriel » and « Compagnie » take a share of the width and « Client » the rest. */}
+              <colgroup>
+                <col style={{ width: '2.5rem' }} />
+                <col style={{ width: '4rem' }} />
+                <col style={{ width: '7.5rem' }} />
+                <col />
+                <col style={{ width: '12%' }} />
+                {group && <col style={{ width: '9%' }} />}
+                <col style={{ width: '4.5rem' }} />
+                <col style={{ width: '6.5rem' }} />
+                {costs && <col style={{ width: '5.5rem' }} />}
+                <col style={{ width: '9.5rem' }} />
+                <col style={{ width: '5rem' }} />
+                <col style={{ width: '5.5rem' }} />
+              </colgroup>
               <thead className="bg-sand/60 border-b border-hairline">
                 <tr>
                   <th className="th px-2.5 w-10">
@@ -483,7 +504,6 @@ export default function Quotes() {
                   {costs && sortHead('margin', t('Marge'), 'text-right')}
                   {sortHead('status', t('Statut'))}
                   {sortHead('views', t('Vues'))}
-                  {sortHead('next', t('Suivi'))}
                   {/* Pinned to the right edge: text, e-mail and open stay in view when the table scrolls sideways. */}
                   <th className="th px-2.5 w-0 sticky right-0 z-[1] bg-white shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">
                     <span className="absolute inset-0 bg-sand/60 pointer-events-none" aria-hidden />
@@ -495,8 +515,6 @@ export default function Quotes() {
                 {page.map((q) => {
                   const margin = marginPct(q)
                   const note = internalNote(q)
-                  const fu = followUpState(q)
-                  const reason = q.status === 'Refusé' ? statusDetail(q) : undefined
                   return (
                     <tr key={q.id} onClick={() => navigate(`/soumissions/${q.id}`)} className={cn('group cursor-pointer hover:bg-sand/60 transition-colors', selected.has(q.id) && 'bg-primary-wash')}>
                       <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
@@ -546,8 +564,7 @@ export default function Quotes() {
                         </td>
                       )}
                       <td className="td px-2.5">
-                        <StatusPicker q={q} via="liste" />
-                        {reason && <p className="text-2xs text-ink-mute truncate max-w-[160px] mt-0.5 md:hidden">{reason}</p>}
+                        <StatusPicker q={q} via="liste" pill />
                       </td>
                       <td className="td px-2.5 whitespace-nowrap">
                         {q.views > 0 ? (
@@ -559,31 +576,6 @@ export default function Quotes() {
                           <span className="text-xs text-ink-faint">—</span>
                         )}
                       </td>
-                      <td className="td px-2.5 text-xs whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <div className="min-w-0">
-                            {fu.manual && <p className="text-ink font-semibold truncate max-w-[88px]" title={fu.manual}>{fu.manual}</p>}
-                            <p className={cn('inline-flex items-center gap-1.5', fu.kind === 'next' ? 'text-ink-mute' : fu.kind === 'paused' ? 'text-tone-warn-ink font-semibold' : 'text-ink-faint', fu.manual && 'text-2xs')} title={fu.date ? t('Prévue le {date}', { date: shortDate(fu.date) }) : undefined}>
-                              {fu.auto && <Zap className="w-3 h-3 text-primary-press shrink-0" aria-label={t('automatique')} />}
-                              {fu.kind === 'paused' && <Pause className="w-3 h-3 shrink-0" />}
-                              <span className="truncate max-w-[88px]" title={fu.label}>{fu.label}</span>
-                            </p>
-                          </div>
-                          {fu.pausable && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                togglePause(q, fu.kind !== 'paused')
-                              }}
-                              className="ml-auto p-1 rounded-md text-ink-faint hover:text-ink hover:bg-sand"
-                              aria-label={fu.kind === 'paused' ? t('Reprendre les relances') : t('Mettre les relances en pause')}
-                              title={fu.kind === 'paused' ? t('Reprendre les relances') : t('Mettre les relances en pause')}
-                            >
-                              {fu.kind === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                            </button>
-                          )}
-                        </div>
-                      </td>
                       <td className="td px-2.5 pr-3 sticky right-0 z-[1] bg-white shadow-[inset_0_1px_0_var(--color-hairline),-8px_0_8px_-8px_rgba(0,0,0,0.12)]" onClick={(e) => e.stopPropagation()}>
                         <span className={cn('absolute inset-0 pointer-events-none transition-colors', selected.has(q.id) ? 'bg-primary-wash' : 'group-hover:bg-sand/60')} aria-hidden />
                         <div className="relative flex items-center gap-0.5">
@@ -592,9 +584,6 @@ export default function Quotes() {
                           </button>
                           <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Envoyer un courriel')} onClick={() => setCompose({ kind: 'email', ctx: ctxFor(q) })}>
                             <Mail className="w-4 h-4" />
-                          </button>
-                          <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Ouvrir')} onClick={() => navigate(`/soumissions/${q.id}`)}>
-                            <ExternalLink className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -605,42 +594,7 @@ export default function Quotes() {
             </table>
           </div>
         )}
-        {load === 'ready' && results.length > 0 && (
-          <div className="px-4 py-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs text-ink-mute">
-            <div className="flex items-center gap-3">
-              <span className="tnum">{t('{from}–{to} sur {total}', { from: num(from + 1), to: num(from + page.length), total: num(results.length) })}</span>
-              <label className="flex items-center gap-1.5">
-                <span>{t('Par page')}</span>
-                <Dropdown value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="h-8 rounded-md border border-hairline-input bg-white px-1.5 text-xs text-ink tnum">
-                  {PAGE_SIZES.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </Dropdown>
-              </label>
-            </div>
-            <nav className="flex items-center gap-1" aria-label={t('Pagination')}>
-              <button className="btn btn-xs btn-quiet" aria-label={t('Page précédente')} disabled={cur <= 1} onClick={() => goTo(cur - 1)}>
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              {pageList(cur, pageCount).map((n, i) =>
-                n === '…' ? (
-                  <span key={'gap' + i} className="px-1">
-                    …
-                  </span>
-                ) : (
-                  <button key={n} onClick={() => goTo(n)} aria-current={n === cur ? 'page' : undefined} className={cn('w-8 h-8 rounded-md text-xs font-semibold tnum', n === cur ? 'bg-ink text-white' : 'hover:bg-sand')}>
-                    {n}
-                  </button>
-                ),
-              )}
-              <button className="btn btn-xs btn-quiet" aria-label={t('Page suivante')} disabled={cur >= pageCount} onClick={() => goTo(cur + 1)}>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </nav>
-          </div>
-        )}
+        {load === 'ready' && <Pagination {...pager} />}
       </div>
       {bulk.dialog}
       <ComposeDrawer kind={compose?.kind ?? null} ctx={compose?.ctx ?? {}} onClose={() => setCompose(null)} />

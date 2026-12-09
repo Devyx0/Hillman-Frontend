@@ -13,7 +13,24 @@
 const env = (import.meta.env ?? {}) as Record<string, string | undefined>
 const clean = (v: string | undefined) => (v ?? '').trim().replace(/\/+$/, '')
 
-export const API_URL = clean(env.VITE_API_URL)
+/** Same-origin path the dev server forwards to the API (vite.config.ts `server.proxy`). */
+export const API_PROXY_PATH = '/api'
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
+const configured = clean(env.VITE_API_URL)
+/**
+ * Opened from another address than this machine (e.g. an ngrok tunnel to the dev server), a `localhost` API is out of
+ * the visitor's reach: the app then calls it through the dev server itself (<page origin>/api, proxied to the API).
+ */
+const throughProxy = (() => {
+  if (!configured || typeof location === 'undefined' || LOCAL.test(location.hostname)) return false
+  try {
+    return LOCAL.test(new URL(configured).hostname)
+  } catch {
+    return false
+  }
+})()
+
+export const API_URL = throughProxy ? `${location.origin}${API_PROXY_PATH}` : configured
 export const SUPABASE_URL = clean(env.VITE_SUPABASE_URL)
 export const SUPABASE_KEY = (env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim()
 
