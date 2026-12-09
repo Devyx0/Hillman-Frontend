@@ -27,7 +27,7 @@ export function Wordmark({ className, sub = true }: { className?: string; sub?: 
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark />
       <span className="leading-none">
-        <span className="block text-[1.05rem] font-semibold tracking-tight text-ink">hillman</span>
+        <span className="block text-[1.05rem] font-semibold tracking-tight text-ink">Hillman</span>
         {sub && <span className="block text-2xs font-semibold uppercase tracking-eyebrow text-ink-mute mt-0.5">{t('Centrale')}</span>}
       </span>
     </span>
