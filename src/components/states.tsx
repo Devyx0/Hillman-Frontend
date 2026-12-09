@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CircleAlert, Lock, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
 import { t } from '../i18n'
 import { cn } from '../lib/utils'
+import { LogoMark } from './ui'
 
 /** Inline loading state. */
 export function Loading({ label, className }: { label?: string; className?: string }) {
@@ -10,6 +11,23 @@ export function Loading({ label, className }: { label?: string; className?: stri
     <div className={cn('flex items-center justify-center gap-2 py-12 text-sm text-ink-mute', className)} role="status">
       <LoaderCircle className="w-4 h-4 animate-spin" />
       {label ?? t('Chargement…')}
+    </div>
+  )
+}
+
+/** Full-screen loading (app start, session check): the Hillman mark and name, a blue spinner below, all centred. */
+export function SplashScreen() {
+  return (
+    <div className="min-h-dvh flex flex-col items-center justify-center gap-10 sm:gap-12 px-6 pb-[env(safe-area-inset-bottom)] bg-canvas" role="status" aria-label={t('Chargement…')}>
+      <div className="flex items-center gap-4 sm:gap-5">
+        <LogoMark className="w-16 h-16 sm:w-20 sm:h-20" />
+        {/* Same layout as the header wordmark (name over « CENTRALE »), larger, with a capital H. */}
+        <span className="leading-none">
+          <span className="block text-4xl sm:text-5xl font-semibold tracking-tight text-ink">Hillman</span>
+          <span className="block text-[20px] sm:text-[28px] leading-none font-semibold uppercase tracking-[0.24em] sm:tracking-eyebrow text-ink-mute mt-2">{t('Centrale')}</span>
+        </span>
+      </div>
+      <LoaderCircle className="w-10 h-10 sm:w-12 sm:h-12 text-primary animate-spin" strokeWidth={2.5} aria-hidden="true" />
     </div>
   )
 }
