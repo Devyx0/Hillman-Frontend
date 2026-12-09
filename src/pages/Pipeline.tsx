@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone, Plus } from 'lucide-react'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
@@ -19,6 +19,7 @@ import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { updateLead as updateLeadApi } from '../data/actions'
 import { toast } from '../lib/toast'
+import { openCreate } from '../lib/create'
 import { cn, money, moneyShort } from '../lib/utils'
 
 /** Pipeline kanban (mockup: `V3`). Quote cards follow the store; moving one changes the quote's status. */
@@ -37,7 +38,7 @@ const STAGE_TONE: Record<ColumnId, { bar: string; edge: string; soft: string; in
 }
 const EMPTY_FILTERS: FilterValues = { rep: '', amount: '', company: '', kind: '', age: '' }
 
-export default function Pipeline() {
+export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   const { scope } = useApp()
   const navigate = useNavigate()
   const version = useStore()
@@ -129,7 +130,7 @@ export default function Pipeline() {
   if (load !== 'ready') {
     return (
       <Page wide>
-        <PageHeader title={t('Pipeline')} />
+        <PageHeader title={t('Leads')} actions={viewSwitch} />
         <div className="bg-white rounded-xl shadow-card">{load === 'loading' ? <Loading /> : <ErrorState title={t('Impossible de charger le pipeline')} onRetry={() => setAttempt((a) => a + 1)} />}</div>
       </Page>
     )
@@ -148,7 +149,18 @@ export default function Pipeline() {
 
   return (
     <Page wide>
-      <PageHeader title={viewAll ? t('Pipeline') : t('Votre pipeline')} />
+      <PageHeader
+        title={access.seesAll.leads ? t('Leads') : t('Vos leads')}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {viewSwitch}
+            <button className="btn btn-sm btn-primary" onClick={() => openCreate('lead', { company: scope !== 'all' ? scope : undefined })}>
+              <Plus className="w-4 h-4" />
+              {t('Ajouter un lead')}
+            </button>
+          </div>
+        }
+      />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">

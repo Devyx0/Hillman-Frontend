@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { HashRouter, Route, Routes, useSearchParams } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { AppProvider } from './context/AppContext'
 import { AuthProvider } from './auth/AuthContext'
 import { RequireAuth, RequirePermission } from './auth/guards'
@@ -16,8 +16,7 @@ const ClientDetail = lazy(() => import('./pages/ClientDetail'))
 const Clients = lazy(() => import('./pages/Clients'))
 const Conversations = lazy(() => import('./pages/Conversations'))
 const LeadDetail = lazy(() => import('./pages/LeadDetail'))
-const Leads = lazy(() => import('./pages/Leads'))
-const Pipeline = lazy(() => import('./pages/Pipeline'))
+const LeadsHub = lazy(() => import('./pages/LeadsHub'))
 const Portal = lazy(() => import('./pages/Portal'))
 const PortalCancellation = lazy(() => import('./pages/portal/Cancellation'))
 const PortalSignedCopy = lazy(() => import('./pages/portal/SignedCopy'))
@@ -68,9 +67,9 @@ export default function App() {
             }
           >
             <Route index element={<Today />} />
-            <Route path="leads" element={<Leads />} />
+            <Route path="leads" element={<LeadsHub />} />
             <Route path="leads/:id" element={<LeadDetail />} />
-            <Route path="pipeline" element={<Pipeline />} />
+            <Route path="pipeline" element={<Navigate to="/leads?vue=kanban" replace />} />
             <Route path="soumissions" element={<Quotes />} />
             <Route path="soumissions/:id" element={<QuoteBuilder />} />
             <Route path="clients" element={<Clients />} />

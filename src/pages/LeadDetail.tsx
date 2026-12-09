@@ -4,11 +4,11 @@ import { BadgeCheck, Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { NoAccessPage } from '../auth/guards'
-import { ComposeDrawer, MessageButton, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
+import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { ApiContactThread } from '../components/api-thread'
-import { InfoGroups, Notes, RecordHeader, RecordLayout, SideCard, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
+import { InfoGroups, Notes, RecordHeader, RecordLayout, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ComingSoon, confirmAction } from '../components/states'
-import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, StatusBadge, Tabs } from '../components/ui'
+import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, Tabs } from '../components/ui'
 import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, leadById, leadStage, threadForLead } from '../data/leads'
 import { ME, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { addAppointment, quoteById, updateLead, useStore } from '../data/store'
@@ -21,7 +21,7 @@ import { API_MODE } from '../api/config'
 import { ApiNotes } from '../components/ApiNotes'
 import * as api from '../api/endpoints'
 import { errorMessage } from '../api/http'
-import { isValidPhone } from '../api/mappers'
+import { formatPhone, isValidPhone } from '../api/mappers'
 import type { ApiLeadDetail } from '../api/types'
 import { deleteLead, updateLead as apiUpdateLead, type LeadPatch } from '../data/actions'
 import { cacheLead, roleIn } from '../data/api-sync'
@@ -265,9 +265,23 @@ export default function LeadDetail() {
     if (await confirmAction({ title: t('Marquer ce lead non qualifié?'), body: t('Il sort de la liste de suivi. Vous pourrez le réactiver.'), confirmLabel: t('Marquer non qualifié') })) setStatus(LEAD_LOST, t('Marqué non qualifié'))
   }
   const actionItems: MenuItem[] = [
-    ...(lead.phone ? [{ label: t('Appeler'), icon: Phone, hint: lead.phone, onSelect: () => void (window.location.href = telHref(lead.phone)) }] : []),
-    { label: t('Texto'), icon: MessageSquare, onSelect: () => setCompose('sms') },
-    { label: t('Courriel'), icon: Mail, onSelect: () => setCompose('email') },
+    ...(lead.phone ? [{ label: t('Appeler'), icon: Phone, hint: formatPhone(lead.phone), onSelect: () => void (window.location.href = telHref(lead.phone)) }] : []),
+    { label: t('Texto'), icon: MessageSquare, hint: lead.phone ? formatPhone(lead.phone) : undefined, onSelect: () => setCompose('sms') },
+    { label: t('Courriel'), icon: Mail, hint: lead.email || undefined, onSelect: () => setCompose('email') },
+    // Booking an estimate (or another visit once quoted) and the booked visit's reminder.
+    ...(stage >= 0
+      ? [
+          {
+            label: quote ? t('Ajouter une visite') : lead.booked ? t('Réserver une autre estimation') : t('Réserver une estimation'),
+            icon: quote ? CalendarPlus : CalendarCheck,
+            hint: lead.booked ? `${t('Estimation')} · ${t(lead.booked)}` : undefined,
+            divider: true,
+            onSelect: () => addVisit(),
+          },
+        ]
+      : []),
+    ...(lead.booked ? [{ label: t('Envoyer le rappel'), icon: CalendarClock, onSelect: () => setCompose('reminder') }] : []),
+    ...(client && access.client(client) ? [{ label: t('Fiche client : {name}', { name: fullName(client) }), icon: UserRound, divider: !lead.booked && stage < 0, onSelect: () => navigate(`/clients/${client.id}`) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, divider: true, onSelect: () => setEditing(true) }] : []),
     ...(API_MODE && can('delete') && roleIn(lead.company) === 'admin' ? [{ label: t('Supprimer le lead'), icon: Trash2, danger: true, divider: !API_MODE, onSelect: () => void removeLead() }] : []),
   ]
@@ -358,12 +372,13 @@ export default function LeadDetail() {
               ]}
             />
             <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
-            <ComposeDrawer kind={compose} ctx={ctx} onClose={() => setCompose(null)} />
+            <ComposeDrawer kind={compose} ctx={compose === 'reminder' && lead.booked ? { ...ctx, date: tIn(lang, lead.booked) } : ctx} onClose={() => setCompose(null)} />
           </>
         }
       />
 
       <RecordLayout
+        fit={tab === 'conversation'}
         left={
           <InfoGroups
             groups={[
@@ -435,6 +450,7 @@ export default function LeadDetail() {
               {
                 title: t('Demande'),
                 rows: [
+                  ...(lead.booked ? [{ icon: CalendarCheck, label: t('Estimation'), value: `${t(lead.booked)}${rep.first ? ` · ${rep.first}` : ''}` }] : []),
                   { icon: Wrench, label: t('Travaux'), value: profile ? t(profile.work) : lead.message || '—' },
                   { icon: Flame, label: t('Urgence'), value: profile ? t(profile.urgency) : '—' },
                   { icon: Wallet, label: t('Budget'), value: profile ? t(profile.budget) : '—' },
@@ -486,87 +502,10 @@ export default function LeadDetail() {
                 { value: 'notes', label: t('Notes'), icon: StickyNote },
               ]}
             />
-            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ lead_id: lead.id }} name={lead.name} company={lead.company} lang={lang} /> : <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />)}
+            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ lead_id: lead.id }} name={lead.name} company={lead.company} lang={lang} fill /> : <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />)}
             {tab === 'activite' && <Timeline items={activity} />}
             {tab === 'notes' && API_MODE && <ApiNotes subject="lead" id={lead.id} company={lead.company} />}
             {tab === 'notes' && !API_MODE && <Notes canDelete={access.canDelete} initial={lead.id === 'l3' ? [{ at: t('Hier'), by: 'Hélène Petitpas', text: t('Le CA se réunit jeudi. Demander les plans des toits.') }] : []} />}
-          </>
-        }
-        right={
-          <>
-            {quote && (
-              <SideCard title={t('Soumission')}>
-                <Link to={`/soumissions/${quote.id}`} className="block group">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold group-hover:text-primary-press inline-flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-ink-mute" />
-                      {quote.no}
-                    </p>
-                    <StatusBadge status={quote.status} />
-                  </div>
-                  <p className="text-xs text-ink-mute mt-0.5 truncate">{t(quote.workType)}</p>
-                </Link>
-                {client && access.client(client) && (
-                  <Link to={`/clients/${client.id}`} className="mt-2 text-xs font-semibold text-primary-press inline-flex items-center gap-1">
-                    <UserRound className="w-3.5 h-3.5" />
-                    {t('Fiche client : {name}', { name: fullName(client) })}
-                  </Link>
-                )}
-              </SideCard>
-            )}
-            <SideCard title={t('Prochaine étape')}>
-              {lead.booked ? (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <span className="w-10 h-10 rounded-lg bg-tone-good-soft text-tone-good-ink flex items-center justify-center">
-                      <CalendarCheck className="w-5 h-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold">{t(lead.booked)}</p>
-                      <p className="text-xs text-ink-mute">{t('Estimation')} · {rep.first}</p>
-                    </div>
-                  </div>
-                  <MessageButton kind="reminder" ctx={{ ...ctx, date: tIn(lang, lead.booked) }} label={t('Envoyer le rappel')} variant="secondary" className="w-full" />
-                  {quote && (
-                    <button onClick={addVisit} className="btn btn-sm btn-ghost w-full">
-                      <CalendarPlus className="w-4 h-4" />
-                      {t('Ajouter une visite')}
-                    </button>
-                  )}
-                </div>
-              ) : stage < 0 ? (
-                <p className="text-sm text-ink-mute">{t('Lead non qualifié : aucune action prévue.')}</p>
-              ) : (
-                <div className="space-y-2">
-                  {stage === 0 && (
-                    <button onClick={() => setStatus('Contacté', t('Marqué comme contacté'))} className="btn btn-sm btn-secondary w-full">
-                      <Phone className="w-4 h-4" />
-                      {t('Marquer comme contacté')}
-                    </button>
-                  )}
-                  {stage === 1 && (
-                    <button onClick={() => setStatus('Qualifié', t('Marqué comme qualifié'))} className="btn btn-sm btn-secondary w-full">
-                      <Check className="w-4 h-4" />
-                      {t('Marquer comme qualifié')}
-                    </button>
-                  )}
-                  <button onClick={addVisit} className="btn btn-sm btn-primary w-full">
-                    <CalendarCheck className="w-4 h-4" />
-                    {quote ? t('Ajouter une visite') : t('Réserver une estimation')}
-                  </button>
-                </div>
-              )}
-            </SideCard>
-            {lead.aiSummary && (
-              <SideCard title={t("Résumé de l'agent IA")} action={<ComingSoon />}>
-                <p className="text-sm text-ink-secondary">{t(lead.aiSummary)}</p>
-                {lead.score > 0 && (
-                  <p className="text-xs text-ink-mute mt-2">
-                    {t('Score IA')} <span className="font-semibold text-ink tnum">{lead.score}</span>/100
-                  </p>
-                )}
-              </SideCard>
-            )}
           </>
         }
       />

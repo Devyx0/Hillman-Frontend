@@ -3,7 +3,7 @@
  * the conversation views: header, stage bar, info groups, message thread,
  * composer, timeline and notes.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Ban, Bot, Check, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
@@ -647,11 +647,48 @@ export function Notes({ initial, canDelete = false }: { initial: Note[]; canDele
  * Without `right`, the center (conversation) takes the whole width beside the left column.
  * `stretch`: from lg up the center column is as tall as the left one (its last child can grow with `lg:flex-1`).
  */
-export function RecordLayout({ left, center, right, stretch }: { left: ReactNode; center: ReactNode; right?: ReactNode; stretch?: boolean }) {
+/** Smallest height of a `fit` layout: on a short window the page scrolls instead of squeezing the chat. */
+const FIT_MIN = 480
+/** The page's bottom padding (Page: md:p-8). */
+const FIT_BOTTOM = 32
+
+/**
+ * `fit` (from lg up): the layout ends at the bottom of the window — the center column's last child (the chat, with
+ * ApiContactThread `fill`) takes the height left, and the left column scrolls on its own instead of the page.
+ */
+export function RecordLayout({ left, center, right, fit }: { left: ReactNode; center: ReactNode; right?: ReactNode; fit?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number>()
+  useLayoutEffect(() => {
+    if (!fit) return setHeight(undefined)
+    const lg = window.matchMedia('(min-width: 1024px)')
+    const measure = () => {
+      const el = ref.current
+      if (!el || !lg.matches) return setHeight(undefined)
+      const top = el.getBoundingClientRect().top + window.scrollY
+      setHeight(Math.max(FIT_MIN, Math.floor(window.innerHeight - top - FIT_BOTTOM)))
+    }
+    measure()
+    // The header above can wrap (long names, more buttons): measure again when anything above moves.
+    const ro = new ResizeObserver(measure)
+    if (ref.current?.parentElement) ro.observe(ref.current.parentElement)
+    window.addEventListener('resize', measure)
+    lg.addEventListener('change', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+      lg.removeEventListener('change', measure)
+    }
+  }, [fit])
+  const fitted = fit && height !== undefined
   return (
-    <div className={cn('grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)]', right && 'xl:grid-cols-[17rem_minmax(0,1fr)_19rem]', stretch && 'lg:items-stretch')}>
-      <aside className={cn('space-y-5 min-w-0', stretch && 'lg:self-start')}>{left}</aside>
-      <div className={cn('space-y-4 min-w-0', stretch && 'lg:flex lg:flex-col lg:space-y-0 lg:gap-4')}>{center}</div>
+    <div
+      ref={ref}
+      style={fitted ? { height } : undefined}
+      className={cn('grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)]', right && 'xl:grid-cols-[17rem_minmax(0,1fr)_19rem]', fitted && 'items-stretch')}
+    >
+      <aside className={cn('space-y-5 min-w-0', fitted && 'min-h-0 overflow-y-auto nav-scroll -m-1 p-1')}>{left}</aside>
+      <div className={cn('space-y-4 min-w-0', fitted && 'min-h-0 flex flex-col space-y-0 gap-4 [&>[role=tablist]]:self-start')}>{center}</div>
       {right && <aside className="space-y-5 min-w-0 lg:col-start-2 xl:col-start-auto">{right}</aside>}
     </div>
   )

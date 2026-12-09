@@ -352,8 +352,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
     ...(callNumber ? [{ label: t('Appeler'), icon: Phone, hint: callNumber, onSelect: () => void (window.location.href = telHref(callNumber)) }] : []),
     optedOut
       ? { label: t('Texto'), icon: Ban, hint: t('Désabonné (STOP)'), disabled: true, onSelect: () => {} }
-      : { label: t('Texto'), icon: MessageSquare, onSelect: () => setCompose('sms') },
-    { label: t('Courriel'), icon: Mail, onSelect: () => setCompose('email') },
+      : { label: t('Texto'), icon: MessageSquare, hint: textPhone || undefined, onSelect: () => setCompose('sms') },
+    { label: t('Courriel'), icon: Mail, hint: client.email || undefined, onSelect: () => setCompose('email') },
     { label: t('Planifier un rendez-vous'), icon: CalendarDays, divider: true, onSelect: () => navigate(API_MODE && !open[0] ? '/agenda' : `/agenda?nouveau=${open[0]?.id ?? 'q64320'}`) },
     ...(API_MODE ? [{ label: t('Enregistrer un consentement'), icon: ShieldCheck, divider: true, onSelect: () => setAddingConsent(true) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
@@ -425,7 +425,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         ))}
       </div>
       <RecordLayout
-        stretch={tab === 'conversation'}
+        fit={tab === 'conversation'}
         left={
           <>
           <InfoGroups
