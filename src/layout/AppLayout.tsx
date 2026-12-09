@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Columns3, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { Bell, BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
 import { inScope, useApp, type Scope } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -35,7 +35,6 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
     items: [
       { name: "Aujourd'hui", href: '/', icon: Sun },
       { name: 'Leads', href: '/leads', icon: Inbox },
-      { name: 'Pipeline', href: '/pipeline', icon: Columns3 },
       { name: 'Soumissions', href: '/soumissions', icon: FilePenLine },
       { name: 'Clients', href: '/clients', icon: Users },
       { name: 'Conversations', href: '/conversations', icon: MessagesSquare },

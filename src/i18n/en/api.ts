@@ -565,4 +565,7 @@ export const apiEn: Record<string, string> = {
   'Vue Groupe Hillman (toutes les compagnies)': 'Groupe Hillman view (all companies)',
   'Administrateur · accès à tous les comptes': 'Administrator · access to all accounts',
   'Même téléphone, courriel ou adresse. Un client peut être servi par plusieurs compagnies : ouvrez la fiche existante plutôt que de créer un doublon.': 'Same phone, email or address. A client can be served by several companies: open the existing record instead of creating a duplicate.',
+  // Leads tab (list / kanban) and lead actions
+  Kanban: 'Kanban',
+  'Réserver une autre estimation': 'Book another estimate',
 }

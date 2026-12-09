@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Play, Plus, Search, Tags, Trash2, UserCog, Workflow, X, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, ExternalLink, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Play, Plus, Search, Tags, Trash2, UserCog, Workflow, X, Zap } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
@@ -467,7 +467,7 @@ export default function Quotes() {
           </Empty>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className={cn('w-full', costs ? 'min-w-[1330px]' : 'min-w-[1250px]')}>
+            <table className={cn('w-full', costs ? 'min-w-[1120px]' : 'min-w-[1040px]')}>
               <thead className="bg-sand/60 border-b border-hairline">
                 <tr>
                   <th className="th px-2.5 w-10">
@@ -484,7 +484,9 @@ export default function Quotes() {
                   {sortHead('status', t('Statut'))}
                   {sortHead('views', t('Vues'))}
                   {sortHead('next', t('Suivi'))}
-                  <th className="th px-2.5 w-0">
+                  {/* Pinned to the right edge: text, e-mail and open stay in view when the table scrolls sideways. */}
+                  <th className="th px-2.5 w-0 sticky right-0 z-[1] bg-white shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">
+                    <span className="absolute inset-0 bg-sand/60 pointer-events-none" aria-hidden />
                     <span className="sr-only">{t('Actions')}</span>
                   </th>
                 </tr>
@@ -506,12 +508,12 @@ export default function Quotes() {
                         <div className="flex items-center gap-2 min-w-0">
                           <Avatar name={clientName(q)} size="sm" />
                           <div className="min-w-0">
-                        <p className="font-semibold text-ink truncate max-w-[190px]">{clientName(q)}</p>
+                        <p className="font-semibold text-ink truncate max-w-[160px]">{clientName(q)}</p>
                         {(() => {
                           const c = clientById(q.clientId)
                           const address = [c ? [c.no, c.street].filter(Boolean).join(' ') : '', c?.city || q.city].filter(Boolean).join(', ')
                           return address ? (
-                            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="block text-2xs text-ink-mute hover:text-primary-press hover:underline truncate max-w-[190px]" title={t('Ouvrir dans Google Maps')}>
+                            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="block text-2xs text-ink-mute hover:text-primary-press hover:underline truncate max-w-[160px]" title={t('Ouvrir dans Google Maps')}>
                               {address}
                             </a>
                           ) : null
@@ -560,11 +562,11 @@ export default function Quotes() {
                       <td className="td px-2.5 text-xs whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <div className="min-w-0">
-                            {fu.manual && <p className="text-ink font-semibold truncate max-w-[170px]">{fu.manual}</p>}
+                            {fu.manual && <p className="text-ink font-semibold truncate max-w-[88px]" title={fu.manual}>{fu.manual}</p>}
                             <p className={cn('inline-flex items-center gap-1.5', fu.kind === 'next' ? 'text-ink-mute' : fu.kind === 'paused' ? 'text-tone-warn-ink font-semibold' : 'text-ink-faint', fu.manual && 'text-2xs')} title={fu.date ? t('Prévue le {date}', { date: shortDate(fu.date) }) : undefined}>
                               {fu.auto && <Zap className="w-3 h-3 text-primary-press shrink-0" aria-label={t('automatique')} />}
                               {fu.kind === 'paused' && <Pause className="w-3 h-3 shrink-0" />}
-                              <span className="truncate max-w-[160px]">{fu.label}</span>
+                              <span className="truncate max-w-[88px]" title={fu.label}>{fu.label}</span>
                             </p>
                           </div>
                           {fu.pausable && (
@@ -582,8 +584,9 @@ export default function Quotes() {
                           )}
                         </div>
                       </td>
-                      <td className="td px-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
+                      <td className="td px-2.5 pr-3 sticky right-0 z-[1] bg-white shadow-[inset_0_1px_0_var(--color-hairline),-8px_0_8px_-8px_rgba(0,0,0,0.12)]" onClick={(e) => e.stopPropagation()}>
+                        <span className={cn('absolute inset-0 pointer-events-none transition-colors', selected.has(q.id) ? 'bg-primary-wash' : 'group-hover:bg-sand/60')} aria-hidden />
+                        <div className="relative flex items-center gap-0.5">
                           <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Envoyer un texto')} onClick={() => setCompose({ kind: 'sms', ctx: ctxFor(q) })}>
                             <MessageSquare className="w-4 h-4" />
                           </button>
@@ -591,7 +594,7 @@ export default function Quotes() {
                             <Mail className="w-4 h-4" />
                           </button>
                           <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Ouvrir')} onClick={() => navigate(`/soumissions/${q.id}`)}>
-                            <ArrowUpRight className="w-4 h-4" />
+                            <ExternalLink className="w-4 h-4" />
                           </button>
                         </div>
                       </td>

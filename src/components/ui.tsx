@@ -1,5 +1,5 @@
 import { useEffect, type ComponentType, type ReactNode } from 'react'
-import { ArrowUpRight, Bot, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
+import { Bot, ExternalLink, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { COMPANY_NAMES, STATUS_TONE, companyById, repById, type CompanyId, type Tone } from '../data/mock'
 import { getLang, locale, t } from '../i18n'
@@ -220,7 +220,7 @@ export function RecordLink({ to, children, className, title }: { to?: string; ch
   return (
     <Link to={to} title={title} className={cn('group inline-flex items-center gap-[0.2em] min-w-0 max-w-full hover:text-primary-press', className)}>
       <span className="truncate group-hover:underline underline-offset-4 decoration-from-font">{children}</span>
-      <ArrowUpRight className="w-[0.8em] h-[0.8em] shrink-0 text-ink-mute group-hover:text-primary-press" strokeWidth={2.25} aria-hidden />
+      <ExternalLink className="w-[0.8em] h-[0.8em] shrink-0 text-ink-mute group-hover:text-primary-press" aria-hidden />
     </Link>
   )
 }

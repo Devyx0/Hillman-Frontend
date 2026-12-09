@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Plus, Search } from 'lucide-react'
 import { LeadFilterChips, LeadFilters } from '../components/lead-filters'
@@ -27,7 +27,7 @@ type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null
 /** Leads inbox (mockup: `C3`). */
 const PAGE_SIZE = 50
 
-export default function Leads() {
+export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
   const version = useStore()
   const { scope } = useApp()
   const access = useAccess()
@@ -108,15 +108,18 @@ export default function Leads() {
   }
 
   return (
-    <Page>
+    <Page wide>
       <PageHeader
         title={access.seesAll.leads ? t('Leads') : t('Vos leads')}
         subtitle={access.seesAll.leads ? undefined : t('Les leads qui vous sont assignés')}
         actions={
-          <button className="btn btn-sm btn-primary" onClick={() => openCreate('lead', { company: scope !== 'all' ? scope : undefined })}>
-            <Plus className="w-4 h-4" />
-            {t('Ajouter un lead')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {viewSwitch}
+            <button className="btn btn-sm btn-primary" onClick={() => openCreate('lead', { company: scope !== 'all' ? scope : undefined })}>
+              <Plus className="w-4 h-4" />
+              {t('Ajouter un lead')}
+            </button>
+          </div>
         }
       />
       <div className="flex flex-col md:flex-row md:items-center gap-3">
