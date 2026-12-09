@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from '../data/store'
-import type { CompanyId } from '../data/mock'
+import { isHiddenCompany, type CompanyId } from '../data/mock'
 import { API_MODE } from '../api/config'
 import { getMe } from '../api/endpoints'
 import { getSession, onSessionChange, signInWithPassword, signOut } from '../api/auth'
@@ -76,7 +76,7 @@ function accountFromMe(me: MeResponse): Account {
     name: `${me.user.first_name} ${me.user.last_name}`.trim() || me.user.email || '—',
     email: me.user.email ?? getSession()?.email ?? '',
     role: ROLE_OF[top] ?? 'rep',
-    companies: me.memberships.map((m) => m.slug as CompanyId).filter((s, i, all) => KNOWN.includes(s) && all.indexOf(s) === i),
+    companies: me.memberships.map((m) => m.slug as CompanyId).filter((s, i, all) => KNOWN.includes(s) && !isHiddenCompany(s) && all.indexOf(s) === i),
     status: 'actif',
   }
 }

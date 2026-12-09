@@ -6,6 +6,7 @@ import { cn, money, pct } from '../../lib/utils'
 import { TARGET_MARGIN } from '../../data/quote-builder'
 import { BuilderSection } from '../../components/quote-shared'
 import type { Builder } from './useQuoteBuilder'
+import { NumberInput } from '../../components/number-input'
 
 const NUM_INPUT = 'h-8 px-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary'
 
@@ -19,7 +20,7 @@ export function ListMode({ b }: { b: Builder }) {
         <span className="flex-1" />
         <div className="relative w-full sm:w-56">
           <Search className="w-3.5 h-3.5 text-ink-mute absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input value={listFilter} onChange={(e) => b.setListFilter(e.target.value)} placeholder={t('Filtrer…')} className="form-input h-8 pl-8 text-sm" aria-label={t('Filtrer les items du catalogue')} />
+          <input value={listFilter} onChange={(e) => b.setListFilter(e.target.value)} placeholder={t('Rechercher…')} className="form-input h-8 pl-8 text-sm" aria-label={t('Filtrer les items du catalogue')} />
         </div>
       </div>
       <div className="overflow-x-auto -mx-5 px-5">
@@ -49,13 +50,13 @@ export function ListMode({ b }: { b: Builder }) {
                       {t(l.item)} <span className="text-2xs text-ink-faint">/ {t(l.unit)}</span>
                     </td>
                     <td className="py-1 text-right">
-                      <input type="number" min={0} value={l.qty || ''} placeholder="0" onChange={(e) => update(i, 'qty', Number(e.target.value))} className={cn('w-16 h-8 px-2 rounded-md border text-right tnum text-sm focus:outline-none focus:border-primary', l.qty > 0 ? 'border-primary bg-primary-wash' : 'border-hairline-input')} aria-label={t('Quantité {item}', { item: t(l.item) })} />
+                      <NumberInput type="number" min={0} value={l.qty || ''} placeholder="0" onChange={(e) => update(i, 'qty', Number(e.target.value))} className={cn('w-16 h-8 px-2 rounded-md border text-right tnum text-sm focus:outline-none focus:border-primary', l.qty > 0 ? 'border-primary bg-primary-wash' : 'border-hairline-input')} aria-label={t('Quantité {item}', { item: t(l.item) })} />
                     </td>
                     <td className="py-1 text-right">
-                      <input type="number" min={0} step="0.01" value={l.sell} onChange={(e) => update(i, 'sell', Number(e.target.value))} className={cn('w-20', NUM_INPUT)} aria-label={t('Vendant {item}', { item: t(l.item) })} />
+                      <NumberInput type="number" min={0} value={l.sell} onChange={(e) => update(i, 'sell', Number(e.target.value))} className={cn('w-20', NUM_INPUT)} aria-label={t('Vendant {item}', { item: t(l.item) })} />
                     </td>
                     <td className="py-1 text-right">
-                      <input type="number" min={0} step="0.01" value={l.cost} onChange={(e) => update(i, 'cost', Number(e.target.value))} className="w-20 h-8 px-2 rounded-md border border-hairline-input text-right tnum text-sm text-ink-mute focus:outline-none focus:border-primary" aria-label={t('Coûtant {item}', { item: t(l.item) })} />
+                      <NumberInput type="number" min={0} value={l.cost} onChange={(e) => update(i, 'cost', Number(e.target.value))} className="w-20 h-8 px-2 rounded-md border border-hairline-input text-right tnum text-sm text-ink-mute focus:outline-none focus:border-primary" aria-label={t('Coûtant {item}', { item: t(l.item) })} />
                     </td>
                     <td className="py-1 text-right tnum font-semibold">{l.qty > 0 ? money(l.qty * l.sell, false) : <span className="text-ink-faint">—</span>}</td>
                   </tr>
@@ -123,7 +124,7 @@ export function StandardMode({ b }: { b: Builder }) {
                       <td className="py-1 pr-2 text-ink-secondary">{t(l.item)}</td>
                       <td className="py-1.5 text-right">
                         <span className="inline-flex items-center gap-1.5">
-                          <input type="number" value={l.qty} min={0} onChange={(e) => b.setCosts((prev) => prev.map((x, k) => (k === i ? { ...x, qty: Number(e.target.value) } : x)))} className={cn('w-16', NUM_INPUT)} aria-label={t('Quantité {item}', { item: t(l.item) })} />
+                          <NumberInput type="number" value={l.qty} min={0} onChange={(e) => b.setCosts((prev) => prev.map((x, k) => (k === i ? { ...x, qty: Number(e.target.value) } : x)))} className={cn('w-16', NUM_INPUT)} aria-label={t('Quantité {item}', { item: t(l.item) })} />
                           <span className="text-2xs text-ink-mute w-10 text-left">{t(l.unit)}</span>
                         </span>
                       </td>
@@ -214,10 +215,7 @@ export function ActualProfit({ b }: { b: Builder }) {
         <div className="px-4 pb-4 grid lg:grid-cols-[minmax(0,1fr)_260px] gap-5 border-t border-hairline pt-4">
           <div className="space-y-3 min-w-0">
             <Field label={t('Montant final')}>
-              <div className="relative">
-                <input type="number" value={actuals.final || ''} placeholder={String(Math.round(b.subtotal))} onChange={(e) => setActuals({ ...actuals, final: Number(e.target.value) })} className="form-input pr-8 tnum" />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-mute">$</span>
-              </div>
+              <NumberInput type="number" value={actuals.final || ''} placeholder={String(Math.round(b.subtotal))} onChange={(e) => setActuals({ ...actuals, final: Number(e.target.value) })} className="form-input tnum" wrapClassName="flex w-full" suffix="$" />
             </Field>
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -232,7 +230,7 @@ export function ActualProfit({ b }: { b: Builder }) {
                   <div key={inv.id} className="flex items-center gap-2 px-3 py-1.5">
                     <input value={inv.label} onChange={(e) => setActuals({ ...actuals, invoices: actuals.invoices.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)) })} className="flex-1 min-w-0 h-8 px-2 text-sm rounded-md border border-transparent hover:border-hairline-input focus:border-primary focus:outline-none" aria-label={t('Libellé facture {n}', { n: i + 1 })} />
                     <span className="text-xs text-tone-critical-ink">−</span>
-                    <input type="number" value={inv.amount || ''} onChange={(e) => setActuals({ ...actuals, invoices: actuals.invoices.map((x, k) => (k === i ? { ...x, amount: Number(e.target.value) } : x)) })} className={cn('w-24', NUM_INPUT)} aria-label={t('Montant facture {n}', { n: i + 1 })} />
+                    <NumberInput type="number" value={inv.amount || ''} onChange={(e) => setActuals({ ...actuals, invoices: actuals.invoices.map((x, k) => (k === i ? { ...x, amount: Number(e.target.value) } : x)) })} className={cn('w-24', NUM_INPUT)} aria-label={t('Montant facture {n}', { n: i + 1 })} />
                     <button onClick={() => setActuals({ ...actuals, invoices: actuals.invoices.filter((_, k) => k !== i) })} className="p-1.5 rounded-md text-ink-faint hover:text-tone-critical-ink hover:bg-tone-critical-soft" aria-label={t('Retirer la facture')}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -243,10 +241,7 @@ export function ActualProfit({ b }: { b: Builder }) {
             <div className="grid grid-cols-3 gap-3">
               {ACTUAL_FIELDS.map(([key, label]) => (
                 <Field key={key} label={t(label)}>
-                  <div className="relative">
-                    <input type="number" value={actuals[key] || ''} onChange={(e) => setActuals({ ...actuals, [key]: Number(e.target.value) })} className="form-input pr-7 tnum" />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-mute">$</span>
-                  </div>
+                  <NumberInput type="number" value={actuals[key] || ''} onChange={(e) => setActuals({ ...actuals, [key]: Number(e.target.value) })} className="form-input tnum" wrapClassName="flex w-full" suffix="$" />
                 </Field>
               ))}
             </div>

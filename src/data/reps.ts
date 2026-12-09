@@ -4,7 +4,7 @@
  */
 import { API_MODE } from '../api/config'
 import { repsOf } from './api-sync'
-import { REPS, type CompanyId, type Rep } from './mock'
+import { COMPANIES, REPS, type CompanyId, type Rep } from './mock'
 
 export function companyReps(company: CompanyId | undefined): Rep[] {
   if (!company) return []
@@ -16,7 +16,7 @@ export function scopeReps(scope: CompanyId | 'all'): Rep[] {
   if (!API_MODE) return REPS.filter((r) => r.company !== 'all' && (scope === 'all' || r.company === scope))
   const ids = new Set<string>()
   const out: Rep[] = []
-  for (const c of scope === 'all' ? (['toit', 'sg', 'reno'] as CompanyId[]) : [scope])
+  for (const c of scope === 'all' ? COMPANIES.map((x) => x.id) : [scope])
     for (const r of repsOf(c))
       if (!ids.has(r.id)) {
         ids.add(r.id)

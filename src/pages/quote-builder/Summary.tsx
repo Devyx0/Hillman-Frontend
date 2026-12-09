@@ -8,7 +8,7 @@ export function SummaryRail({ b }: { b: Builder }) {
   const { marginPct, profit, target } = b
   const onTarget = marginPct >= target
   return (
-    <aside className="xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto nav-scroll space-y-4 xl:pb-2">
+    <aside className="xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto nav-scroll space-y-4 xl:pb-2">
       <div className="bg-white rounded-xl shadow-card overflow-hidden">
         <div className="p-5 space-y-2 text-sm">
           {b.pricing.caaDiscount > 0 && (

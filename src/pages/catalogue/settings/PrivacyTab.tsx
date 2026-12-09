@@ -12,6 +12,7 @@ import { cn } from '../../../lib/utils'
 import { locale, t } from '../../../i18n'
 import { logChange } from './data'
 import { TODAY, addDays } from './shared'
+import { Pagination, usePagination } from '../../../components/pagination'
 
 const KIND_LABEL: Record<DataRequest['kind'], string> = { acces: 'Accès', rectification: 'Rectification', suppression: 'Suppression' }
 const STATUS_LABEL: Record<DataRequest['status'], string> = { nouvelle: 'Nouvelle', en_cours: 'En cours', traitee: 'Traitée' }
@@ -26,6 +27,7 @@ export function PrivacyTab() {
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState<'open' | 'all'>('open')
   const requests = DATA_REQUESTS.filter((r) => filter === 'all' || r.status !== 'traitee').sort((a, b) => a.due.localeCompare(b.due))
+  const requestsPages = usePagination(requests, String(filter))
   const overdue = DATA_REQUESTS.filter((r) => r.status !== 'traitee' && r.due < TODAY).length
 
   const save = () => {
@@ -113,7 +115,7 @@ export function PrivacyTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {requests.map((r) => {
+                {requestsPages.items.map((r) => {
                   const left = daysBetween(TODAY, r.due)
                   const late = r.status !== 'traitee' && left < 0
                   return (
@@ -146,6 +148,7 @@ export function PrivacyTab() {
             </table>
           </div>
         )}
+        <Pagination {...requestsPages.pager} />
       </Card>
       <NewRequestDrawer open={adding} onClose={() => setAdding(false)} me={me} />
     </div>

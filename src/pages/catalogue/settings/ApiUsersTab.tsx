@@ -14,11 +14,12 @@ import { useAuth } from '../../../auth/AuthContext'
 import { Badge, Card, Drawer, Empty, Field } from '../../../components/ui'
 import { ErrorState, Notice, SkeletonRows, confirmAction } from '../../../components/states'
 import { REF, companyUuid, refreshReps } from '../../../data/api-sync'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { locale, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
 import { normalize } from '../../../lib/utils'
 import { Dropdown } from '../../../components/dropdown'
+import { Pagination, usePagination } from '../../../components/pagination'
 
 const ROLES: [MembershipRole, string][] = [
   ['representative', 'Représentant'],
@@ -53,6 +54,10 @@ export function ApiUsersTab() {
     }
   }, [company, attempt])
 
+  // Before the early return below: hooks run on every render.
+  const q = normalize(query.trim())
+  const rows = state.users.filter((u) => !q || normalize(`${u.first_name} ${u.last_name} ${u.email ?? ''}`).includes(q))
+  const rowsPages = usePagination(rows, String(q))
   if (!adminCompanies.length || !company) return <Notice tone="info">{t('Seuls les administrateurs gèrent les utilisateurs.')}</Notice>
 
   const replace = (u: ApiCompanyUser) => setState((s) => ({ ...s, users: s.users.map((x) => (x.user_id === u.user_id ? u : x)) }))
@@ -85,8 +90,6 @@ export function ApiUsersTab() {
     await change(u, { is_active: !u.is_active }, u.is_active ? t('{name} est désactivé', { name }) : t('{name} est réactivé', { name }))
   }
 
-  const q = normalize(query.trim())
-  const rows = state.users.filter((u) => !q || normalize(`${u.first_name} ${u.last_name} ${u.email ?? ''}`).includes(q))
 
   return (
     <div className="space-y-4">
@@ -113,7 +116,7 @@ export function ApiUsersTab() {
           )}
           <label className="relative flex-1 min-w-[10rem]">
             <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input className="form-input h-8 pl-8" placeholder={t('Rechercher (nom ou courriel)')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher un utilisateur')} />
+            <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher un utilisateur')} />
           </label>
         </div>
         {state.status === 'loading' && <SkeletonRows rows={4} />}
@@ -131,7 +134,7 @@ export function ApiUsersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {rows.map((u) => {
+                {rowsPages.items.map((u) => {
                   const self = u.user_id === user?.id
                   const busy = busyId === u.user_id
                   return (
@@ -190,6 +193,7 @@ export function ApiUsersTab() {
             </table>
           </div>
         )}
+        <Pagination {...rowsPages.pager} />
       </Card>
       <Notice tone="info">{t('Les représentants sont les vendeurs : seuls eux peuvent être responsables d’un lead ou d’une soumission. Administrateurs et coordination ne vendent pas.')}</Notice>
       {inviting && (
@@ -211,7 +215,7 @@ function InviteDrawer({ company, onClose, onInvited }: { company: CompanyId; onC
   const [f, setF] = useState({ email: '', first: '', last: '', role: 'representative' as MembershipRole })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const companyName = COMPANIES.find((c) => c.id === company)?.name ?? ''
+  const companyName = ALL_COMPANIES.find((c) => c.id === company)?.name ?? ''
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()

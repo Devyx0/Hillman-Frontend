@@ -45,7 +45,7 @@ function MockSecurityTab() {
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-hairline">
           <label className="relative flex-1 min-w-[10rem]">
             <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input className="form-input h-8 pl-8" placeholder={t('Rechercher (ex. H64320)')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher dans le journal')} />
+            <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher dans le journal')} />
           </label>
           <Select value={who} onChange={setWho} className="w-48" options={[{ value: 'all', label: t('Tout le monde') }, ...people.map((p) => ({ value: p, label: p }))]} />
           <Select<'all' | ChangeArea> value={area} onChange={setArea} searchable={false} className="w-40" options={[{ value: 'all', label: t('Toutes les sections') }, ...(Object.keys(AREA_LABEL) as ChangeArea[]).map((a) => ({ value: a, label: t(AREA_LABEL[a]) }))]} />

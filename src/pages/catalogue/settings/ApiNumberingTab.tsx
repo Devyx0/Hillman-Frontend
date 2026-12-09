@@ -11,7 +11,7 @@ import type { QuoteNumbering } from '../../../api/types'
 import { Card, Field } from '../../../components/ui'
 import { ErrorState, Loading, Notice } from '../../../components/states'
 import { REF, applyCompanySettings, companyUuid, roleIn } from '../../../data/api-sync'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
 import { t } from '../../../i18n'
@@ -122,7 +122,7 @@ function PrefixCard({ company, next }: { company: CompanyId; next: number }) {
   // Same rule as the API: 1 to 3 letters, or none.
   const error = p && !/^[A-Z]{1,3}$/.test(p) ? t('Préfixe : 1 à 3 lettres.') : ''
   const dirty = p !== current
-  const name = COMPANIES.find((c) => c.id === company)!.name
+  const name = ALL_COMPANIES.find((c) => c.id === company)!.name
 
   const save = async () => {
     setSaving(true)

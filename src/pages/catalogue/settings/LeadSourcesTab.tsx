@@ -6,7 +6,7 @@ import { Badge, Card, Empty, Field } from '../../../components/ui'
 import { Select } from '../../../components/filters'
 import { Notice, confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
-import { COMPANIES, LEADS, type CompanyId } from '../../../data/mock'
+import { COMPANIES, LEADS, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { CONNECTIONS, LEAD_SOURCES, removeLeadSource, saveConnections, saveLeadSource, type LeadSource } from '../../../data/settings'
 import { addLead, request, useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
@@ -100,7 +100,7 @@ function SourcesCard() {
         <p className="text-xs text-ink-mute flex-1 min-w-[14rem]">{t('Proposées dans les fiches lead et client. Une source désactivée reste sur les anciens leads.')}</p>
         <label className="relative w-full sm:w-56">
           <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input className="form-input h-8 pl-8" placeholder={t('Rechercher')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
+          <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
         </label>
       </div>
       {rows.length === 0 ? (
@@ -242,7 +242,7 @@ export function GoogleCard({ company }: { company: CompanyId }) {
   const gbp = GOOGLE_BUSINESS[company]
   const mapping = INTAKE_MAPPING[company]
   const [busy, setBusy] = useState<'ads' | 'gbp' | null>(null)
-  const name = COMPANIES.find((c) => c.id === company)!.name
+  const name = ALL_COMPANIES.find((c) => c.id === company)!.name
 
   const connect = async (what: 'ads' | 'gbp') => {
     setBusy(what)

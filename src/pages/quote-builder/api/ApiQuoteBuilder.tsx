@@ -2,9 +2,10 @@
  * Quote editor with the backend (route `soumissions/:id` in API mode). The quote is loaded with GET /quotes/:id
  * and every section saves through its endpoint; totals, taxes and margins always come from the server.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Copy, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CircleDollarSign, Copy, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, X } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { OPEN_API_STATUSES, REFUSAL_FR, toNum } from '../../../api/mappers'
@@ -12,7 +13,7 @@ import { useAuth } from '../../../auth/AuthContext'
 import { useAccess } from '../../../auth/access'
 import { StatusPicker } from '../../../components/quote-shared'
 import { ErrorState, NoAccess, confirmAction } from '../../../components/states'
-import { CompanyBadge, Empty, Page, RepAvatar, type Icon } from '../../../components/ui'
+import { CompanyBadge, Empty, Page, RecordLink, RepAvatar, type Icon } from '../../../components/ui'
 import { deleteQuotes, duplicateQuote } from '../../../data/actions'
 import { clientById, fullName, repById } from '../../../data/mock'
 import { quoteById, useStore } from '../../../data/store'
@@ -32,7 +33,7 @@ import { ActualProfit } from '../CoutantsSection'
 import { Attachments, CaaOption, PaymentSchedule, TierOptions } from '../PrixSections'
 import { WorkOrderNoteField } from '../WorkOrderNoteField'
 import { EnvoiSection } from '../EnvoiSection'
-import { PaymentsSection, SuiviSection } from '../SuiviSection'
+import { Payments, SuiviSection } from '../SuiviSection'
 
 type S = ApiQuoteState & { quote: NonNullable<ApiQuoteState['quote']> }
 
@@ -83,7 +84,7 @@ export default function ApiQuoteBuilder({ id }: { id: string }) {
   return <Editor s={state as S} />
 }
 
-type TabId = 'details' | 'travaux' | 'prix' | 'fichiers' | 'envoi' | 'suivi' | 'paiements' | 'journal'
+type TabId = 'details' | 'travaux' | 'prix' | 'fichiers' | 'envoi' | 'suivi' | 'journal'
 
 /** The quote is long: one tab per stage of the work. The tab is kept in the URL (`?onglet=`). */
 const TABS: { id: TabId; label: string; hint: string }[] = [
@@ -93,7 +94,6 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
   { id: 'fichiers', label: 'Notes et fichiers', hint: 'Notes, photos, pièces jointes' },
   { id: 'envoi', label: 'Envoi', hint: 'PDF et envoi au client' },
   { id: 'suivi', label: 'Suivi', hint: 'Décision et relances' },
-  { id: 'paiements', label: 'Paiements', hint: 'Paiements reçus et profit réel' },
   { id: 'journal', label: 'Journal des modifications', hint: 'Qui a changé quoi, et quand' },
 ]
 
@@ -103,6 +103,7 @@ function Editor({ s }: { s: S }) {
   // schedule, real profit, work-order note, attachments, follow-up decision and payments). It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
+  const [paying, setPaying] = useState(false)
   const company = b.quote.company
   const [params, setParams] = useSearchParams()
   // The change log is for admins (as before, when it sat under « Suivi »).
@@ -238,11 +239,11 @@ function Editor({ s }: { s: S }) {
             </>,
           )}
           {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} />)}
-          {panel('paiements', <PaymentsSection b={b} />)}
           {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
-        <Summary s={s} />
+        <Summary s={s} onRecordPayment={() => setPaying(true)} />
       </div>
+      {paying && <PaymentDialog b={b} onClose={() => setPaying(false)} />}
       {/* Message drafts opened from the original sections (Envoi, Suivi). */}
       <ComposeDrawer kind={b.composeKind} ctx={b.msgCtx} onClose={() => b.setComposeKind(null)} />
       {/* Phones and tablets: the total stays in view, and the next tab is one tap away. */}
@@ -251,6 +252,9 @@ function Editor({ s }: { s: S }) {
           <p className="text-2xs text-ink-mute leading-tight">{t('Total taxes incluses')}</p>
           <p className="font-semibold tnum text-ink">{money(toNum(quote.totals.total))}</p>
         </div>
+        <button className="btn btn-sm btn-secondary" onClick={() => setPaying(true)} aria-label={t('Enregistrer un paiement')} title={t('Enregistrer un paiement')}>
+          <CircleDollarSign className="w-4 h-4" />
+        </button>
         {TAB_IDS.indexOf(tab) < TAB_IDS.length - 1 && (
           <button className="btn btn-sm btn-secondary" onClick={() => setTab(TAB_IDS[TAB_IDS.indexOf(tab) + 1])}>
             {t(tabs[TAB_IDS.indexOf(tab) + 1].label)}
@@ -314,19 +318,13 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-ink break-words min-w-0">
               {client ? (
-                <Link to={`/clients/${client.id}`} className="hover:underline underline-offset-4">
+                <RecordLink to={`/clients/${client.id}`} title={t('Ouvrir la fiche client')} className="whitespace-normal">
                   {client.company ?? fullName(client)}
-                </Link>
+                </RecordLink>
               ) : (
                 '—'
               )}
             </h1>
-            {client && (
-              <Link to={`/clients/${client.id}`} className="btn btn-xs btn-secondary shrink-0 tracking-normal">
-                <UserRound className="w-3.5 h-3.5" />
-                {t('Voir le client')}
-              </Link>
-            )}
           </div>
           <p className="text-sm md:text-md text-ink-secondary -mt-1">
             {[quote.work_type ? t(quote.work_type.name) : '', quote.work_summary].filter(Boolean).join(' · ')}
@@ -420,7 +418,7 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
   )
 }
 
-function Summary({ s }: { s: S }) {
+function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) {
   const { quote, costView } = s
   const open = OPEN_API_STATUSES.includes(quote.status)
   const rows: [string, string][] = [
@@ -457,6 +455,10 @@ function Summary({ s }: { s: S }) {
           </div>
         )}
       </div>
+      <button className="btn btn-md btn-primary w-full" onClick={onRecordPayment}>
+        <CircleDollarSign className="w-4 h-4" />
+        {t('Enregistrer un paiement')}
+      </button>
       <div className="bg-white rounded-xl shadow-card p-5 space-y-2 text-sm">
         <p className="label-caps">{t('Suivi')}</p>
         {quote.first_sent_at && <p className="text-ink-secondary">{t('Envoyée le {date}', { date: longDate(quote.first_sent_at) })}</p>}
@@ -477,5 +479,37 @@ function Summary({ s }: { s: S }) {
         {!open && !quote.accepted_at && !quote.refused_at && <p className="text-ink-mute">{t('Soumission fermée')}</p>}
       </div>
     </aside>
+  )
+}
+
+/** « Enregistrer un paiement »: the payment schedule, the payments received and the form, over the quote. */
+function PaymentDialog({ b, onClose }: { b: Builder; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="payment-dialog-title">
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+      <div className="relative w-full sm:max-w-2xl bg-white rounded-t-xl sm:rounded-xl shadow-float p-5 menu-in max-h-[92vh] overflow-y-auto space-y-4">
+        <header className="flex items-start gap-3">
+          <CircleDollarSign className="w-5 h-5 mt-0.5 text-ink-mute shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h3 id="payment-dialog-title" className="text-md font-semibold text-ink">
+              {t('Enregistrer un paiement')}
+            </h3>
+            <p className="text-xs text-ink-mute mt-0.5 tnum">
+              {b.quote.no} · {t('Total {amount}', { amount: money(b.total) })}
+            </p>
+          </div>
+          <button className="btn btn-sm btn-ghost px-2" onClick={onClose} aria-label={t('Fermer')}>
+            <X className="w-4 h-4" />
+          </button>
+        </header>
+        <Payments b={b} bare />
+      </div>
+    </div>,
+    document.body,
   )
 }

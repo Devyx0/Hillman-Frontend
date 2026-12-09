@@ -13,7 +13,7 @@ import { useAuth } from '../../../auth/AuthContext'
 import { Card, CompanyLogo, Field } from '../../../components/ui'
 import { ErrorState, Loading, Notice, confirmAction } from '../../../components/states'
 import { applyCompanySettings, companyUuid, isCostViewer, roleIn } from '../../../data/api-sync'
-import { COMPANIES, type CompanyId } from '../../../data/mock'
+import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
@@ -216,7 +216,7 @@ export function ApiCompaniesTab() {
   }, [id, attempt])
 
   if (!id) return <Notice tone="info">{t('Aucune compagnie accessible.')}</Notice>
-  const company = COMPANIES.find((c) => c.id === id)!
+  const company = ALL_COMPANIES.find((c) => c.id === id)!
   const canEdit = roleIn(id) === 'admin'
   const showMargin = isCostViewer(id) && load.status === 'ready' && 'target_margin_pct' in load.settings
   const localDirty = JSON.stringify(local) !== JSON.stringify(localOf(id))

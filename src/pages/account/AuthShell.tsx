@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Eye, EyeOff, X } from 'lucide-react'
 import { Wordmark } from '../../components/ui'
+import { COMPANIES } from '../../data/mock'
 import { passwordChecks } from '../../auth/session'
 import { t } from '../../i18n'
 import { LanguageSwitch } from '../../i18n/LanguageProvider'
@@ -9,7 +10,7 @@ import { cn } from '../../lib/utils'
 /** Full-screen frame for the signed-out pages (sign-in, invitation, password reset). */
 export function AuthShell({ title, subtitle, children, aside }: { title: ReactNode; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="min-h-screen bg-sand font-sans flex flex-col">
+    <div className="min-h-dvh bg-sand font-sans flex flex-col">
       <header className="h-16 px-4 md:px-8 flex items-center justify-between">
         <Wordmark />
         <LanguageSwitch />
@@ -24,7 +25,7 @@ export function AuthShell({ title, subtitle, children, aside }: { title: ReactNo
           {aside}
         </div>
       </main>
-      <footer className="px-6 py-4 text-2xs text-ink-faint text-center">{t('Toitures Hillman · Signature Gouttières · Rénovations Hillman')}</footer>
+      <footer className="px-6 py-4 text-2xs text-ink-faint text-center">{COMPANIES.map((c) => c.name).join(' · ')}</footer>
     </div>
   )
 }

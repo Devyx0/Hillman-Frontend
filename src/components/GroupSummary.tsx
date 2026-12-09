@@ -8,7 +8,7 @@ import { groupSummary } from '../api/endpoints'
 import { errorMessage } from '../api/http'
 import { toNum } from '../api/mappers'
 import type { ApiGroupSummary, GroupBucket } from '../api/types'
-import { TODAY } from '../data/mock'
+import { TODAY, isHiddenCompany } from '../data/mock'
 import { t } from '../i18n'
 import { cn, moneyShort, num, pct } from '../lib/utils'
 import { ErrorState, SkeletonRows } from './states'
@@ -43,6 +43,39 @@ function Row({ label, b, strong }: { label: React.ReactNode; b: GroupBucket; str
   )
 }
 
+type Bucket = ApiGroupSummary['group']
+const cents = (s: string) => Math.round(Number(s) * 100)
+const amount = (c: number) => (c / 100).toFixed(2)
+
+/** Without the hidden companies: their rows dropped and the group total summed again from the rows left (as the API does). */
+function withoutHidden(d: ApiGroupSummary): ApiGroupSummary {
+  const companies = d.companies.filter((c) => !isHiddenCompany(c.slug))
+  if (companies.length === d.companies.length) return d
+  const sum = (k: 'quotes_count' | 'open_count' | 'won_count' | 'refused_count') => companies.reduce((n, c) => n + c[k], 0)
+  const money = (k: 'total_amount' | 'open_amount' | 'won_amount' | 'refused_amount') => amount(companies.reduce((n, c) => n + cents(c[k]), 0))
+  const byStatus = new Map<Bucket['by_status'][number]['status'], { count: number; cents: number }>()
+  for (const c of companies)
+    for (const s of c.by_status) {
+      const cur = byStatus.get(s.status) ?? { count: 0, cents: 0 }
+      byStatus.set(s.status, { count: cur.count + s.count, cents: cur.cents + cents(s.amount) })
+    }
+  const won = sum('won_count')
+  const decided = won + sum('refused_count')
+  const group: Bucket = {
+    quotes_count: sum('quotes_count'),
+    total_amount: money('total_amount'),
+    open_count: sum('open_count'),
+    open_amount: money('open_amount'),
+    won_count: won,
+    won_amount: money('won_amount'),
+    refused_count: sum('refused_count'),
+    refused_amount: money('refused_amount'),
+    win_rate_pct: decided ? Math.round((won / decided) * 1000) / 10 : null,
+    by_status: [...byStatus].map(([status, v]) => ({ status, count: v.count, amount: amount(v.cents) })),
+  }
+  return { ...d, companies, group }
+}
+
 export function GroupSummaryCard() {
   const [period, setPeriod] = useState<Period>('year')
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; data?: ApiGroupSummary; error?: string }>({ status: 'loading' })
@@ -52,7 +85,7 @@ export function GroupSummaryCard() {
     let live = true
     setState({ status: 'loading' })
     groupSummary({ from: fromDate(period), to: TODAY }).then(
-      (data) => live && setState({ status: 'ready', data }),
+      (data) => live && setState({ status: 'ready', data: withoutHidden(data) }),
       (e) => live && setState({ status: 'error', error: errorMessage(e) }),
     )
     return () => {

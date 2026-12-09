@@ -3,7 +3,7 @@
  * the conversation views: header, stage bar, info groups, message thread,
  * composer, timeline and notes.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Ban, Bot, Check, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
@@ -15,6 +15,7 @@ import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 import { ComingSoon, Notice, confirmAction } from './states'
 import { Avatar, Badge, CHANNEL_ICONS, Empty, type Icon } from './ui'
+import { PANEL_HEIGHT } from '../lib/panel'
 
 // ── Delivery state, STOP handling ───────────────────────────────────────────
 
@@ -481,13 +482,14 @@ interface InfoRow {
 }
 
 /** Grouped definition lists with copy buttons (mockup: `V0`). */
-export function InfoGroups({ groups }: { groups: { title: string; rows: InfoRow[] }[] }) {
+export function InfoGroups({ groups }: { groups: { title: string; rows?: InfoRow[]; content?: ReactNode }[] }) {
   return (
     <section className="bg-white rounded-xl shadow-card divide-y divide-hairline">
       {groups.map((g) => (
         <div key={g.title} className="p-4">
           <p className="label-caps mb-3">{g.title}</p>
-          <dl className="space-y-3">
+          {g.content}
+          {g.rows && <dl className="space-y-3">
             {g.rows.map((r) => (
               <div key={r.label} className="group flex items-start gap-2.5 min-w-0">
                 {r.icon && <r.icon className="w-4 h-4 text-ink-faint mt-0.5 shrink-0" />}
@@ -509,7 +511,7 @@ export function InfoGroups({ groups }: { groups: { title: string; rows: InfoRow[
                 )}
               </div>
             ))}
-          </dl>
+          </dl>}
         </div>
       ))}
     </section>
@@ -573,10 +575,23 @@ export interface TimelineItem {
   tone?: 'primary'
 }
 
-/** Vertical activity timeline (mockup: `Y0`). */
-export function Timeline({ items }: { items: TimelineItem[] }) {
+/**
+ * A record tab's box, sized like the conversation (PANEL_HEIGHT): its content scrolls inside, `footer` (e.g. the
+ * pagination) stays at the bottom. A card inside it loses its own shadow and corners, so it reads as this one box.
+ */
+export function TabPanel({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
-    <ol className="bg-white rounded-xl shadow-card p-5">
+    <div className={cn('bg-white rounded-xl shadow-card overflow-hidden flex flex-col', PANEL_HEIGHT)}>
+      <div className="flex-1 min-h-0 overflow-y-auto nav-scroll [&>*]:shadow-none [&>*]:rounded-none">{children}</div>
+      {footer}
+    </div>
+  )
+}
+
+/** Vertical activity timeline (mockup: `Y0`). */
+export function Timeline({ items, fill }: { items: TimelineItem[]; fill?: boolean }) {
+  return (
+    <ol className={cn('bg-white rounded-xl shadow-card p-5', fill && cn(PANEL_HEIGHT, 'overflow-y-auto nav-scroll'))}>
       {items.map((it, i) => (
         <li key={i} className="flex gap-3.5 relative pb-5 last:pb-0">
           {i < items.length - 1 && <span className="absolute left-[15px] top-9 bottom-0 w-px bg-hairline" />}
@@ -603,7 +618,7 @@ interface Note {
 }
 
 /** Internal notes list with add box (mockup: `X0`). */
-export function Notes({ initial, canDelete = false }: { initial: Note[]; canDelete?: boolean }) {
+export function Notes({ initial, canDelete = false, fill }: { initial: Note[]; canDelete?: boolean; fill?: boolean }) {
   const { user } = useAuth()
   const [notes, setNotes] = useState(initial)
   const [draft, setDraft] = useState('')
@@ -616,14 +631,14 @@ export function Notes({ initial, canDelete = false }: { initial: Note[]; canDele
     if (await confirmAction({ title: t('Supprimer cette note?'), body: t('La note sera retirée pour toute l’équipe.'), confirmLabel: t('Supprimer'), danger: true })) setNotes((n) => n.filter((_, j) => j !== i))
   }
   return (
-    <div className="bg-white rounded-xl shadow-card p-5 space-y-4">
-      <div className="flex gap-2">
+    <div className={cn('bg-white rounded-xl shadow-card p-5 space-y-4', fill && cn(PANEL_HEIGHT, 'flex flex-col'))}>
+      <div className="flex gap-2 shrink-0">
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={t('Ajouter une note…')} className="form-input" aria-label={t('Nouvelle note')} />
         <button onClick={add} disabled={!draft.trim()} className="btn btn-md btn-primary">
           {t('Ajouter')}
         </button>
       </div>
-      <ul className="space-y-3">
+      <ul className={cn('space-y-3', fill && 'flex-1 min-h-0 overflow-y-auto nav-scroll -mx-5 px-5')}>
         {notes.map((n, i) => (
           <li key={i} className="group rounded-lg bg-sand px-3.5 py-3">
             <p className="text-2xs text-ink-mute mb-1 flex items-center gap-1">
@@ -642,12 +657,53 @@ export function Notes({ initial, canDelete = false }: { initial: Note[]; canDele
 }
 
 /** Three-column record layout (mockup: `Z0`). */
-export function RecordLayout({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
+/**
+ * Without `right`, the center (conversation) takes the whole width beside the left column.
+ * `stretch`: from lg up the center column is as tall as the left one (its last child can grow with `lg:flex-1`).
+ */
+/** Smallest height of a `fit` layout: on a short window the page scrolls instead of squeezing the chat. */
+const FIT_MIN = 480
+/** The page's bottom padding (Page: md:p-8). */
+const FIT_BOTTOM = 32
+
+/**
+ * `fit` (from lg up): the layout ends at the bottom of the window — the center column's last child (the chat, with
+ * ApiContactThread `fill`) takes the height left, and the left column scrolls on its own instead of the page.
+ */
+export function RecordLayout({ left, center, right, fit }: { left: ReactNode; center: ReactNode; right?: ReactNode; fit?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number>()
+  useLayoutEffect(() => {
+    if (!fit) return setHeight(undefined)
+    const lg = window.matchMedia('(min-width: 1024px)')
+    const measure = () => {
+      const el = ref.current
+      if (!el || !lg.matches) return setHeight(undefined)
+      const top = el.getBoundingClientRect().top + window.scrollY
+      setHeight(Math.max(FIT_MIN, Math.floor(window.innerHeight - top - FIT_BOTTOM)))
+    }
+    measure()
+    // The header above can wrap (long names, more buttons): measure again when anything above moves.
+    const ro = new ResizeObserver(measure)
+    if (ref.current?.parentElement) ro.observe(ref.current.parentElement)
+    window.addEventListener('resize', measure)
+    lg.addEventListener('change', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+      lg.removeEventListener('change', measure)
+    }
+  }, [fit])
+  const fitted = fit && height !== undefined
   return (
-    <div className="grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)_19rem]">
-      <aside className="space-y-5 min-w-0">{left}</aside>
-      <div className="space-y-4 min-w-0">{center}</div>
-      <aside className="space-y-5 min-w-0 lg:col-start-2 xl:col-start-auto">{right}</aside>
+    <div
+      ref={ref}
+      style={fitted ? { height } : undefined}
+      className={cn('grid gap-5 items-start lg:grid-cols-[17rem_minmax(0,1fr)]', right && 'xl:grid-cols-[17rem_minmax(0,1fr)_19rem]', fitted && 'items-stretch')}
+    >
+      <aside className={cn('space-y-5 min-w-0', fitted && 'min-h-0 overflow-y-auto nav-scroll -m-1 p-1')}>{left}</aside>
+      <div className={cn('space-y-4 min-w-0', fitted && 'min-h-0 flex flex-col space-y-0 gap-4 [&>[role=tablist]]:self-start')}>{center}</div>
+      {right && <aside className="space-y-5 min-w-0 lg:col-start-2 xl:col-start-auto">{right}</aside>}
     </div>
   )
 }

@@ -13,7 +13,7 @@ import type { QuoteStatusRecord, StatusChange } from '../data/store'
 import { t } from '../i18n'
 import { cn } from '../lib/utils'
 import { HoverTip, QuoteStatusBadge, statusDetail, useChangeStatus } from './quote-status'
-import { Field, StatusBadge } from './ui'
+import { Field, StatusBadge, statusToneClass } from './ui'
 
 /**
  * Status dropdown for list rows and the builder header (mockup: `r4`).
@@ -29,12 +29,15 @@ export function StatusPicker({
   readOnly,
   via,
   align = 'left',
+  pill,
 }: {
   q: Partial<QuoteStatusRecord> & { status: string }
   onChange?: (status: string) => void
   readOnly?: boolean
   via?: StatusChange['via']
   align?: 'left' | 'right'
+  /** A single tinted pill with its chevron inside, no dot (the look of the leads table's stage menu). */
+  pill?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const { change, dialog, canChange } = useChangeStatus({ via })
@@ -45,12 +48,25 @@ export function StatusPicker({
     if (await change(q.id, s)) onChange?.(s)
   }
   return (
-    <div className="relative inline-block" onClick={(e) => e.stopPropagation()}>
+    <div className="relative inline-flex align-middle max-w-full" onClick={(e) => e.stopPropagation()}>
       <HoverTip tip={open ? undefined : statusDetail(q)}>
-        <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 rounded-full hover:ring-2 hover:ring-hairline-strong" aria-label={t('Changer le statut')} aria-haspopup="menu" aria-expanded={open}>
-          <StatusBadge status={q.status} />
-          <ChevronDown className="w-3 h-3 text-ink-faint" />
-        </button>
+        {pill ? (
+          <button
+            onClick={() => setOpen((o) => !o)}
+            className={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', statusToneClass(q.status))}
+            aria-label={t('Changer le statut')}
+            aria-haspopup="menu"
+            aria-expanded={open}
+          >
+            <span className="truncate">{t(q.status)}</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+          </button>
+        ) : (
+          <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 rounded-full hover:ring-2 hover:ring-hairline-strong" aria-label={t('Changer le statut')} aria-haspopup="menu" aria-expanded={open}>
+            <StatusBadge status={q.status} />
+            <ChevronDown className="w-3 h-3 text-ink-faint" />
+          </button>
+        )}
       </HoverTip>
       {open && (
         <>

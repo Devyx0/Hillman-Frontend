@@ -63,7 +63,8 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([q.company === 'toit' ? "Bardeaux d'asphalte" : '']))
-  const [name, setName] = useState('')
+  // On the tablet the rep hands over a form already addressed to the client: the name is filled in (still editable).
+  const [name, setName] = useState(() => (tablet ? fullName(client) : ''))
   const [signed, setSigned] = useState(false)
   const [image, setImage] = useState<string>()
   const [agreed, setAgreed] = useState(false)
@@ -331,10 +332,12 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
                   <input id="sign-agree" type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0" />
                   {t("J'accepte la soumission {no} et les termes et conditions.", { no: q.no })}
                 </label>
-                <p className="text-2xs text-ink-mute flex items-center gap-1.5">
-                  <Lock className="w-3 h-3" />
-                  {t('Votre nom, la date, l’heure et votre adresse IP seront enregistrés avec la signature.')}
-                </p>
+                {!tablet && (
+                  <p className="text-2xs text-ink-mute flex items-center gap-1.5">
+                    <Lock className="w-3 h-3" />
+                    {t('Votre nom, la date, l’heure et votre adresse IP seront enregistrés avec la signature.')}
+                  </p>
+                )}
                 <button disabled={signDisabled} onClick={sign} className={cn('btn btn-lg btn-primary w-full', big && 'h-14 text-lg')}>
                   {t('Accepter et signer')} · {money(pricing.total)}
                   <ArrowRight className="w-4 h-4" />
@@ -433,7 +436,7 @@ const companyOf = (q: QuoteRecord) => companyById(q.company)
 /** Page frame of the portal; tablet mode hides the contact chrome. */
 function Shell({ q, tablet, padBottom, children }: { q: QuoteRecord; tablet: boolean; padBottom?: boolean; children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-sand font-sans text-ink">
+    <div className="min-h-dvh bg-sand font-sans text-ink">
       <PortalHeader company={q.company} bare={tablet} />
       <main className={cn('max-w-5xl mx-auto px-4 md:px-6 py-6 md:py-10 space-y-5', padBottom ? 'pb-32 md:pb-12' : 'pb-12')}>
         {children}

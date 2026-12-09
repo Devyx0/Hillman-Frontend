@@ -16,7 +16,7 @@ import type { ApiQuoteTemplate, CatalogueCostItem, CatalogueTemplateItem, Templa
 import { CompanyBadge, Drawer, Empty, Field } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { Notice, confirmAction } from '../../../components/states'
-import { COMPANIES } from '../../../data/mock'
+import { ALL_COMPANIES } from '../../../data/mock'
 import { toast } from '../../../lib/toast'
 import { cn, money, normalize, pct } from '../../../lib/utils'
 import { t } from '../../../i18n'
@@ -195,7 +195,7 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
   const [addItem, setAddItem] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const companyName = COMPANIES.find((c) => c.id === slug)?.name ?? ''
+  const companyName = ALL_COMPANIES.find((c) => c.id === slug)?.name ?? ''
 
   const q = normalize(query.trim())
   const sections = bySort(cat.scope_sections)
@@ -295,7 +295,7 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
             <h4 className="text-sm font-semibold text-ink flex-1">{t('Lignes de travaux cochées ({n})', { n: checked.size })}</h4>
             <label className="relative w-full sm:w-56">
               <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input className="form-input h-8 pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Filtrer les clauses')} aria-label={t('Filtrer les clauses')} />
+              <input className="form-input h-8 pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} aria-label={t('Filtrer les clauses')} />
             </label>
           </div>
           <div className="rounded-lg border border-hairline divide-y divide-hairline max-h-[50vh] overflow-y-auto">

@@ -6,9 +6,9 @@
  * Collections are mutated in place (splice / Object.assign) because modules hold references to them.
  */
 import * as api from '../api/endpoints'
-import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
+import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, phoneOrText, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
 import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, MeResponse, Uuid } from '../api/types'
-import { CLIENTS, COMPANIES, LEADS, ME, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
+import { CLIENTS, COMPANIES, LEADS, ME, isHiddenCompany, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
 import { commit, onCommit, type QuoteRecord } from './store'
 import { findIndexed, replaceAll } from './indexed'
@@ -23,6 +23,8 @@ const KNOWN_SLUGS: CompanyId[] = ['toit', 'sg', 'reno']
 export const REF = {
   me: null as MeResponse | null,
   companies: [] as ApiCompany[],
+  /** Uuids of the hidden companies (HIDDEN_COMPANIES): their rows are left out of every list. */
+  hiddenIds: new Set<Uuid>(),
   /** CompanyId (slug) ↔ company uuid. */
   uuidBySlug: new Map<CompanyId, Uuid>(),
   slugByUuid: new Map<Uuid, CompanyId>(),
@@ -38,6 +40,8 @@ export const REF = {
   sync: { state: 'idle' as 'idle' | 'loading' | 'refreshing' | 'error', loaded: 0 },
 }
 
+/** A row of a hidden company (by its company uuid): kept out of the screens. */
+export const isHiddenCompanyId = (uuid: Uuid | null | undefined) => !!uuid && REF.hiddenIds.has(uuid)
 export const companyUuid = (slug: CompanyId | string | undefined): Uuid | undefined => (slug ? REF.uuidBySlug.get(slug as CompanyId) : undefined)
 export const companySlug = (uuid: Uuid | null | undefined): CompanyId | undefined => (uuid ? REF.slugByUuid.get(uuid) : undefined)
 export const companyRates = (slug: CompanyId) => {
@@ -111,6 +115,7 @@ export function mapClient(c: ApiClient): Client {
     lifetime: toNum(c.lifetime_value),
     quotes: c.quotes_count,
     lastActivity: localDate(c.last_activity_at) || TODAY,
+    createdAt: localDate(c.created_at) || undefined,
     consentSms: c.sms_consent,
     type: CLIENT_TYPE_FR[c.client_type] ?? 'Résidentiel',
     language: prev?.language ?? 'fr',
@@ -213,7 +218,7 @@ export function mapLead(l: ApiLead): Lead & { clientId?: string } {
   ensureRep(l.assigned_user_id, l.rep_first_name, l.rep_last_name, company)
   const lead = {
     id: l.id,
-    name: l.organization_name || fullNameOf(l.first_name, l.last_name) || '—',
+    name: phoneOrText(l.organization_name || fullNameOf(l.first_name, l.last_name) || '—'),
     phone: formatPhone(l.phone),
     email: l.email ?? undefined,
     city: l.city ?? '',
@@ -423,7 +428,7 @@ const snapshotKey = (userId: Uuid) => `${API_URL}|${userId}`
 async function fetchReference(me: MeResponse): Promise<Reference> {
   const [companies, sources] = await Promise.all([api.listCompanies(), api.listLeadSources()])
   const known = companies.filter((c) => KNOWN_SLUGS.includes(c.slug as CompanyId))
-  const mine = known.filter((c) => me.memberships.some((m) => m.company_id === c.id))
+  const mine = known.filter((c) => !isHiddenCompany(c.slug) && me.memberships.some((m) => m.company_id === c.id))
   const perCompany = await Promise.all(
     mine.map(async (c) => {
       const [types, reps] = await Promise.all([api.listWorkTypes(c.id), api.listRepresentatives(c.id)])
@@ -436,7 +441,8 @@ async function fetchReference(me: MeResponse): Promise<Reference> {
 /** Companies, sources, work types, reps and the signed-in user into the UI collections. */
 function applyReference(me: MeResponse, ref: Reference) {
   REF.me = me
-  REF.companies = ref.companies
+  REF.companies = ref.companies.filter((c) => !isHiddenCompany(c.slug))
+  REF.hiddenIds = new Set(ref.companies.filter((c) => isHiddenCompany(c.slug)).map((c) => c.id))
   REF.uuidBySlug.clear()
   REF.slugByUuid.clear()
   for (const c of REF.companies) {
@@ -503,7 +509,10 @@ function keepTouched<T extends { id: string }>(kind: Kind, fresh: T[], current: 
 }
 
 /** The server's rows into CLIENTS / QUOTES / LEADS (one pass, no quadratic lookups). */
-function applyLists(clients: ApiClient[], quotes: ApiQuoteListItem[], leads: ApiLead[]) {
+function applyLists(allClients: ApiClient[], allQuotes: ApiQuoteListItem[], allLeads: ApiLead[]) {
+  const clients = allClients.filter((c) => !isHiddenCompanyId(c.company_id))
+  const quotes = allQuotes.filter((q) => !isHiddenCompanyId(q.company_id))
+  const leads = allLeads.filter((l) => !isHiddenCompanyId(l.company_id))
   bulk = { clients: new Map(CLIENTS.map((c) => [c.id, c])), leads: new Map(LEADS.map((l) => [l.id, l])) }
   try {
     const mappedClients = clients.map(mapClient)
@@ -552,14 +561,14 @@ function restoreSnapshot(me: MeResponse, snap: Snapshot) {
   REPS.splice(0, REPS.length)
   for (const p of snap.people) REPS.push({ ...p })
   applyReference(me, snap)
-  replaceAll(CLIENTS, snap.clients)
-  replaceAll(QUOTES as QuoteRecord[], snap.quotes)
+  replaceAll(CLIENTS, snap.clients.filter((c) => !isHiddenCompany(c.companyId)))
+  replaceAll(QUOTES as QuoteRecord[], snap.quotes.filter((q) => !isHiddenCompany(q.company)))
   // The relative « reçu il y a… » label follows the clock: computed on read again.
   for (const l of snap.leads) {
     const at = (l as Lead & { receivedAt?: string }).receivedAt
     if (at) Object.defineProperty(l, 'ago', { get: () => agoLabel(at), enumerable: true, configurable: true })
   }
-  replaceAll(LEADS, snap.leads)
+  replaceAll(LEADS, snap.leads.filter((l) => !isHiddenCompany(l.company)))
   // The agenda is not restored: it comes from the server (reloadAgenda), a saved copy would race it.
   REF.truncated = snap.truncated
 }

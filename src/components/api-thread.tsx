@@ -161,11 +161,15 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
 }
 
 /** The SMS thread of a client or a lead, as a card (their file's « Conversation » tab). */
-export function ApiContactThread({ contact, name, company, lang }: { contact: ContactRef; name: string; company?: CompanyId; lang?: Lang }) {
+/**
+ * `fill`: from lg up, the box takes the height left in its column (RecordLayout `fit`) instead of a fixed height;
+ * the messages are positioned absolutely so a long thread never makes the row taller.
+ */
+export function ApiContactThread({ contact, name, company, lang, fill }: { contact: ContactRef; name: string; company?: CompanyId; lang?: Lang; fill?: boolean }) {
   const state = useThread({ contact })
   return (
-    <div className="bg-white rounded-xl shadow-card overflow-hidden">
-      <ApiThreadView state={state} name={name} company={company} lang={lang} className="h-[34rem]" />
+    <div className={cn('bg-white rounded-xl shadow-card overflow-hidden', fill && 'lg:relative lg:flex-1 lg:min-h-0')}>
+      <ApiThreadView state={state} name={name} company={company} lang={lang} className={cn('h-[34rem]', fill && 'lg:h-auto lg:absolute lg:inset-0')} />
     </div>
   )
 }

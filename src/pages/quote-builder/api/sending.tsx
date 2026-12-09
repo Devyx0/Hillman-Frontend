@@ -19,6 +19,7 @@ import { sendQuoteTo, sendableDocument } from '../../../data/quote-send'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import type { ApiQuoteState } from './useApiQuote'
+import { formatPhone } from '../../../api/mappers'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
@@ -193,7 +194,7 @@ function SendResult({ r }: { r: SendQuoteResult }) {
         {r.messages.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center gap-2">
             {m.channel === 'email' ? <Mail className="w-3.5 h-3.5 text-ink-mute" /> : <MessageSquare className="w-3.5 h-3.5 text-ink-mute" />}
-            <span className="text-ink-secondary truncate min-w-0 flex-1">{m.to_address}</span>
+            <span className="text-ink-secondary truncate min-w-0 flex-1">{m.channel === 'sms' ? formatPhone(m.to_address) : m.to_address}</span>
             <StatusBadge status={m.status} />
             {m.failure_reason && <span className="basis-full text-2xs text-tone-critical-ink">{m.failure_reason}</span>}
           </li>

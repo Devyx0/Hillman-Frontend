@@ -178,7 +178,7 @@ export function PortalFooter({ company }: { company: CompanyId }) {
 /** Page frame shared by the portal screens. */
 export function PortalFrame({ company, bare, children, className }: { company?: CompanyId; bare?: boolean; children: ReactNode; className?: string }) {
   return (
-    <div className="min-h-screen bg-sand font-sans text-ink print:bg-white">
+    <div className="min-h-dvh bg-sand font-sans text-ink print:bg-white">
       <PortalHeader company={company} bare={bare} />
       <main className={cn('max-w-5xl mx-auto px-4 md:px-6 py-6 md:py-10 space-y-5', className)}>{children}</main>
     </div>

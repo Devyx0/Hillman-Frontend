@@ -89,6 +89,10 @@
   --color-data-10-edge: #6b86c6;
 
   /* ── Type ── */
+  /* Every weight a touch heavier than the stock scale (Inter is variable, 400–700). */
+  --font-weight-normal: 450;
+  --font-weight-medium: 550;
+  --font-weight-semibold: 650;
   --font-display: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -169,7 +173,7 @@
   }
   body {
     font-family: var(--font-body);
-    font-weight: 400;
+    font-weight: 450;
     /* The mockup renders unclassed text at 14px / normal leading; keep that so spacing matches it exactly. */
     font-size: 14px;
     -webkit-font-smoothing: antialiased;
@@ -202,26 +206,26 @@
   h1 {
     font-size: var(--text-4xl);
     letter-spacing: -0.025em;
-    font-weight: 600;
+    font-weight: 650;
     line-height: 1.1;
   }
   h2 {
     font-size: var(--text-2xl);
     letter-spacing: -0.015em;
-    font-weight: 600;
+    font-weight: 650;
     line-height: 1.25;
   }
   h3 {
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
-    font-weight: 600;
+    font-weight: 650;
     line-height: 1.35;
   }
   h4,
   h5,
   h6 {
     font-size: var(--text-md);
-    font-weight: 600;
+    font-weight: 650;
     line-height: 1.4;
   }
   p {
@@ -271,7 +275,7 @@
 @layer components {
   .eyebrow {
     font-family: var(--font-display);
-    font-weight: 600;
+    font-weight: 650;
     font-size: var(--text-2xs);
     letter-spacing: var(--tracking-eyebrow);
     text-transform: uppercase;
@@ -285,7 +289,7 @@
     text-transform: uppercase;
     letter-spacing: var(--tracking-eyebrow);
     color: var(--color-ink-mute);
-    font-weight: 600;
+    font-weight: 650;
   }
   .accent-serif {
     font-family: var(--font-accent);
@@ -309,8 +313,14 @@
     @apply px-4 py-3 text-left text-2xs font-semibold whitespace-nowrap text-ink-mute uppercase;
     letter-spacing: var(--tracking-eyebrow);
   }
+  /*
+   * One height for every row of a table, whatever its cells hold (one line, or a name over a city with an avatar):
+   * a cell is at least this tall, and its content is centred in it.
+   */
   .td {
     @apply px-4 py-3 text-sm text-ink-secondary;
+    height: 3.75rem;
+    vertical-align: middle;
   }
   .form-input {
     @apply h-10 w-full rounded-md border border-hairline-input bg-white px-3 text-sm text-ink transition-colors;
@@ -402,6 +412,14 @@
       background-color: var(--color-primary-wash);
       color: var(--color-primary-press);
     }
+  }
+  .no-spin::-webkit-inner-spin-button,
+  .no-spin::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  .no-spin {
+    -moz-appearance: textfield;
   }
   .menu-in {
     animation: menu-in var(--duration-fast) var(--ease-out);

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone, Plus } from 'lucide-react'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
@@ -19,11 +19,12 @@ import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { updateLead as updateLeadApi } from '../data/actions'
 import { toast } from '../lib/toast'
+import { openCreate } from '../lib/create'
 import { cn, money, moneyShort } from '../lib/utils'
+import { PAGE_SIZE } from '../components/pagination'
 
 /** Pipeline kanban (mockup: `V3`). Quote cards follow the store; moving one changes the quote's status. */
 /** Cards drawn per column before « Afficher plus ». */
-const CARDS_PER_COLUMN = 50
 
 /** One colour per stage: the column's top stripe and dot, and each card's left edge. */
 const STAGE_TONE: Record<ColumnId, { bar: string; edge: string; soft: string; ink: string }> = {
@@ -37,7 +38,7 @@ const STAGE_TONE: Record<ColumnId, { bar: string; edge: string; soft: string; in
 }
 const EMPTY_FILTERS: FilterValues = { rep: '', amount: '', company: '', kind: '', age: '' }
 
-export default function Pipeline() {
+export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   const { scope } = useApp()
   const navigate = useNavigate()
   const version = useStore()
@@ -69,9 +70,9 @@ export default function Pipeline() {
     }
   }, [attempt, forceError])
   const [showRefused, setShowRefused] = useState(false)
-  // Big pipelines: each column shows its first cards and grows on demand (the count and total cover them all).
-  const [shown, setShown] = useState<Partial<Record<ColumnId, number>>>({})
-  const limitOf = (col: ColumnId) => shown[col] ?? CARDS_PER_COLUMN
+  // Each stage shows its first 25 cards (PAGE_SIZE, like every table); « Afficher N de plus » shows the rest. The count
+  // and total in its header cover them all.
+  const [expanded, setExpanded] = useState<Partial<Record<ColumnId, boolean>>>({})
   const [dragId, setDragId] = useState<string | null>(null)
   const [overCol, setOverCol] = useState<ColumnId | null>(null)
   const [compose, setCompose] = useState<{ kind: MessageKind; ctx: MessageCtx } | null>(null)
@@ -129,7 +130,7 @@ export default function Pipeline() {
   if (load !== 'ready') {
     return (
       <Page wide>
-        <PageHeader title={t('Pipeline')} />
+        <PageHeader title={t('Leads')} actions={viewSwitch} />
         <div className="bg-white rounded-xl shadow-card">{load === 'loading' ? <Loading /> : <ErrorState title={t('Impossible de charger le pipeline')} onRetry={() => setAttempt((a) => a + 1)} />}</div>
       </Page>
     )
@@ -148,7 +149,18 @@ export default function Pipeline() {
 
   return (
     <Page wide>
-      <PageHeader title={viewAll ? t('Pipeline') : t('Votre pipeline')} />
+      <PageHeader
+        title={access.seesAll.leads ? t('Leads') : t('Vos leads')}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {viewSwitch}
+            <button className="btn btn-sm btn-primary" onClick={() => openCreate('lead', { company: scope !== 'all' ? scope : undefined })}>
+              <Plus className="w-4 h-4" />
+              {t('Ajouter un lead')}
+            </button>
+          </div>
+        }
+      />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
@@ -168,6 +180,8 @@ export default function Pipeline() {
           {columns.map((col) => {
             const items = inColumn(col.id)
             const total = items.reduce((n, d) => n + d.amount, 0)
+            const shownCards = expanded[col.id] ? items : items.slice(0, PAGE_SIZE)
+            const hidden = items.length - shownCards.length
             return (
               <div
                 key={col.id}
@@ -182,7 +196,7 @@ export default function Pipeline() {
                   setDragId(null)
                   setOverCol(null)
                 }}
-                className={cn('w-[18.5rem] shrink-0 rounded-xl bg-stone/60 flex flex-col max-h-[calc(100vh-17rem)] overflow-hidden transition-shadow', overCol === col.id && 'ring-2 ring-primary bg-primary-wash')}
+                className={cn('w-[18.5rem] shrink-0 rounded-xl bg-stone/60 flex flex-col max-h-[calc(100dvh-17rem)] overflow-hidden transition-shadow', overCol === col.id && 'ring-2 ring-primary bg-primary-wash')}
               >
                 <div className={cn('h-1 shrink-0', STAGE_TONE[col.id].bar)} />
                 <div className="px-3 pt-2.5 pb-2">
@@ -196,8 +210,8 @@ export default function Pipeline() {
                   </div>
                   <p className="text-2xs text-ink-mute mt-0.5 truncate">{t(col.hint)}</p>
                 </div>
-                <div className="px-2 pb-2 space-y-2 overflow-y-auto nav-scroll">
-                  {items.slice(0, limitOf(col.id)).map((d) => (
+                <div className="px-2 pb-2 space-y-2 overflow-y-auto nav-scroll min-h-0 flex-1">
+                  {shownCards.map((d) => (
                     <article
                       key={d.id}
                       draggable={canDrag(d)}
@@ -258,9 +272,9 @@ export default function Pipeline() {
                       </div>
                     </article>
                   ))}
-                  {items.length > limitOf(col.id) && (
-                    <button onClick={() => setShown((m) => ({ ...m, [col.id]: limitOf(col.id) + CARDS_PER_COLUMN }))} className="w-full btn btn-xs btn-ghost justify-center">
-                      {t('Afficher {n} de plus', { n: Math.min(CARDS_PER_COLUMN, items.length - limitOf(col.id)) })}
+                  {hidden > 0 && (
+                    <button onClick={() => setExpanded((m) => ({ ...m, [col.id]: true }))} className="w-full btn btn-xs btn-ghost justify-center">
+                      {t('Afficher {n} de plus', { n: hidden })}
                     </button>
                   )}
                   {items.length === 0 && <p className="text-xs text-ink-faint text-center py-6 border-2 border-dashed border-hairline-strong rounded-lg">{t('Vide')}</p>}
