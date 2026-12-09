@@ -433,7 +433,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
               <p className="label-caps">{API_MODE ? t('Rechercher un client de cette compagnie') : t('Rechercher un client (toutes les compagnies)')}</p>
               <label className="relative block">
                 <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Nom, téléphone, adresse, courriel…')} className="form-input pl-9" aria-label={t('Rechercher un client')} autoFocus={!contact.name} />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher un client')} autoFocus={!contact.name} />
               </label>
               {query.trim() && results.length === 0 && (
                 <Empty icon={Users} title={t('Aucun client trouvé.')}>

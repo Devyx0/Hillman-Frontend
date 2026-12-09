@@ -9,7 +9,7 @@ import { firstName } from '../auth/session'
 import { useStore } from '../data/store'
 import { openCreate } from '../lib/create'
 import { TODAY_DAY } from '../data/calendar'
-import { leadById } from '../data/leads'
+import { leadBucket, leadById } from '../data/leads'
 import { APPOINTMENTS, LEADS, ME, QUOTES, REPS, clientById, fullName, repById } from '../data/mock'
 import { API_MODE } from '../api/config'
 import { scopeReps as scopeRepsOf } from '../data/reps'
@@ -63,7 +63,8 @@ export default function Today() {
     .sort((a, b) => (b.lastViewed ?? '').localeCompare(a.lastViewed ?? '') || b.views - a.views)
     .slice(0, 5)
 
-  const newLeads = LEADS.filter((l) => l.status !== 'Converti' && l.status !== 'Non qualifié' && (l.channel === 'Agent IA' || ['RDV réservé', 'Qualifié par IA', 'Qualifié', 'Nouveau'].includes(l.status))).filter((l) => inScope(scope, l.company) && access.lead(l))
+  // The leads of the Leads tab's « Nouveaux » list, most recent first.
+  const newLeads = LEADS.filter((l) => leadBucket(l) === 'new' && inScope(scope, l.company) && access.lead(l)).sort((a, b) => ((b.receivedAt ?? b.received) > (a.receivedAt ?? a.received) ? 1 : -1))
 
   const toggleDone = (id: string) =>
     setDone((prev) => {
@@ -188,7 +189,7 @@ export default function Today() {
           {followUps.length === 0 ? (
             <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="h-full overflow-x-auto">
               <table className="w-full">
                 <thead className="border-b border-hairline">
                   <tr>
@@ -246,7 +247,7 @@ export default function Today() {
           {opened.length === 0 ? (
             <Empty icon={Eye} title={t('Aucune soumission ouverte récemment')} />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="h-full overflow-x-auto">
               <table className="w-full">
                 <thead className="border-b border-hairline">
                   <tr>
@@ -311,7 +312,7 @@ export default function Today() {
           {newLeads.length === 0 ? (
             <Empty icon={Bot} title={t('Aucun nouveau lead')} />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="h-full overflow-x-auto">
               <table className="w-full">
                 <thead className="border-b border-hairline">
                   <tr>
@@ -322,7 +323,7 @@ export default function Today() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {newLeads.slice(0, 4).map((l) => (
+                  {newLeads.slice(0, 5).map((l) => (
                     <tr key={l.id} className="hover:bg-sand/60">
                       <td className="td">
                         <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate max-w-[12rem] hover:underline">

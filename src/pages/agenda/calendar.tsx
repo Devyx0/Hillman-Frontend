@@ -306,7 +306,8 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
   const inWeek = evts.filter((e) => days.includes(e.day))
   const noAppointments = !inWeek.some((e) => e.type !== 'Non dispo')
   return (
-    <div className="relative overflow-x-auto">
+    <div className="relative">
+    <div className="overflow-x-auto">
       <div className="min-w-[760px]">
         <div className="flex border-b border-hairline">
           <div className="w-12 shrink-0" />
@@ -326,11 +327,13 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
           {days.map((d) => (
             <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} />
           ))}
-          {noAppointments && (
-            <p className="absolute left-1/2 top-24 -translate-x-1/2 z-10 rounded-full bg-white shadow-card px-3 py-1.5 text-xs text-ink-mute whitespace-nowrap">{t('Aucun rendez-vous cette semaine')}</p>
-          )}
         </div>
       </div>
+    </div>
+      {/* Outside the sideways scroller: centred on the screen on a phone, not on the 760px week. */}
+      {noAppointments && (
+        <p className="absolute left-1/2 top-40 -translate-x-1/2 z-10 rounded-full bg-white shadow-card px-3 py-1.5 text-xs text-ink-mute whitespace-nowrap">{t('Aucun rendez-vous cette semaine')}</p>
+      )}
     </div>
   )
 }

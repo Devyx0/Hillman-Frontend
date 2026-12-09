@@ -15,6 +15,7 @@ import { cn, normalize } from '../../../lib/utils'
 import { locale, t } from '../../../i18n'
 import { logChange } from './data'
 import { CopyField } from './shared'
+import { Pagination, usePagination } from '../../../components/pagination'
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[]
 const STATUS_LABEL: Record<Account['status'], string> = { actif: 'Actif', invite: 'Invité', desactive: 'Désactivé' }
@@ -45,6 +46,7 @@ function MockUsersTab() {
   const me = user?.name ?? '—'
 
   const rows = ACCOUNTS.filter((a) => (status === 'all' || a.status === status) && (!query.trim() || normalize(`${a.name} ${a.email}`).includes(normalize(query.trim()))))
+  const rowsPages = usePagination(rows, String(`${status}|${query}`))
   const activeAdmins = ACCOUNTS.filter((a) => a.role === 'admin' && a.status === 'actif')
 
   const deactivate = async (a: Account) => {
@@ -87,7 +89,7 @@ function MockUsersTab() {
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-hairline">
           <label className="relative flex-1 min-w-[12rem]">
             <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input className="form-input h-8 pl-8" placeholder={t('Rechercher un nom ou un courriel')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher')} />
+            <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher')} />
           </label>
           <Select<'all' | Account['status']>
             value={status}
@@ -114,7 +116,7 @@ function MockUsersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {rows.map((a) => (
+                {rowsPages.items.map((a) => (
                   <tr key={a.id} className={cn('hover:bg-sand/60', a.status === 'desactive' && 'opacity-60')}>
                     <td className="td">
                       <p className="font-semibold text-ink-secondary">
@@ -171,6 +173,7 @@ function MockUsersTab() {
             </table>
           </div>
         )}
+        <Pagination {...rowsPages.pager} />
       </Card>
       <PermissionsCard me={me} />
       <UserDrawer

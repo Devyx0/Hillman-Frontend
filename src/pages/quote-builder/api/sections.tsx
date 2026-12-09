@@ -470,7 +470,7 @@ export function ApiTravauxSection({ s }: { s: S }) {
             <p className="label-caps">{t('Catalogue des clauses')}</p>
             <label className="relative w-56">
               <Search className="w-3.5 h-3.5 text-ink-mute absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input className="form-input h-8 pl-8 text-xs" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher une clause…')} aria-label={t('Rechercher une clause')} />
+              <input className="form-input h-8 pl-8 text-xs" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} aria-label={t('Rechercher une clause')} />
             </label>
           </div>
           {!catalogue && <p className="text-sm text-ink-mute">{t('Chargement…')}</p>}

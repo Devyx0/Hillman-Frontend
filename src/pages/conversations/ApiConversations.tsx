@@ -132,13 +132,13 @@ export default function ApiConversations() {
   }
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex bg-sand">
+    <div className="h-[calc(100dvh-4rem)] flex bg-sand">
       <div className={cn('w-full md:w-80 lg:w-96 bg-white border-r border-hairline flex flex-col shrink-0', pane === 'thread' && 'hidden md:flex')}>
         <div className="p-4 border-b border-hairline space-y-3">
           <h1 className="text-xl font-semibold text-ink">{access.seesAll.conversations ? t('Conversations') : t('Vos conversations')}</h1>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Nom, téléphone ou message')} className="form-input pl-9 h-9 bg-sand border-transparent" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9 h-9 bg-sand border-transparent" />
           </div>
           <div className="flex gap-1">
             {(
@@ -210,9 +210,14 @@ export default function ApiConversations() {
         </aside>
       )}
       {active && panel && (
-        <div className="fixed inset-0 z-[60] xl:hidden flex justify-end">
+        // Phones: a centred popup that scrolls inside itself; tablets: a drawer from the right; from xl: the side column.
+        <div className="fixed inset-0 z-[60] xl:hidden flex items-center justify-center p-3 md:p-0 md:items-stretch md:justify-end">
           <div className="absolute inset-0 bg-black/30" onClick={() => setPanel(null)} />
-          <div className="relative w-full max-w-sm h-full bg-white menu-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative w-full max-w-md md:max-w-sm h-[min(36rem,calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] md:h-full bg-white rounded-2xl md:rounded-none shadow-xl md:shadow-none overflow-hidden menu-in"
+          >
             <ContactSidePanel key={active.id} c={active} view={panel} onView={setPanel} onClose={() => setPanel(null)} tabs />
           </div>
         </div>
@@ -228,24 +233,22 @@ function ThreadRow({ r, active, showCompany, onOpen }: { r: ApiConversation; act
   const failed = r.last_message_status === 'failed'
   return (
     <button onClick={onOpen} className={cn('w-full text-left px-4 py-3 border-b border-hairline flex gap-3 transition-colors', active ? 'bg-primary-wash' : 'hover:bg-sand')}>
-      <div className="relative shrink-0">
+      <div className="shrink-0">
         <Avatar name={name} size="md" />
-        <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white shadow-card flex items-center justify-center">
-          <MessageSquare className="w-3 h-3 text-ink-mute" />
-        </span>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className={cn('text-sm truncate flex-1', r.unread_count ? 'font-bold text-ink' : 'font-semibold text-ink-secondary')}>{name}</p>
+          <p className={cn('text-sm truncate min-w-0', r.unread_count ? 'font-bold text-ink' : 'font-semibold text-ink-secondary')}>{name}</p>
+          {!r.client_id && r.lead_id && <span className="badge bg-sand text-ink-mute !text-2xs !px-1.5 shrink-0">{t('Lead')}</span>}
+          <span className="flex-1" />
           <span className="text-2xs text-ink-mute shrink-0">{listTime(r.last_message_at ?? r.activity_at)}</span>
         </div>
         <p className={cn('text-xs truncate mt-0.5', r.unread_count ? 'text-ink' : 'text-ink-mute')}>
           {r.last_message_body ? `${out ? t('Vous : ') : ''}${emailView(null, r.last_message_body).body.replace(/\s+/g, ' ')}` : t('Aucun message')}
         </p>
-        {(showCompany || failed || r.unread_count > 0 || !r.client_id) && (
+        {((showCompany && slug) || failed || r.unread_count > 0) && (
           <div className="flex items-center gap-1.5 mt-1.5">
             {showCompany && slug && <CompanyBadge id={slug} />}
-            {!r.client_id && r.lead_id && <span className="badge bg-sand text-ink-mute !text-2xs !px-1.5">{t('Lead')}</span>}
             {failed && <span className="badge bg-tone-critical-soft text-tone-critical-ink !text-2xs !px-1.5">{t('Échec')}</span>}
             {r.unread_count > 0 && <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-primary text-white text-2xs font-bold flex items-center justify-center tnum">{r.unread_count}</span>}
           </div>

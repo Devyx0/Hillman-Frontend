@@ -378,7 +378,7 @@ export default function LeadDetail() {
       />
 
       <RecordLayout
-        fit={tab === 'conversation'}
+        fit={tab === 'conversation' || tab === 'activite' || tab === 'notes'}
         left={
           <InfoGroups
             groups={[
@@ -503,9 +503,9 @@ export default function LeadDetail() {
               ]}
             />
             {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ lead_id: lead.id }} name={lead.name} company={lead.company} lang={lang} fill /> : <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />)}
-            {tab === 'activite' && <Timeline items={activity} />}
-            {tab === 'notes' && API_MODE && <ApiNotes subject="lead" id={lead.id} company={lead.company} />}
-            {tab === 'notes' && !API_MODE && <Notes canDelete={access.canDelete} initial={lead.id === 'l3' ? [{ at: t('Hier'), by: 'Hélène Petitpas', text: t('Le CA se réunit jeudi. Demander les plans des toits.') }] : []} />}
+            {tab === 'activite' && <Timeline items={activity} fill />}
+            {tab === 'notes' && API_MODE && <ApiNotes fill subject="lead" id={lead.id} company={lead.company} />}
+            {tab === 'notes' && !API_MODE && <Notes fill canDelete={access.canDelete} initial={lead.id === 'l3' ? [{ at: t('Hier'), by: 'Hélène Petitpas', text: t('Le CA se réunit jeudi. Demander les plans des toits.') }] : []} />}
           </>
         }
       />

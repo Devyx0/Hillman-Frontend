@@ -100,7 +100,7 @@ function SourcesCard() {
         <p className="text-xs text-ink-mute flex-1 min-w-[14rem]">{t('Proposées dans les fiches lead et client. Une source désactivée reste sur les anciens leads.')}</p>
         <label className="relative w-full sm:w-56">
           <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input className="form-input h-8 pl-8" placeholder={t('Rechercher')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
+          <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
         </label>
       </div>
       {rows.length === 0 ? (

@@ -184,7 +184,7 @@ function ApiSourcesCard({ state, onRetry, reload, editable }: { state: Load<ApiL
         </p>
         <label className="relative w-full sm:w-56">
           <Search className="w-4 h-4 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input className="form-input h-8 pl-8" placeholder={t('Rechercher')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
+          <input className="form-input h-8 pl-8" placeholder={t('Rechercher…')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Rechercher une source')} />
         </label>
       </div>
       {state.status === 'loading' && <SkeletonRows rows={4} />}

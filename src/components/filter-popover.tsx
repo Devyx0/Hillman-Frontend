@@ -27,6 +27,7 @@ export function FilterPopover({
   extraActive = 0,
   onResetExtra,
   align = 'left',
+  block = false,
 }: {
   fields: FilterField[]
   value: FilterValues
@@ -38,6 +39,8 @@ export function FilterPopover({
   onResetExtra?: () => void
   /** Side the panel opens from (right: for a button at the end of a toolbar). */
   align?: 'left' | 'right'
+  /** Phones: the button fills its box (beside « Trier »), and the panel opens from the left there. */
+  block?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -61,13 +64,13 @@ export function FilterPopover({
 
   return (
     <div ref={root} className={cn('relative', className)}>
-      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn('btn btn-md h-10', n ? 'btn-primary' : 'btn-secondary bg-white')}>
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn('btn btn-md h-10', block && 'w-full sm:w-auto', n ? 'btn-primary' : 'btn-secondary bg-white')}>
         <Filter className="w-4 h-4" />
         {t('Filtres')}
         {n > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-white/25 text-2xs font-bold tnum inline-flex items-center justify-center">{n}</span>}
       </button>
       {open && (
-        <div role="dialog" aria-label={t('Filtres')} className={cn('absolute z-40 mt-1.5 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-xl border border-hairline shadow-xl p-4 space-y-3 menu-in', align === 'right' ? 'right-0' : 'left-0')}>
+        <div role="dialog" aria-label={t('Filtres')} className={cn('absolute z-40 mt-1.5 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-xl border border-hairline shadow-xl p-4 space-y-3 menu-in', align === 'right' ? (block ? 'left-0 sm:left-auto sm:right-0' : 'right-0') : 'left-0')}>
           {extra}
           {fields.map((f) => (
             <label key={f.key} className="block">
