@@ -4,7 +4,7 @@ import { AppProvider } from './context/AppContext'
 import { AuthProvider } from './auth/AuthContext'
 import { RequireAuth, RequirePermission } from './auth/guards'
 import { LanguageProvider } from './i18n/LanguageProvider'
-import { Loading } from './components/states'
+import { SplashScreen } from './components/states'
 import Login from './pages/account/Login'
 import AppLayout from './layout/AppLayout'
 import Today from './pages/Today'
@@ -48,7 +48,7 @@ export default function App() {
       <AppProvider>
       <LanguageProvider>
       <HashRouter>
-        <Suspense fallback={<Loading className="min-h-dvh" />}>
+        <Suspense fallback={<SplashScreen />}>
         <Routes>
           {/* Client-facing portal (no app chrome) */}
           <Route path="/portail/:no" element={<Portal />} />

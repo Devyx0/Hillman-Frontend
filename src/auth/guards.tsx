@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { ErrorState, Loading, NoAccess } from '../components/states'
+import { ErrorState, NoAccess, SplashScreen } from '../components/states'
 import { t } from '../i18n'
 import { Page } from '../components/ui'
 import { useAuth } from './AuthContext'
@@ -11,7 +11,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, status, error, retry, logout } = useAuth()
   const location = useLocation()
   // API mode: the session is being checked and the user's data loaded.
-  if (status === 'loading') return <Loading className="min-h-dvh" />
+  if (status === 'loading') return <SplashScreen />
   if (status === 'error')
     return (
       <div className="min-h-dvh flex items-center justify-center p-4">
