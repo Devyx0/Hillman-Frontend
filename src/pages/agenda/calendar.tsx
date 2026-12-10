@@ -308,7 +308,7 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
   return (
     <div className="relative">
     <div className="overflow-x-auto">
-      <div className="min-w-[760px]">
+      <div className="min-w-[760px] sm:min-w-0">
         <div className="flex border-b border-hairline">
           <div className="w-12 shrink-0" />
           {days.map((d) => {

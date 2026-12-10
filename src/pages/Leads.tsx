@@ -122,8 +122,10 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
           </div>
         }
       />
-      <div className="flex flex-col md:flex-row md:items-center gap-3">
+      {/* Phones: tabs, search, then Filtres + Trier. Tablets and small laptops (sm–xl): tabs, then search with both buttons on one row. xl+: one row. */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap md:items-center gap-3">
         <Tabs<Filter>
+          className="sm:basis-full xl:basis-auto"
           value={filter}
           onChange={setFilter}
           tabs={[
@@ -136,10 +138,10 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
           ]}
         />
         {/* Phones: search first, then Filtres and Trier side by side. From md: filters then search, sorting in the headings. */}
-        <div className="order-2 md:order-none md:ml-auto flex gap-2">
-          <LeadFilters value={filters} onChange={setFilters} leads={leads} sources={sourceOptions} showCompany={scope === 'all'} className="flex-1 min-w-0 md:flex-none" />
+        <div className="order-2 xl:order-none xl:ml-auto flex gap-2">
+          <LeadFilters value={filters} onChange={setFilters} leads={leads} sources={sourceOptions} showCompany={scope === 'all'} className="flex-1 min-w-0 sm:flex-none" />
           <SortMenu
-            className="flex-1 min-w-0 lg:hidden"
+            className="flex-1 min-w-0 sm:flex-none xl:hidden"
             value={sort}
             onPick={sortBy}
             onClear={() => setSort(null)}
@@ -153,18 +155,18 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
             ]}
           />
         </div>
-        <label className="relative md:w-72 order-1 md:order-none">
+        <label className="relative order-1 sm:flex-1 xl:flex-none xl:w-72 xl:order-none">
           <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher un lead')} />
         </label>
       </div>
       <LeadFilterChips value={filters} onChange={setFilters} />
-      <div className="bg-white rounded-xl shadow-card overflow-hidden">
+      <div className="@container bg-white rounded-xl shadow-card overflow-hidden">
         {loading ? (
           <SkeletonRows rows={6} />
         ) : (
           <>
-            <div className="hidden lg:block overflow-x-auto">
+            <div className="hidden xl:block overflow-x-auto">
               {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Demande » takes the rest). */}
               <table className="w-full min-w-[1180px] table-fixed">
                 <colgroup>
@@ -267,14 +269,15 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
               </table>
             </div>
             {/* Phones and tablets: one card per lead — name and date, the request, then stage, source, owner and the call/text buttons. */}
-            <ul className="lg:hidden divide-y divide-hairline">
+            {/* Two columns once the card is 42rem wide (iPad mini portrait, or 1024–1279 beside the sidebar; not at 768–1023). Lines drawn per card; the last row's bottom line is clipped by the card. */}
+            <ul className="xl:hidden divide-y divide-hairline @2xl:divide-y-0 max-xl:@2xl:grid @2xl:grid-cols-2 @2xl:-mb-px">
               {pageRows.map((l) => {
                 const ch = channelStyle(l.channel)
                 const repId = l.repId ?? (API_MODE ? '' : 'jph')
                 const rep = repById(repId)
                 const open = () => navigate(`/leads/${l.id}`)
                 return (
-                  <li key={l.id} onClick={open} className="px-4 py-3.5 flex gap-3 cursor-pointer hover:bg-sand/60">
+                  <li key={l.id} onClick={open} className="px-4 py-3.5 flex gap-3 cursor-pointer hover:bg-sand/60 @2xl:border-b @2xl:border-hairline @2xl:odd:border-r">
                     <Avatar name={l.name} size="md" />
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-baseline gap-2">

@@ -133,7 +133,8 @@ export default function ApiConversations() {
 
   return (
     <div className="h-[calc(100dvh-4rem)] flex bg-sand">
-      <div className={cn('w-full md:w-80 lg:w-96 bg-white border-r border-hairline flex flex-col shrink-0', pane === 'thread' && 'hidden md:flex')}>
+      {/* Below xl (phones, tablets, small laptops) the list and the chat take turns, full width, like on a phone; from xl they sit side by side. */}
+      <div className={cn('w-full xl:w-96 bg-white border-r border-hairline flex flex-col shrink-0', pane === 'thread' && 'hidden xl:flex')}>
         <div className="p-4 border-b border-hairline space-y-3">
           <h1 className="text-xl font-semibold text-ink">{access.seesAll.conversations ? t('Conversations') : t('Vos conversations')}</h1>
           <div className="relative">
@@ -199,7 +200,7 @@ export default function ApiConversations() {
       {active ? (
         <ThreadPane key={active.id} c={active} onBack={() => setPane('list')} panel={panel} onPanel={(v) => setPanel((cur) => (cur === v ? null : v))} hidden={pane === 'list'} />
       ) : (
-        <div className="flex-1 hidden md:flex items-center justify-center">
+        <div className="flex-1 hidden xl:flex items-center justify-center">
           <Empty icon={MessageSquare} title={t('Aucune conversation sélectionnée')} />
         </div>
       )}
@@ -264,9 +265,9 @@ function ThreadPane({ c, onBack, panel, onPanel, hidden }: { c: ApiConversation;
   const company = companySlug(c.company_id) as CompanyId | undefined
   const client = clientById(c.client_id ?? undefined)
   return (
-    <div className={cn('flex-1 flex flex-col min-w-0', hidden && 'hidden md:flex')}>
+    <div className={cn('flex-1 flex flex-col min-w-0', hidden && 'hidden xl:flex')}>
       <div className="h-16 bg-white border-b border-hairline px-3 md:px-5 flex items-center gap-3 shrink-0">
-        <button onClick={onBack} className="md:hidden p-1.5 rounded-md hover:bg-sand" aria-label={t('Retour')}>
+        <button onClick={onBack} className="xl:hidden p-1.5 rounded-md hover:bg-sand" aria-label={t('Retour')}>
           <ChevronLeft className="w-5 h-5" />
         </button>
         <Avatar name={name} size="md" />

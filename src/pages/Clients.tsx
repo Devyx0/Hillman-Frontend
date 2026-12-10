@@ -172,7 +172,7 @@ export default function Clients() {
         }
       />
       <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative w-full sm:w-1/2 min-w-0">
+        <div className="relative w-full sm:flex-1 xl:flex-none xl:w-1/2 min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-mute" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9 bg-white" aria-label={t('Rechercher un client')} />
         </div>
@@ -180,7 +180,7 @@ export default function Clients() {
         <div className="flex gap-2 sm:contents">
           <FilterPopover align="right" block className="flex-1 min-w-0 sm:flex-none" fields={filterFields} value={filters} onChange={setFilters} />
           <SortMenu
-            className="flex-1 min-w-0 lg:hidden"
+            className="flex-1 min-w-0 sm:flex-none xl:hidden"
             value={sort}
             onPick={sortBy}
             onClear={() => setSort(null)}
@@ -225,15 +225,16 @@ export default function Clients() {
           </div>
         </div>
       )}
-      <div className="bg-white rounded-xl shadow-card overflow-hidden">
+      <div className="@container bg-white rounded-xl shadow-card overflow-hidden">
         {loading && <SkeletonRows rows={8} />}
         {/* Phones and tablets: one card per client — name and date, phone, e-mail, address, then companies and activity. */}
-        <ul className={cn('lg:hidden divide-y divide-hairline', loading && 'hidden')}>
+        {/* Two columns once the card is 42rem wide (iPad mini portrait, or 1024–1279 beside the sidebar; not at 768–1023). Lines drawn per card; the last row's bottom line is clipped by the card. */}
+        <ul className={cn('xl:hidden divide-y divide-hairline @2xl:divide-y-0 max-xl:@2xl:grid @2xl:grid-cols-2 @2xl:-mb-px', loading && 'hidden')}>
           {pageRows.map(({ c, served }) => {
             const address = [[c.no, c.street].filter(Boolean).join(' '), c.city].filter(Boolean).join(', ')
             const phone = c.mobile ?? c.phone
             return (
-              <li key={c.id} onClick={() => navigate(`/clients/${c.id}`)} className="px-4 py-3.5 flex gap-3 cursor-pointer hover:bg-sand/60">
+              <li key={c.id} onClick={() => navigate(`/clients/${c.id}`)} className="px-4 py-3.5 flex gap-3 cursor-pointer hover:bg-sand/60 @2xl:border-b @2xl:border-hairline @2xl:odd:border-r">
                 <Avatar name={fullName(c)} size="md" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-baseline gap-2">
@@ -286,12 +287,12 @@ export default function Clients() {
             )
           })}
           {rows.length === 0 && (
-            <li>
+            <li className="@2xl:col-span-2">
               <Empty icon={Users} title={t('Aucun client trouvé.')} />
             </li>
           )}
         </ul>
-        <div className={cn('hidden lg:block overflow-x-auto', loading && 'lg:hidden')}>
+        <div className={cn('hidden xl:block overflow-x-auto', loading && 'xl:hidden')}>
           {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
           <table className="w-full min-w-[1060px] table-fixed [&_td]:px-3 [&_th]:px-3">
             <colgroup>
