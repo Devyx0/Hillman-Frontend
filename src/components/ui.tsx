@@ -57,7 +57,8 @@ export function Page({ children, className, wide }: { children: ReactNode; class
 /** Mockup: `Hs`. `title` supports `*accent*` markup. */
 export function PageHeader({ title, subtitle, eyebrow, actions }: { title: string; subtitle?: ReactNode; eyebrow?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+    // Title above the actions until lg: beside the tablet sidebar (768–1023) there is no room for both on one line.
+    <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
       <div className="min-w-0">
         {eyebrow && <p className="eyebrow text-ink-mute mb-1.5">{eyebrow}</p>}
         <h1 className="text-2xl md:text-3xl font-semibold text-ink tracking-tight">
@@ -97,15 +98,20 @@ export function Stat({ label, value, sub, icon: IconC, delta, tone, iconSide }: 
   if (iconSide && IconC)
     // Large icon on the left, the figure beside it (dashboard tiles).
     return (
-      <div className="rounded-xl p-4 md:p-5 bg-white shadow-card flex items-center gap-3 md:gap-4 min-w-0">
-        <span className="shrink-0 w-11 h-11 md:w-14 md:h-14 rounded-xl bg-primary-wash text-primary-press flex items-center justify-center">
-          <IconC className="w-5 h-5 md:w-7 md:h-7" />
-        </span>
-        <div className="min-w-0">
-          {/* 20 % under the text-3xl / text-4xl, 2xs and xs sizes. */}
-          <p className="text-[1.5rem] md:text-[1.8rem] font-semibold tracking-tight tnum leading-none text-ink">{value}</p>
-          <p className="label-caps !text-[calc(var(--text-2xs)*0.8)] leading-tight mt-1.5 truncate">{label}</p>
-          {sub && <p className="text-[0.6rem] text-ink-mute truncate mt-0.5">{sub}</p>}
+      // The larger sizes (md) apply only when the tile itself is at least 15rem wide: beside the tablet sidebar the
+      // tiles are narrow, so they keep the phone sizes and the label wraps instead of being cut.
+      <div className="@container min-w-0 rounded-xl bg-white shadow-card">
+        {/* Under 12rem (three tiles beside the tablet sidebar): icon above the figure, so the label keeps its width. */}
+        <div className="p-4 md:@[15rem]:p-5 flex flex-col items-start @[12rem]:flex-row @[12rem]:items-center gap-3 md:@[15rem]:gap-4 min-w-0">
+          <span className="shrink-0 w-11 h-11 md:@[15rem]:w-14 md:@[15rem]:h-14 rounded-xl bg-primary-wash text-primary-press flex items-center justify-center">
+            <IconC className="w-5 h-5 md:@[15rem]:w-7 md:@[15rem]:h-7" />
+          </span>
+          <div className="min-w-0">
+            {/* 20 % under the text-3xl / text-4xl, 2xs and xs sizes. */}
+            <p className="text-[1.5rem] md:@[15rem]:text-[1.8rem] font-semibold tracking-tight tnum leading-none text-ink whitespace-nowrap">{value}</p>
+            <p className="label-caps !text-[calc(var(--text-2xs)*0.8)] leading-tight mt-1.5 line-clamp-2">{label}</p>
+            {sub && <p className="text-[0.6rem] text-ink-mute truncate mt-0.5">{sub}</p>}
+          </div>
         </div>
       </div>
     )
@@ -253,7 +259,7 @@ export interface TabItem<T extends string = string> {
 
 /** Segmented tabs (mockup: `Gs`). */
 export function Tabs<T extends string = string>({ tabs, value, onChange, className }: { tabs: TabItem<T>[]; value: T; onChange: (v: T) => void; className?: string }) {
-  // Phones: swipe or use the arrows (left once scrolled, right until the end). From md it scrolls as before, no arrows.
+  // Phones and tablets (below xl): swipe or use the arrows (left once scrolled, right until the end). From xl it scrolls as before, no arrows.
   const row = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
   const measure = useCallback(() => {
@@ -275,11 +281,11 @@ export function Tabs<T extends string = string>({ tabs, value, onChange, classNa
     }
   }, [measure, tabs.length])
   const step = (dir: 1 | -1) => row.current?.scrollBy({ left: dir * Math.max(120, row.current.clientWidth * 0.6), behavior: 'smooth' })
-  const arrow = 'md:hidden absolute inset-y-0 z-10 w-10 flex items-center text-ink-secondary'
+  const arrow = 'xl:hidden absolute inset-y-0 z-10 w-10 flex items-center text-ink-secondary'
 
   return (
     <div className={cn('relative inline-flex max-w-full bg-white rounded-lg shadow-card overflow-hidden', className)}>
-      <div ref={row} className="flex items-center gap-1 p-1 min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:[scrollbar-width:auto] md:[&::-webkit-scrollbar]:block" role="tablist">
+      <div ref={row} className="flex items-center gap-1 p-1 min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:[scrollbar-width:auto] xl:[&::-webkit-scrollbar]:block" role="tablist">
         {tabs.map((t) => [
           t.divider && <span key={`${t.value}-divider`} className="w-px h-6 bg-ink-faint/70 mx-1.5 shrink-0" aria-hidden />,
           <button

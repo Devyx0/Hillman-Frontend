@@ -489,7 +489,8 @@ export function InfoGroups({ groups }: { groups: { title: string; rows?: InfoRow
         <div key={g.title} className="p-4">
           <p className="label-caps mb-3">{g.title}</p>
           {g.content}
-          {g.rows && <dl className="space-y-3">
+          {/* Tablets (sm..lg), where the card spans the page: rows in two columns. */}
+          {g.rows && <dl className="space-y-3 sm:space-y-0 sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-3 lg:block lg:space-y-3">
             {g.rows.map((r) => (
               <div key={r.label} className="group flex items-start gap-2.5 min-w-0">
                 {r.icon && <r.icon className="w-4 h-4 text-ink-faint mt-0.5 shrink-0" />}

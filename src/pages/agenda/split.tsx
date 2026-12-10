@@ -111,7 +111,7 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
   return (
     <div>
     <div className="overflow-x-auto">
-      <div className={cn(days.length > 1 && 'min-w-[760px]')}>
+      <div className={cn(days.length > 1 && 'min-w-[760px] sm:min-w-0')}>
         <div className="grid border-b border-hairline" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0,1fr))` }}>
           {days.map((d) => {
             const date = dayDate(d)

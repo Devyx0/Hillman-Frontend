@@ -299,7 +299,7 @@ export default function Quotes() {
           </>
         }
       />
-      <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-3')}>
+      <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
         <Stat iconSide icon={Hourglass} label={t('En attente')} value={moneyShort(pending.reduce((n, q) => n + q.amount, 0))} />
         <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={pct(signRate)} />
         <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={num(openedNoReply)} />

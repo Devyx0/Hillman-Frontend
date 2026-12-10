@@ -77,7 +77,7 @@ export default function Today() {
   return (
     <Page>
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <h1 className="text-2xl md:text-3xl font-semibold text-ink tracking-tight">
+        <h1 className="text-2xl md:text-3xl font-semibold text-ink tracking-tight whitespace-nowrap">
           <AccentText text={t('Bonjour *{name}*', { name: greetName })} />
         </h1>
         <div className="flex gap-2">
@@ -106,10 +106,10 @@ export default function Today() {
       {/* Vue Groupe: admins, on the all-companies scope (GET /group/summary). */}
       {API_MODE && scope === 'all' && user?.role === 'admin' && <GroupSummaryCard />}
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 md:gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 md:gap-6">
         {/* Appointments carry the most detail: the wider card. */}
         <Card
-          className="lg:col-span-3"
+          className="xl:col-span-3"
           title={tx('plural', 'Rendez-vous')}
           icon={CalendarDays}
           pad={false}
@@ -185,7 +185,7 @@ export default function Today() {
           )}
         </Card>
 
-        <Card className="lg:col-span-2" title={t('Suivis à faire')} icon={PhoneCall} pad={false}>
+        <Card className="xl:col-span-2" title={t('Suivis à faire')} icon={PhoneCall} pad={false}>
           {followUps.length === 0 ? (
             <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />
           ) : (
@@ -242,8 +242,8 @@ export default function Today() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 md:gap-6">
-        <Card className="lg:col-span-3" title={tx('today', 'Soumissions ouvertes')} icon={Eye} pad={false}>
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 md:gap-6">
+        <Card className="xl:col-span-3" title={tx('today', 'Soumissions ouvertes')} icon={Eye} pad={false}>
           {opened.length === 0 ? (
             <Empty icon={Eye} title={t('Aucune soumission ouverte récemment')} />
           ) : (
@@ -299,7 +299,7 @@ export default function Today() {
         </Card>
 
         <Card
-          className="lg:col-span-2"
+          className="xl:col-span-2"
           title={t('Nouveaux leads')}
           icon={Bot}
           pad={false}
