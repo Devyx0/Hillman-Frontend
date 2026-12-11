@@ -13,7 +13,7 @@ import type { ApiClientDetail } from '../api/types'
 import { ClientDocuments, ConsentDrawer, DndSection, EditClientDrawer } from '../components/client-api'
 import { deleteClient } from '../data/actions'
 import { companyRates, companySlug, refreshClient, roleIn } from '../data/api-sync'
-import { Badge, CompanyBadge, Drawer, Empty, Page, RepName, StatusBadge, Tabs } from '../components/ui'
+import { Badge, CompanyBadge, Drawer, Empty, OldBadge, Page, RepName, StatusBadge, Tabs } from '../components/ui'
 import { useApp } from '../context/AppContext'
 import { useAccess } from '../auth/access'
 import { useAuth } from '../auth/AuthContext'
@@ -639,7 +639,10 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   <tbody className="divide-y divide-hairline">
                     {quotesPages.items.map((q) => (
                       <tr key={q.id} onClick={() => (q.id.startsWith('qx') ? toast(t('Soumission archivée')) : navigate(`/soumissions/${q.id}`))} className="hover:bg-sand/60 cursor-pointer">
-                        <td className="td font-semibold text-ink tnum">{q.no}</td>
+                        <td className="td font-semibold text-ink tnum whitespace-nowrap">
+                          {q.no}
+                          {(q as { legacy?: boolean }).legacy && <OldBadge className="ml-1.5" />}
+                        </td>
                         <td className="td">{t(q.workType)}</td>
                         <td className="td">
                           <RepName id={q.repId} />

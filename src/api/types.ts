@@ -308,6 +308,8 @@ export interface ApiQuoteListItem {
   rep_last_name: string | null
   total_amount: Decimal
   view_count: number
+  /** Imported from the old system (Logicia): shown as « Ancienne », view and download only. */
+  is_migrated?: boolean
   source_name: string
   work_type_name: string | null
   last_viewed_at: string | null
@@ -441,6 +443,8 @@ export interface ApiQuote {
   warranty_note: string | null
   first_sent_at: string | null
   view_count: number
+  /** Imported from the old system (Logicia): shown as « Ancienne », view and download only. */
+  is_migrated?: boolean
   last_viewed_at: string | null
   accepted_at: string | null
   accepted_via: 'client_portal' | 'office' | null
@@ -567,6 +571,16 @@ export interface GroupBucket {
   refused_amount: Decimal
   win_rate_pct: number | null
   by_status: { status: QuoteStatus; count: number; amount: Decimal }[]
+}
+
+/** GET /pipeline/summary: Leads board counts. Imported quotes older than `excluded_old_migrated.before` are left out of `quotes`. */
+export interface ApiPipelineSummary {
+  company: Uuid | null
+  rep: Uuid | null
+  leads: Record<LeadStage, number>
+  /** Count and subtotal (before tax, decimal string) per status; every status present. */
+  quotes: Record<QuoteStatus, { count: number; subtotal: string }>
+  excluded_old_migrated: { before: string; count: number }
 }
 
 export interface ApiGroupSummary {

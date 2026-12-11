@@ -5,12 +5,13 @@
  */
 import * as api from '../api/endpoints'
 import { ApiError } from '../api/http'
+import { t } from '../i18n'
 import { STATUS_API, clientTypeApi, manualStatusApi, refusalApi, stageApi } from '../api/mappers'
 import type { ApiQuote, ClientFields, DuplicateMatch, UpdateLeadBody, UpdateQuoteBody } from '../api/types'
 import { REF, cacheClient, cacheLead, cacheQuote, companyUuid, refreshClient, roleIn, sourceByName, uncache, workTypeByName } from './api-sync'
 import { formatPhone } from '../api/mappers'
 import { CLIENTS, ME, QUOTES, REPS, type Client, type CompanyId, type Lead } from './mock'
-import { commit, quoteById, type QuoteRecord } from './store'
+import { commit, isLegacyQuote, quoteById, type QuoteRecord } from './store'
 
 const nz = (s: string | undefined | null) => {
   const v = (s ?? '').trim()
@@ -241,7 +242,13 @@ function bumpClientQuotes(clientId: string) {
 }
 
 /** Update the header, price inputs, terms or notes. Returns the full quote. */
+/** Old imported quotes are view and download only: every write on one is refused here, before the server. */
+function assertEditable(id: string) {
+  if (isLegacyQuote(id)) throw new ApiError(409, 'READ_ONLY', t('Ancienne soumission : consultation et téléchargement seulement.'))
+}
+
 export async function updateQuote(id: string, body: UpdateQuoteBody) {
+  assertEditable(id)
   const q = await api.updateQuote(id, body)
   cacheQuote(q)
   return q
@@ -252,6 +259,7 @@ export async function updateQuote(id: string, body: UpdateQuoteBody) {
  * statuses through PATCH /status. "Payé" and the reminder statuses are not set by hand in this phase.
  */
 export async function changeStatus(id: string, status: string, d: { reason?: string; comment?: string } = {}): Promise<QuoteRecord> {
+  assertEditable(id)
   let q: ApiQuote
   if (status === 'Signé') q = await api.acceptQuote(id)
   else if (status === 'Refusé') q = await api.refuseQuote(id, { reason: refusalApi(d.reason), comment: nz(d.comment) })
@@ -282,6 +290,7 @@ export async function duplicateQuote(id: string, opts: { asVersion?: boolean; la
 
 /** Soft delete (admin only). Stops at the first failure; the ones already deleted stay deleted. */
 export async function deleteQuotes(ids: string[]) {
+  ids.forEach(assertEditable)
   for (const id of ids) {
     const clientId = quoteById(id)?.clientId
     await api.deleteQuote(id)

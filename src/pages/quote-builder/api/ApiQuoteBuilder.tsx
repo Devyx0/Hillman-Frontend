@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CircleDollarSign, Copy, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, X } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { OPEN_API_STATUSES, REFUSAL_FR, toNum } from '../../../api/mappers'
@@ -13,7 +13,7 @@ import { useAuth } from '../../../auth/AuthContext'
 import { useAccess } from '../../../auth/access'
 import { StatusPicker } from '../../../components/quote-shared'
 import { ErrorState, NoAccess, confirmAction } from '../../../components/states'
-import { CompanyBadge, Empty, Page, RecordLink, RepAvatar, type Icon } from '../../../components/ui'
+import { CompanyBadge, Empty, OldBadge, Page, RecordLink, RepAvatar, type Icon } from '../../../components/ui'
 import { deleteQuotes, duplicateQuote } from '../../../data/actions'
 import { clientById, fullName, repById } from '../../../data/mock'
 import { quoteById, useStore } from '../../../data/store'
@@ -98,7 +98,7 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 ]
 
 function Editor({ s }: { s: S }) {
-  const { quote, isAdmin } = s
+  const { quote, isAdmin, readOnly } = s
   // The original editor's state, for the parts that have no API yet (gutter form, protection options, CAA, payment
   // schedule, real profit, work-order note, attachments, follow-up decision and payments). It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
@@ -125,10 +125,14 @@ function Editor({ s }: { s: S }) {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const counts: Partial<Record<TabId, number>> = { travaux: quote.scope_items.length, fichiers: quote.photos.length }
-  const panel = (id: TabId, children: ReactNode) =>
+  // Old imported quote: every field, button and menu of the panel is disabled (view only); `open` content stays usable.
+  const panel = (id: TabId, children: ReactNode, open?: ReactNode) =>
     visited.has(id) ? (
       <div role="tabpanel" id={`tab-${id}`} aria-labelledby={`tabbtn-${id}`} hidden={tab !== id} className="space-y-6">
-        {children}
+        {open}
+        <fieldset disabled={readOnly} className="min-w-0 space-y-6">
+          {children}
+        </fieldset>
       </div>
     ) : null
 
@@ -230,14 +234,16 @@ function Editor({ s }: { s: S }) {
               )}
             </>,
           )}
-          {panel(
-            'envoi',
-            <>
-              <ApiDocumentsSection s={s} />
-              <ApiSendSection s={s} />
-              <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at }} />
-            </>,
-          )}
+          {readOnly
+            ? panel('envoi', null, <ApiDocumentsSection s={s} />)
+            : panel(
+                'envoi',
+                <>
+                  <ApiDocumentsSection s={s} />
+                  <ApiSendSection s={s} />
+                  <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at }} />
+                </>,
+              )}
           {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} />)}
           {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
@@ -252,9 +258,11 @@ function Editor({ s }: { s: S }) {
           <p className="text-2xs text-ink-mute leading-tight">{t('Total taxes incluses')}</p>
           <p className="font-semibold tnum text-ink">{money(toNum(quote.totals.total))}</p>
         </div>
-        <button className="btn btn-sm btn-secondary" onClick={() => setPaying(true)} aria-label={t('Enregistrer un paiement')} title={t('Enregistrer un paiement')}>
-          <CircleDollarSign className="w-4 h-4" />
-        </button>
+        {!readOnly && (
+          <button className="btn btn-sm btn-secondary" onClick={() => setPaying(true)} aria-label={t('Enregistrer un paiement')} title={t('Enregistrer un paiement')}>
+            <CircleDollarSign className="w-4 h-4" />
+          </button>
+        )}
         {TAB_IDS.indexOf(tab) < TAB_IDS.length - 1 && (
           <button className="btn btn-sm btn-secondary" onClick={() => setTab(TAB_IDS[TAB_IDS.indexOf(tab) + 1])}>
             {t(tabs[TAB_IDS.indexOf(tab) + 1].label)}
@@ -267,7 +275,7 @@ function Editor({ s }: { s: S }) {
 }
 
 function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void }) {
-  const { quote, run, company } = s
+  const { quote, run, company, readOnly } = s
   const navigate = useNavigate()
   const { can } = useAuth()
   const [menu, setMenu] = useState(false)
@@ -314,6 +322,7 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
             {quote.display_number}
             {quote.variant_label && ` · ${t('Version {label}', { label: quote.variant_label })}`}
             {company && <CompanyBadge id={company} />}
+            {readOnly && <OldBadge />}
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-ink break-words min-w-0">
@@ -349,7 +358,13 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {record && <StatusPicker q={record} via="soumission" align="right" onChange={() => void run(() => api.getQuote(quote.id))} />}
+          {record && <StatusPicker q={record} via="soumission" align="right" readOnly={readOnly} onChange={() => void run(() => api.getQuote(quote.id))} />}
+          {readOnly ? (
+            <button className="btn btn-sm btn-primary ml-auto lg:ml-0" onClick={() => onTab('envoi')}>
+              <Download className="w-4 h-4" />
+              {t('Télécharger le PDF')}
+            </button>
+          ) : (
           <div className="flex flex-wrap items-center justify-end gap-2 ml-auto lg:ml-0">
             {/* « Envoyer » opens the Envoi tab (POST /quotes/:id/send); the preview and the Actions menu have no API yet. */}
             <a href={`#/portail/${quote.display_number}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-secondary" title={t('Aperçu client')} aria-label={t('Aperçu client')}>
@@ -387,8 +402,15 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
             )}
           </div>
           </div>
+          )}
         </div>
       </div>
+      {readOnly && (
+        <div className="flex items-start gap-3 rounded-xl border border-hairline bg-white px-4 py-3 text-sm text-ink-secondary" role="note">
+          <Archive className="w-4 h-4 mt-0.5 shrink-0 text-ink-mute" />
+          <p>{t('Ancienne soumission importée de l’ancien système. Elle peut être consultée et téléchargée en PDF, mais pas modifiée.')}</p>
+        </div>
+      )}
       {versionLabel !== null && (
         <form
           className="bg-white rounded-xl shadow-card p-4 flex flex-col sm:flex-row sm:items-end gap-3"
@@ -419,7 +441,7 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
 }
 
 function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) {
-  const { quote, costView } = s
+  const { quote, costView, readOnly } = s
   const open = OPEN_API_STATUSES.includes(quote.status)
   const rows: [string, string][] = [
     [t('Sous-total'), money(toNum(quote.totals.subtotal))],
@@ -455,10 +477,12 @@ function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) 
           </div>
         )}
       </div>
-      <button className="btn btn-md btn-primary w-full" onClick={onRecordPayment}>
-        <CircleDollarSign className="w-4 h-4" />
-        {t('Enregistrer un paiement')}
-      </button>
+      {!readOnly && (
+        <button className="btn btn-md btn-primary w-full" onClick={onRecordPayment}>
+          <CircleDollarSign className="w-4 h-4" />
+          {t('Enregistrer un paiement')}
+        </button>
+      )}
       <div className="bg-white rounded-xl shadow-card p-5 space-y-2 text-sm">
         <p className="label-caps">{t('Suivi')}</p>
         {quote.first_sent_at && <p className="text-ink-secondary">{t('Envoyée le {date}', { date: longDate(quote.first_sent_at) })}</p>}

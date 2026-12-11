@@ -164,6 +164,18 @@ export function Badge({ tone = 'neutral', children, dot, className }: { tone?: T
   )
 }
 
+/** « Ancienne »: a quote imported from the old system (is_migrated), view and download only. */
+export function OldBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn('inline-flex items-center px-1.5 py-px rounded text-2xs font-bold uppercase tracking-wide whitespace-nowrap bg-tone-neutral-soft text-tone-neutral-ink align-middle', className)}
+      title={t('Ancienne soumission importée : consultation et téléchargement seulement.')}
+    >
+      {t('Ancienne')}
+    </span>
+  )
+}
+
 /** Quote status pill (mockup: `Os`). */
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
   return (
@@ -252,7 +264,8 @@ export interface TabItem<T extends string = string> {
   value: T
   label: ReactNode
   icon?: Icon
-  count?: number
+  /** A number, or « … » while it loads. */
+  count?: number | string
   /** A thin separator before this tab, to set it apart from the ones on its left. */
   divider?: boolean
 }
