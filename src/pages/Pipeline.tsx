@@ -6,12 +6,12 @@ import { FilterChips, FilterPopover, type FilterField, type FilterValues } from 
 import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { useChangeStatus } from '../components/quote-status'
 import { ErrorState, Loading } from '../components/states'
-import { Page, PageHeader, RepAvatar } from '../components/ui'
+import { OldBadge, Page, PageHeader, RepAvatar } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, REPS, clientById, clientLang, companyById, repById } from '../data/mock'
 import { quoteById, quoteByNo } from '../data/store'
 import { leadById } from '../data/leads'
-import { AMOUNT_RANGES, COLUMN_STATUS, PIPELINE_COLUMNS as COLUMNS, QUOTE_COLUMNS, ageTone, buildDeals, inAmountRange as matchesAmount, type AmountRange, type PipelineColumnId as ColumnId } from '../data/pipeline'
+import { AMOUNT_RANGES, COLUMN_STATUS, PIPELINE_COLUMNS as COLUMNS, QUOTE_COLUMNS, ageTone, buildDeals, columnForStatus, inAmountRange as matchesAmount, type AmountRange, type PipelineColumnId as ColumnId } from '../data/pipeline'
 import { leadById as findLead } from '../data/leads'
 import { request, useStore } from '../data/store'
 import { t } from '../i18n'
@@ -22,6 +22,15 @@ import { toast } from '../lib/toast'
 import { openCreate } from '../lib/create'
 import { cn, money, moneyShort } from '../lib/utils'
 import { PAGE_SIZE } from '../components/pagination'
+import { companyUuid } from '../data/api-sync'
+import { isOldMigrated, statusTotals, summaryPending, usePipelineSummary } from '../data/pipeline-summary'
+
+/** Same day one year ago (YYYY-MM-DD): the server's cutoff for old imported quotes, until its summary arrives. */
+const yearAgo = () => {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - 1)
+  return d.toLocaleDateString('en-CA')
+}
 
 /** Pipeline kanban (mockup: `V3`). Quote cards follow the store; moving one changes the quote's status. */
 /** Cards drawn per column before « Afficher plus ». */
@@ -79,11 +88,22 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const deals = useMemo(() => buildDeals().map((d) => (!d.quoteId && leadMoves[d.id] ? { ...d, col: leadMoves[d.id], days: 0, statusLabel: COLUMN_STATUS[leadMoves[d.id]] } : d)), [version, leadMoves])
+  // Counts and totals from GET /pipeline/summary: final at once, instead of counting the lists while they download.
+  // It filters by company and rep only; with the amount or time-in-stage filter on, the cards are counted instead.
+  const summaryCompany = filters.company || (scope !== 'all' ? scope : undefined)
+  const summaryWanted = API_MODE && !filters.amount && !filters.age
+  const summary = usePipelineSummary(summaryWanted ? { company: summaryCompany ? companyUuid(summaryCompany) : undefined, rep: filters.rep || undefined } : null)
+  /** « … » in the counts and totals until the summary arrives (the cards are still downloading). */
+  const waiting = summaryPending(summaryWanted, summary)
+  const shownMoney = (n: number) => (waiting ? '…' : moneyShort(n))
+  // Imported quotes dated more than a year ago are not on the board (the server's rule, so cards and counts agree).
+  const cutoff = summary?.excluded_old_migrated.before ?? yearAgo()
   const visible = useMemo(
     () =>
       deals.filter(
         (d) =>
           inScope(scope, d.company) &&
+          !(API_MODE && d.quoteId && isOldMigrated(quoteById(d.quoteId) ?? { date: '' }, cutoff)) &&
           (d.quoteId ? access.quote(d) : access.lead({ repId: d.repId, company: d.company, createdBy: leadById(d.id)?.createdBy })) &&
           (!filters.rep || d.repId === filters.rep) &&
           matchesAmount(d.amount, (filters.amount || 'all') as AmountRange) &&
@@ -91,10 +111,11 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
           (!filters.kind || (filters.kind === 'quote' ? !!d.quoteId : !d.quoteId)) &&
           (!filters.age || d.days > Number(filters.age)),
       ),
-    [deals, scope, access, filters],
+    [deals, scope, access, filters, cutoff],
   )
   const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => a.days - b.days || b.amount - a.amount)
-  const canDrag = (d: { quoteId?: string }) => !d.quoteId || status.canChange
+  // Old imported quotes stay in their column (view and download only).
+  const canDrag = (d: { quoteId?: string }) => !d.quoteId || (status.canChange && !quoteById(d.quoteId)?.legacy)
   /** The client's (quote) or the lead's phone, for the card's call button. */
   const phoneOf = (d: { id: string; quoteId?: string }) => (d.quoteId ? clientById(quoteById(d.quoteId)?.clientId)?.phone : findLead(d.id)?.phone) || ''
 
@@ -136,7 +157,21 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
     )
   }
 
-  const open = visible.filter((d) => !['signe', 'refuse'].includes(d.col))
+  // Count and total of each column: the summary's when there is one, else the cards'.
+  const totals = summary ? statusTotals(summary) : null
+  const colStats = (col: ColumnId): { count: number; amount: number } => {
+    if (!summary || !totals) {
+      const items = inColumn(col)
+      return { count: items.length, amount: items.reduce((n, d) => n + d.amount, 0) }
+    }
+    const isLeadCol = col === 'lead' || col === 'visite'
+    if (filters.kind && (filters.kind === 'lead') !== isLeadCol) return { count: 0, amount: 0 }
+    if (col === 'lead') return { count: summary.leads.new + summary.leads.contacted + summary.leads.qualified, amount: 0 }
+    if (col === 'visite') return { count: summary.leads.appointment_booked, amount: 0 }
+    const labels = [...totals.byLabel.keys()].filter((l) => columnForStatus(l) === col)
+    return { count: totals.count(labels), amount: totals.amount(labels) }
+  }
+  const openTotal = COLUMNS.filter((c) => c.id !== 'signe' && c.id !== 'refuse').reduce((n, c) => n + colStats(c.id).amount, 0)
   const reps = REPS.filter((r) => r.company !== 'all' && (scope === 'all' || r.company === scope))
   const filterFields: FilterField[] = [
     ...(viewAll && reps.length > 1 ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: reps.map((r) => ({ value: r.id, label: r.name })) }] : []),
@@ -166,11 +201,11 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
           <div>
             <p className="label-caps">{t('Pipeline ouvert')}</p>
-            <p className="text-lg font-semibold tnum">{moneyShort(open.reduce((n, d) => n + d.amount, 0))}</p>
+            <p className="text-lg font-semibold tnum">{shownMoney(openTotal)}</p>
           </div>
           <div>
             <p className="label-caps">{t('Signé')}</p>
-            <p className="text-lg font-semibold tnum text-tone-good-ink">{moneyShort(visible.filter((d) => d.col === 'signe').reduce((n, d) => n + d.amount, 0))}</p>
+            <p className="text-lg font-semibold tnum text-tone-good-ink">{shownMoney(colStats('signe').amount)}</p>
           </div>
         </div>
       </div>
@@ -179,7 +214,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
         <div className="flex gap-3 min-w-max items-start">
           {columns.map((col) => {
             const items = inColumn(col.id)
-            const total = items.reduce((n, d) => n + d.amount, 0)
+            const { count, amount: total } = colStats(col.id)
             const shownCards = expanded[col.id] ? items : items.slice(0, PAGE_SIZE)
             const hidden = items.length - shownCards.length
             return (
@@ -204,9 +239,9 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
                     <p className="text-sm font-semibold text-ink flex items-center gap-2 min-w-0">
                       <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', STAGE_TONE[col.id].bar)} />
                       <span className="truncate">{t(col.label)}</span>
-                      <span className={cn('text-2xs font-bold px-1.5 rounded-full tnum', STAGE_TONE[col.id].soft, STAGE_TONE[col.id].ink)}>{items.length}</span>
+                      <span className={cn('text-2xs font-bold px-1.5 rounded-full tnum', STAGE_TONE[col.id].soft, STAGE_TONE[col.id].ink)}>{waiting ? '…' : count}</span>
                     </p>
-                    <p className="text-xs font-semibold tnum text-ink-secondary shrink-0">{moneyShort(total)}</p>
+                    <p className="text-xs font-semibold tnum text-ink-secondary shrink-0">{shownMoney(total)}</p>
                   </div>
                   <p className="text-2xs text-ink-mute mt-0.5 truncate">{t(col.hint)}</p>
                 </div>
@@ -230,6 +265,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
                           </p>
                           <p className="text-2xs text-ink-mute truncate">
                             <span className="tnum">{d.no === 'Lead' ? t('Lead') : d.no}</span>
+                            {d.quoteId && quoteById(d.quoteId)?.legacy && <OldBadge className="ml-1" />}
                             {d.work ? ` · ${t(d.work)}` : ''}
                           </p>
                         </div>
@@ -285,7 +321,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
           {!showRefused && (
             <button onClick={() => setShowRefused(true)} className="w-12 shrink-0 self-stretch rounded-xl bg-stone/60 hover:bg-stone flex flex-col items-center py-3 gap-2 text-ink-mute" aria-label={t('Afficher Refusé')}>
               <ChevronRight className="w-4 h-4" />
-              <span className="text-xs font-semibold [writing-mode:vertical-rl]">{t('Refusé')} · {inColumn('refuse').length}</span>
+              <span className="text-xs font-semibold [writing-mode:vertical-rl]">{t('Refusé')} · {waiting ? '…' : colStats('refuse').count}</span>
             </button>
           )}
           {showRefused && (

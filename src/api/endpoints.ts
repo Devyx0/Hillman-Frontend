@@ -4,7 +4,7 @@
  */
 import { http, request } from './http'
 import type {
-  ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiLead, ApiLeadDetail,
+  ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiPipelineSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
   ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
@@ -189,6 +189,8 @@ export const quoteHistory = (id: Uuid, includeValues = false) =>
   http.get<{ quote_id: Uuid; items: ApiAuditEntry[] }>(`/quotes/${enc(id)}/history`, { include_values: includeValues })
 
 // ── Group view (admin) ───────────────────────────────────────────────────────
+/** Leads board counts (leads per stage, quotes per status) for what the caller can see; company / rep filter. */
+export const pipelineSummary = (q: { company?: Uuid; rep?: Uuid } = {}) => http.get<ApiPipelineSummary>('/pipeline/summary', q)
 export const groupSummary = (q: { from?: string; to?: string } = {}) => http.get<ApiGroupSummary>('/group/summary', q)
 
 // ── Notes (clients, leads, quotes) ───────────────────────────────────────────

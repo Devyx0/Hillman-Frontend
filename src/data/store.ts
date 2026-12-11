@@ -151,11 +151,16 @@ export interface QuoteExtra {
   workSummary?: string
   /** API mode: label of a version (e.g. "B"). */
   variantLabel?: string
+  /** API mode: imported from the old system (is_migrated). Shown as « Ancienne »; view and download only. */
+  legacy?: boolean
 }
 
 export type QuoteRecord = Quote & QuoteExtra
 
 export const quoteById = (id?: string) => findIndexed(QUOTES, 'id', (q) => q.id, id) as QuoteRecord | undefined
+/** Old imported quote (is_migrated): never edited, its status never changed, never deleted. */
+export const isLegacyQuote = (id?: string) => !!quoteById(id)?.legacy
+
 export const quoteByNo = (no?: string) => findIndexed(QUOTES, 'no', (q) => q.no, no) as QuoteRecord | undefined
 
 /** Statuses that end the automatic follow-up sequence. */

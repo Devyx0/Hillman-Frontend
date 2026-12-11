@@ -201,9 +201,13 @@ export function useChangeStatus({ via, silent }: { via?: StatusChange['via']; si
         toast(t("Votre rôle ne permet pas de changer le statut d'une soumission."))
         return resolve(false)
       }
-      const ids = (Array.isArray(idOrIds) ? idOrIds : [idOrIds]).filter((id) => {
+      const all = Array.isArray(idOrIds) ? idOrIds : [idOrIds]
+      // Old imported quotes keep their status (view and download only).
+      const legacy = all.filter((id) => quoteById(id)?.legacy).length
+      if (legacy) toast(t(legacy > 1 ? '{n} anciennes soumissions ignorées : consultation seulement.' : 'Ancienne soumission : consultation et téléchargement seulement.', { n: legacy }))
+      const ids = all.filter((id) => {
         const q = quoteById(id)
-        return q && q.status !== status
+        return q && !q.legacy && q.status !== status
       })
       if (!ids.length) return resolve(false)
       if (API_MODE && !PICKABLE_STATUSES.includes(status)) {

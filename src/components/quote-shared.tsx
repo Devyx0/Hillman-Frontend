@@ -41,7 +41,8 @@ export function StatusPicker({
 }) {
   const [open, setOpen] = useState(false)
   const { change, dialog, canChange } = useChangeStatus({ via })
-  if (readOnly || !canChange) return <QuoteStatusBadge q={q} />
+  // Old imported quotes: the status is shown, never changed.
+  if (readOnly || !canChange || (q as { legacy?: boolean }).legacy) return <QuoteStatusBadge q={q} />
   const pick = async (s: string) => {
     setOpen(false)
     if (!q.id) return onChange?.(s)

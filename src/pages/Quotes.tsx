@@ -9,7 +9,7 @@ import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '..
 import { StatusPicker } from '../components/quote-shared'
 import { followUpState, useChangeStatus } from '../components/quote-status'
 import { ErrorState, SkeletonRows, confirmAction } from '../components/states'
-import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs, SortIcon } from '../components/ui'
+import { Avatar, CompanyBadge, Empty, OldBadge, Page, PageHeader, RepAvatar, Stat, StatusBadge, Tabs, SortIcon } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, QUOTES, REPS, SOURCES, TODAY, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { internalNote, marginPct, shortDate } from '../data/quote-builder'
@@ -21,7 +21,8 @@ import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { PICKABLE_STATUSES } from '../api/mappers'
 import { deleteQuotes } from '../data/actions'
-import { roleIn } from '../data/api-sync'
+import { companyUuid, roleIn } from '../data/api-sync'
+import { isOldMigrated, statusTotals, summaryPending, usePipelineSummary } from '../data/pipeline-summary'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { MenuButton } from '../components/menu'
@@ -194,9 +195,41 @@ export default function Quotes() {
   // Pagination: back to page 1 whenever filters or sort change.
   const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`)
 
+  // Counts and amounts by status from GET /pipeline/summary (final at once, instead of counting the list while it
+  // downloads). The server leaves out imported quotes older than a year; this page lists them, so the ones in the
+  // list are added back. Views and margins are not in the summary: those still come from the list.
+  const scopeUuid = scope !== 'all' ? companyUuid(scope) : undefined
+  const summary = usePipelineSummary(API_MODE ? { company: scopeUuid } : null)
+  const mineSummary = usePipelineSummary(API_MODE && viewAll && me ? { company: scopeUuid, rep: me } : null)
+  const totals = useMemo(() => {
+    if (!summary) return null
+    const before = summary.excluded_old_migrated.before
+    const old = scoped.filter((q) => isOldMigrated(q, before))
+    return {
+      all: statusTotals(summary, old),
+      mine: mineSummary ? statusTotals(mineSummary, old.filter((q) => q.repId === me)) : null,
+    }
+  }, [summary, mineSummary, scoped, me])
+  /** « … » until the summary arrives, while the list is still downloading (its own counts would be partial). */
+  const waiting = summaryPending(true, summary)
+  /** A tab's count: the summary's for the status-based tabs, else the list's. */
+  const viewCount = (v: (typeof VIEWS)[number]): number | string => {
+    if (waiting && v.value !== 'opened') return '…'
+    if (totals) {
+      if (v.value === 'all') return totals.all.count()
+      if (v.value === 'signed') return totals.all.count(['Signé'])
+      if (v.value === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
+      if (v.value === 'mine' && totals.mine) return totals.mine.count()
+    }
+    return scoped.filter((q) => v.test(q, me)).length
+  }
+
   const pending = scoped.filter((q) => PENDING.includes(q.status))
   const closed = scoped.filter((q) => ['Signé', 'Payé', 'Terminé', 'Refusé'].includes(q.status))
-  const signRate = scoped.length ? (closed.filter((q) => q.status !== 'Refusé').length / scoped.length) * 100 : 0
+  const pendingAmount = totals ? totals.all.amount(PENDING) : pending.reduce((n, q) => n + q.amount, 0)
+  const signRate = totals
+    ? totals.all.count() ? (totals.all.count(['Signé', 'Payé', 'Terminé']) / totals.all.count()) * 100 : 0
+    : scoped.length ? (closed.filter((q) => q.status !== 'Refusé').length / scoped.length) * 100 : 0
   const openedNoReply = pending.filter((q) => q.views > 0).length
   // API mode: only quotes whose margin the server sent (admin / coordination of their company).
   const withCost = API_MODE ? scoped.filter((q) => q.marginPct != null) : scoped
@@ -300,8 +333,8 @@ export default function Quotes() {
         }
       />
       <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
-        <Stat iconSide icon={Hourglass} label={t('En attente')} value={moneyShort(pending.reduce((n, q) => n + q.amount, 0))} />
-        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={pct(signRate)} />
+        <Stat iconSide icon={Hourglass} label={t('En attente')} value={waiting ? '…' : moneyShort(pendingAmount)} />
+        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} />
         <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={num(openedNoReply)} />
         {costs && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>
@@ -313,7 +346,7 @@ export default function Quotes() {
             setView(v)
             setSelected(new Set())
           }}
-          tabs={views.map((v) => ({ value: v.value, label: t(v.label), count: scoped.filter((q) => v.test(q, me)).length }))}
+          tabs={views.map((v) => ({ value: v.value, label: t(v.label), count: viewCount(v) }))}
         />
         <div className="flex items-center gap-2 xl:ml-auto xl:w-[28rem] min-w-0">
           <div className="relative flex-1 min-w-0">
@@ -477,7 +510,8 @@ export default function Quotes() {
                   a narrow screen); « Courriel » and « Compagnie » take a share of the width and « Client » the rest. */}
               <colgroup>
                 <col style={{ width: '2.5rem' }} />
-                <col style={{ width: '4rem' }} />
+                {/* Room for the number and the « Ancienne » tag beside it. */}
+                <col style={{ width: '7rem' }} />
                 <col style={{ width: '7.5rem' }} />
                 <col />
                 <col style={{ width: '12%' }} />
@@ -520,7 +554,10 @@ export default function Quotes() {
                       <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={t('Sélectionner {no}', { no: q.no })} checked={selected.has(q.id)} onChange={() => toggle(q.id)} className="accent-[var(--color-primary)]" />
                       </td>
-                      <td className="td px-2.5 font-semibold text-ink tnum whitespace-nowrap">{q.no}</td>
+                      <td className="td px-2.5 font-semibold text-ink tnum whitespace-nowrap">
+                        {q.no}
+                        {q.legacy && <OldBadge className="ml-1.5" />}
+                      </td>
                       <td className="td px-2.5 text-xs text-ink-secondary tnum whitespace-nowrap">{shortDate(q.date)}</td>
                       <td className="td px-2.5">
                         <div className="flex items-center gap-2 min-w-0">
