@@ -156,6 +156,7 @@ export function mapQuote(q: ApiQuoteListItem): QuoteRecord {
     followUpStopped: q.follow_ups_stopped_at ? (STATUS_FR[q.status] ?? 'Arrêtées') : undefined,
     parentId: q.variant_of_quote_id ?? undefined,
     variantLabel: q.variant_label ?? undefined,
+    legacy: !!q.is_migrated,
   }
 }
 
@@ -191,6 +192,7 @@ export function mapQuoteDetail(q: ApiQuote): QuoteRecord {
     parentId: q.variant_of_quote_id ?? undefined,
     variantLabel: q.variant_label ?? undefined,
     leadId: q.lead_id ?? undefined,
+    legacy: !!q.is_migrated,
   } as QuoteRecord
 }
 
@@ -398,7 +400,7 @@ export async function refreshWorkTypes(slug: CompanyId) {
  */
 const CAP = { clients: 50000, quotes: 50000, leads: 50000 }
 const ROW_LIMIT = 200
-const SNAPSHOT_VERSION = 1
+const SNAPSHOT_VERSION = 2
 /** Apply streamed pages to the screen at most this often while a first load runs (ms). */
 const PROGRESS_EVERY = 2500
 

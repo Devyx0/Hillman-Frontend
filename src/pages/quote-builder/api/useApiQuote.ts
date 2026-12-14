@@ -10,6 +10,7 @@ import type { ApiCatalogue, ApiQuote } from '../../../api/types'
 import { cacheQuote, companySlug, isCostViewer, loadCatalogue, roleIn } from '../../../data/api-sync'
 import type { CompanyId } from '../../../data/mock'
 import { toast } from '../../../lib/toast'
+import { t } from '../../../i18n'
 
 export type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
@@ -22,6 +23,10 @@ export function useApiQuote(id: string) {
   /** Number of requests in flight (the editor shows "Enregistrement…"). */
   const [pending, setPending] = useState(0)
   const live = useRef(true)
+  /** Old imported quote (is_migrated): view and download only, every change is refused. */
+  const readOnly = !!quote?.is_migrated
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
 
   useEffect(() => {
     live.current = true
@@ -58,6 +63,10 @@ export function useApiQuote(id: string) {
    * `success` is toasted after the change.
    */
   const run = useCallback(async (call: () => Promise<ApiQuote>, success?: string): Promise<ApiQuote | null> => {
+    if (readOnlyRef.current) {
+      toast(t('Ancienne soumission : consultation et téléchargement seulement.'))
+      return null
+    }
     setPending((n) => n + 1)
     try {
       const q = await call()
@@ -86,6 +95,7 @@ export function useApiQuote(id: string) {
     /** The signed-in user is a representative of the quote's company (cannot reassign it). */
     isRep: !!company && roleIn(company) === 'representative',
     isAdmin: !!company && roleIn(company) === 'admin',
+    readOnly,
     run,
     setQuote,
     retry: () => setAttempt((n) => n + 1),

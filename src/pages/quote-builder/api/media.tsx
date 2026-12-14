@@ -177,7 +177,8 @@ export function ApiPhotosSection({ s }: { s: S }) {
 const KIND_LABEL: Record<string, string> = { client_quote: 'Soumission', quantity_list: 'Bon de quantités', signed_contract: 'Contrat signé', work_order: 'Bon de travail' }
 
 export function ApiDocumentsSection({ s }: { s: S }) {
-  const { quote, costView } = s
+  // Old imported quote: print / download only, no copy stored on the quote.
+  const { quote, costView, readOnly } = s
   const [docs, setDocs] = useState<{ status: 'loading' | 'ready' | 'error'; rows: ApiDocument[] }>({ status: 'loading', rows: [] })
   const [attempt, setAttempt] = useState(0)
   const [opts, setOpts] = useState({ workPrices: false, costs: false })
@@ -264,10 +265,12 @@ export function ApiDocumentsSection({ s }: { s: S }) {
         {busy === `print:${kind}` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
         {t('Imprimer / PDF')}
       </button>
-      <button className="btn btn-sm btn-primary" onClick={() => void save(kind)} disabled={!!busy}>
-        {busy === `save:${kind}` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-        {t('Créer et enregistrer')}
-      </button>
+      {!readOnly && (
+        <button className="btn btn-sm btn-primary" onClick={() => void save(kind)} disabled={!!busy}>
+          {busy === `save:${kind}` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+          {t('Créer et enregistrer')}
+        </button>
+      )}
     </div>
   )
 
@@ -289,7 +292,11 @@ export function ApiDocumentsSection({ s }: { s: S }) {
         {actions('client_quote', t('Soumission client'), t('Avec les options cochées ci-dessus.'))}
         {actions('quantity_list', t('Bon de quantités (sans prix)'), t('Quantités et unités seulement.'))}
       </div>
-      <p className="text-2xs text-ink-mute mt-2">{t('« Imprimer / PDF » ouvre la fenêtre d’impression (choisissez « Enregistrer en PDF »). « Créer et enregistrer » garde une copie du PDF sur la soumission.')}</p>
+      <p className="text-2xs text-ink-mute mt-2">
+        {readOnly
+          ? t('« Imprimer / PDF » ouvre la fenêtre d’impression (choisissez « Enregistrer en PDF »).')
+          : t('« Imprimer / PDF » ouvre la fenêtre d’impression (choisissez « Enregistrer en PDF »). « Créer et enregistrer » garde une copie du PDF sur la soumission.')}
+      </p>
       <div className="mt-4">
         <p className="label-caps mb-2">{t('PDF enregistrés')}</p>
         {docs.status === 'loading' && <SkeletonRows rows={2} />}

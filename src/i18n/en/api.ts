@@ -569,6 +569,12 @@ export const apiEn: Record<string, string> = {
   Kanban: 'Kanban',
   'Réserver une autre estimation': 'Book another estimate',
   Trier: 'Sort',
+  Ancienne: 'Old',
+  'Ancienne soumission : consultation et téléchargement seulement.': 'Old quote: view and download only.',
+  'Ancienne soumission importée : consultation et téléchargement seulement.': 'Old imported quote: view and download only.',
+  '{n} anciennes soumissions ignorées : consultation seulement.': '{n} old quotes skipped: view only.',
+  'Ancienne soumission importée de l’ancien système. Elle peut être consultée et téléchargée en PDF, mais pas modifiée.': 'Old quote imported from the previous system. It can be viewed and downloaded as a PDF, but not edited.',
+  '« Imprimer / PDF » ouvre la fenêtre d’impression (choisissez « Enregistrer en PDF »).': '“Print / PDF” opens the print dialog (choose “Save as PDF”).',
   'Précédent': 'Previous',
   Suivant: 'Next',
 }
