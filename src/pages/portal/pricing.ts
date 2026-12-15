@@ -48,12 +48,8 @@ export const choicesOf = (q: QuoteRecord) => {
 }
 export const setChoice = (q: QuoteRecord, patch: { tier?: TierId; caa?: boolean; caaNo?: string }) => setGutterChoice(q.id, patch)
 
-// ── Drawn signature (session only until the backend stores it) ─────────────
-const SIGNATURE_IMAGES: Record<string, string> = {}
-export const signatureImage = (id: string): string | undefined => SIGNATURE_IMAGES[id]
-export function saveSignatureImage(id: string, dataUrl?: string) {
-  if (dataUrl) SIGNATURE_IMAGES[id] = dataUrl
-}
+// ── Drawn signature (this page's drawing, or the one saved on the server) ─────
+export { signatureImage, saveSignatureImage } from '../../data/signature-images'
 
 /**
  * Scope shown to the client: the clauses the rep ticked in the builder (tokens filled in, translated),

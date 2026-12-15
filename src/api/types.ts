@@ -472,6 +472,8 @@ export interface ApiQuote {
   totals: { subtotal: Decimal; gst: Decimal; qst: Decimal; total: Decimal }
   /** Admin and coordination only (null for representatives). */
   costs: { estimated_cost_amount: Decimal; margin_amount: Decimal; margin_pct: Decimal | null } | null
+  /** The drawn signature saved at acceptance (url: short-lived image link). Absent from older servers. */
+  signature?: { name: string; at: string; in_person: boolean; url: string | null } | null
 }
 
 export interface UpdateQuoteBody {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { FileQuestion, Phone } from 'lucide-react'
 import { CompanyLogo } from '../../components/ui'
 import { ErrorState } from '../../components/states'
@@ -15,6 +15,14 @@ import * as api from '../../api/endpoints'
 import { companyUuid, refreshQuote } from '../../data/api-sync'
 import type { ApiCompanySettings, ApiQuote } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
+import { PUBLIC_SETTINGS, loadPublicQuote } from '../../data/portal-public'
+
+/** The code of the link the client received (#/portail/c/<token>); undefined on the staff preview (/portail/<no>). */
+export const usePortalToken = () => useParams().token
+
+/** Path of a portal page for this quote: by link code when the page was opened from the client's link. */
+export const portalHref = (token: string | undefined, no: string, suffix = '') =>
+  token ? `/portail/c/${token}${suffix}` : `/portail/${no}${suffix}`
 
 type LoadState = 'loading' | 'error' | 'ready'
 
@@ -23,8 +31,12 @@ type LoadState = 'loading' | 'error' | 'ready'
  * skeleton and error states behave like they will with the API; `?demo=erreur` forces the error.
  * Once loaded, the quote is read live from the store so status changes show immediately.
  */
-export function usePortalQuote(no?: string) {
+export function usePortalQuote(routeNo?: string) {
   useStore()
+  const token = usePortalToken()
+  // Opened from the client's link: the quote number is known once the quote is loaded by its link code.
+  const [tokenNo, setTokenNo] = useState<string>()
+  const no = token ? tokenNo : routeNo
   usePortalLanguage(no)
   const [params] = useSearchParams()
   const fail = params.get('demo') === 'erreur'
@@ -34,8 +46,34 @@ export function usePortalQuote(no?: string) {
   const [detail, setDetail] = useState<ApiQuote>()
   const { status } = useAuth()
 
+  // Client's link: GET /portal/<token>/quote, no sign-in.
   useEffect(() => {
-    if (API_MODE) return
+    if (!token) return
+    let alive = true
+    setState('loading')
+    // A new link starts empty: an unknown one shows « not found », never the quote of the link opened before.
+    setTokenNo(undefined)
+    setDetail(undefined)
+    loadPublicQuote(token).then(
+      (r) => {
+        if (!alive) return
+        setTokenNo(r.no)
+        setDetail(r.detail)
+        setState('ready')
+      },
+      (e: { status?: number }) => {
+        if (!alive) return
+        // An unknown link shows « not found » (no quote); anything else can be retried.
+        setState(e?.status === 404 ? 'ready' : 'error')
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [token, attempt])
+
+  useEffect(() => {
+    if (API_MODE || token) return
     let alive = true
     setState('loading')
     request(() => quoteByNo(no), { ms: 500, fail: fail && attempt === 0 })
@@ -50,7 +88,7 @@ export function usePortalQuote(no?: string) {
   // there and current. A quote not in the loaded lists yet (first load still streaming, or an older one) is
   // fetched directly, so the preview never flashes « code introuvable » before showing the quote.
   useEffect(() => {
-    if (!API_MODE) return
+    if (!API_MODE || token) return
     if (status === 'loading') {
       setState('loading')
       return
@@ -81,18 +119,22 @@ export function usePortalQuote(no?: string) {
     return () => {
       alive = false
     }
-  }, [no, status, attempt])
+  }, [no, status, attempt, token])
 
   const retry = useCallback(() => setAttempt((a) => a + 1), [])
   const quote = state === 'ready' ? quoteByNo(no) : undefined
   const client = quote ? clientById(quote.clientId) : undefined
   /** API mode: re-reads the quote from the server (after the client picks a protection plan). */
   const reload = useCallback(async () => {
+    if (token) {
+      setDetail((await loadPublicQuote(token)).detail)
+      return
+    }
     if (!quote) return
     const r = await refreshQuote(quote.id)
     setDetail(r.quote)
-  }, [quote])
-  return { state, quote, client, retry, reload, detail: quote && detail?.id === quote.id ? detail : undefined }
+  }, [quote, token])
+  return { state, quote, client, retry, reload, setDetail, token, detail: quote && detail?.id === quote.id ? detail : undefined }
 }
 
 // ── Company settings (API mode) ──────────────────────────────────────────────
@@ -105,6 +147,12 @@ export function usePortalCompany(company?: CompanyId): ApiCompanySettings | null
   useEffect(() => {
     if (!id) return
     let alive = true
+    // Client's link: the company came with the quote (no sign-in for GET /companies/:id/settings).
+    const pub = PUBLIC_SETTINGS.get(id)
+    if (pub) {
+      setLoaded({ id, s: pub })
+      return
+    }
     let p = SETTINGS.get(id)
     if (!p) {
       p = api.getCompanySettings(id).catch(() => {

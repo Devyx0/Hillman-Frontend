@@ -11,6 +11,7 @@ import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, 
 import { CLIENTS, COMPANIES, LEADS, ME, isHiddenCompany, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
 import { commit, onCommit, type QuoteRecord } from './store'
+import { saveSignatureImage } from './signature-images'
 import { findIndexed, replaceAll } from './indexed'
 import { clearSnapshots, readSnapshot, writeSnapshot } from './persist'
 import { API_MODE, API_URL } from '../api/config'
@@ -193,6 +194,8 @@ export function mapQuoteDetail(q: ApiQuote): QuoteRecord {
     variantLabel: q.variant_label ?? undefined,
     leadId: q.lead_id ?? undefined,
     legacy: !!q.is_migrated,
+    // The signature saved on the server (name and time); the image is kept by cacheQuote.
+    signature: q.signature ? { name: q.signature.name, at: q.signature.at, ip: '', device: q.signature.in_person ? 'tablet' : 'portal' } : prev?.signature,
   } as QuoteRecord
 }
 
@@ -275,6 +278,7 @@ export function cacheQuote(q: ApiQuote): QuoteRecord {
     void api.getClient(q.client_id).then(cacheClient, () => undefined)
   }
   const mapped = mapQuoteDetail(q)
+  if (q.signature?.url) saveSignatureImage(q.id, q.signature.url)
   upsert(QUOTES as QuoteRecord[], mapped)
   touch('quote', mapped.id, 'set')
   commit()

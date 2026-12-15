@@ -88,7 +88,9 @@ export const getQuote = (id: Uuid) => http.get<ApiQuote>(`/quotes/${enc(id)}`)
 export const updateQuote = (id: Uuid, body: UpdateQuoteBody) => http.patch<ApiQuote>(`/quotes/${enc(id)}`, body)
 export const deleteQuote = (id: Uuid) => http.del(`/quotes/${enc(id)}`)
 export const changeQuoteStatus = (id: Uuid, status: ManualQuoteStatus) => http.patch<ApiQuote>(`/quotes/${enc(id)}/status`, { status })
-export const acceptQuote = (id: Uuid) => http.post<ApiQuote>(`/quotes/${enc(id)}/accept`)
+/** Accepted at the office. With signer_name + signature_png (PNG data URL) the drawn signature is saved with the quote. */
+export const acceptQuote = (id: Uuid, body: { signer_name?: string; signature_png?: string; consent_text?: string; in_person?: boolean } = {}) =>
+  http.post<ApiQuote>(`/quotes/${enc(id)}/accept`, body)
 export const refuseQuote = (id: Uuid, body: { reason: Exclude<RefusalReason, 'other_variant_chosen'>; comment?: string | null }) =>
   http.post<ApiQuote>(`/quotes/${enc(id)}/refuse`, body)
 export const duplicateQuote = (id: Uuid, body: { as_version?: boolean; variant_label?: string | null } = {}) =>
@@ -158,7 +160,7 @@ const DOCUMENT_STYLES = `<style data-hc-overrides>
   .totals td { border-bottom: 1px solid #d9d9d9 !important; padding: 4px 6px !important; }
   .totals tr.grand td { border-bottom: none !important; }
 </style>`
-function withDocumentStyles(html: string) {
+export function withDocumentStyles(html: string) {
   if (typeof html !== 'string') return html
   return html.includes('</head>') ? html.replace('</head>', `${DOCUMENT_STYLES}</head>`) : DOCUMENT_STYLES + html
 }
@@ -332,3 +334,28 @@ export async function fetchAll<T>(load: (cursor?: string) => Promise<Page<T>>, m
   } while (cursor && out.length < max)
   return out
 }
+
+// ── Client page by link (public: no sign-in, the token in the link is the credential) ──
+/** GET /portal/:token/quote — the quote (GET /quotes/:id shape, no costs), its client, company and rep. */
+export interface PortalQuoteResponse {
+  quote: ApiQuote
+  client: Omit<ApiClient, 'quotes_count' | 'lifetime_value' | 'last_activity_at' | 'sms_consent' | 'merged_into_client_id'> | null
+  company: Omit<ApiCompanySettings, 'twilio_phone' | 'target_margin_pct'> | null
+  rep: { id: Uuid; first_name: string; last_name: string; phone: string | null; email: string } | null
+  /** Saved when the client accepted on the page: signer's name, time, drawn image (short-lived URL). */
+  signature: { name: string; at: string; url: string | null } | null
+}
+const portalPath = (token: string) => `/portal/${enc(token)}`
+/** `open`: the page was just opened from the link (the server counts it as an open of the quote). */
+export const portalQuote = (token: string, open = false) =>
+  request<PortalQuoteResponse>('GET', `${portalPath(token)}/quote`, { anonymous: true, query: { open: open || undefined } })
+export const portalSetAddon = (token: string, addonId: Uuid, isIncluded: boolean) =>
+  request<PortalQuoteResponse>('PATCH', `${portalPath(token)}/addons/${enc(addonId)}`, { anonymous: true, body: { is_included: isIncluded } })
+export const portalAccept = (token: string, body: { signer_name: string; signature_png: string; consent_text: string }) =>
+  request<PortalQuoteResponse>('POST', `${portalPath(token)}/accept`, { anonymous: true, body })
+export const portalRefuse = (token: string, body: Parameters<typeof refuseQuote>[1]) =>
+  request<PortalQuoteResponse>('POST', `${portalPath(token)}/refuse`, { anonymous: true, body })
+/** { url }: short-lived link to the PDF last sent to the client. */
+export const portalPdf = (token: string) => request<{ url: string }>('GET', `${portalPath(token)}/pdf`, { anonymous: true })
+/** { url }: short-lived link to the stored HTML of the client PDF last sent (for the client's signed copy). */
+export const portalDocumentHtml = (token: string) => request<{ url: string }>('GET', `${portalPath(token)}/document-html`, { anonymous: true })

@@ -53,6 +53,10 @@ export default function App() {
         <Suspense fallback={<SplashScreen />}>
         <Routes>
           {/* Client-facing portal (no app chrome) */}
+          {/* The client's link (no sign-in): the API sends <PUBLIC_API_URL>/portal/<token>, which redirects here. */}
+          <Route path="/portail/c/:token" element={<Portal />} />
+          <Route path="/portail/c/:token/copie-signee" element={<PortalSignedCopy />} />
+          <Route path="/portail/c/:token/annulation" element={<PortalCancellation />} />
           <Route path="/portail/:no" element={<Portal />} />
           <Route path="/portail/:no/copie-signee" element={<PortalSignedCopy />} />
           <Route path="/portail/:no/annulation" element={<PortalCancellation />} />

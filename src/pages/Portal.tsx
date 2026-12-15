@@ -34,11 +34,14 @@ import {
   renoDescription,
   saveSignatureImage,
   setChoice,
+  signatureImage,
   signatureOf,
   validUntil,
   type Pricing,
 } from './portal/pricing'
-import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, companyInfo, formatSignedAt, usePortalCompany, usePortalQuote, useRestoreStaffLanguage } from './portal/shell'
+import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, companyInfo, formatSignedAt, portalHref, usePortalCompany, usePortalQuote, usePortalToken, useRestoreStaffLanguage } from './portal/shell'
+import { publicAccept, publicPdf, publicPickPlan, publicRefuse } from '../data/portal-public'
+import { signedCopyPdf } from '../lib/signed-copy'
 import { PaymentList, PriceTable, VideoLink } from './portal/blocks'
 
 type Step = 'handoff' | 'review' | 'sign' | 'refuse'
@@ -64,15 +67,16 @@ export default function Portal() {
   const { no } = useParams()
   const [params] = useSearchParams()
   const tablet = params.get('mode') === 'tablette'
-  const { state, quote, client, retry, detail, reload } = usePortalQuote(no)
+  const { state, quote, client, retry, detail, reload, setDetail, token } = usePortalQuote(no)
   const settings = usePortalCompany(quote?.company)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!quote || !client) return <PortalNotFound no={no} />
-  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet} detail={detail} settings={settings} reload={reload} />
+  // Opened from the client's link: no tablet hand-off (that is the rep's in-person mode).
+  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet && !token} detail={detail} settings={settings} reload={reload} token={token} setDetail={setDetail} />
 }
 
-function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null; reload: () => Promise<void> }) {
+function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDetail }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null; reload: () => Promise<void>; token?: string; setDetail: (d: ApiQuote) => void }) {
   const rep = repById(q.repId)
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
@@ -102,6 +106,23 @@ function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: Quote
   // file. Demo mode (no server): the browser's print dialog. A signed quote has its own signed copy (copie-signee).
   const [pdfBusy, setPdfBusy] = useState(false)
   const downloadPdf = async () => {
+    if (token) {
+      // Client's link: the PDF that was sent to them (signed link, opened in a new tab).
+      if (pdfBusy) return
+      const win = window.open('', '_blank')
+      setPdfBusy(true)
+      try {
+        const url = await publicPdf(token)
+        if (win) win.location.href = url
+        else window.location.href = url
+      } catch (e) {
+        win?.close()
+        toast(errorMessage(e))
+      } finally {
+        setPdfBusy(false)
+      }
+      return
+    }
     if (!API_MODE || !detail) return window.print()
     if (pdfBusy) return
     setPdfBusy(true)
@@ -130,11 +151,25 @@ function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: Quote
   const sign = async () => {
     // Tier / CAA choices are already on the quote (setGutterChoice keeps quote.amount in sync).
     saveSignatureImage(q.id, image)
-    if (API_MODE) {
+    if (token) {
+      // Client's link: POST /portal/<token>/accept with the name and the drawn signature (kept on the server).
+      if (!image) return
+      setBusy(true)
+      try {
+        const r = await publicAccept(token, name.trim(), image, t("J'accepte la soumission {no} et les termes et conditions.", { no: q.no }))
+        setDetail(r.detail)
+        updateQuote(q.id, { signature: { name: name.trim(), at: r.detail.accepted_at ?? new Date().toISOString(), ip: '', device: 'portal' } })
+      } catch (e) {
+        toast(errorMessage(e))
+        return
+      } finally {
+        setBusy(false)
+      }
+    } else if (API_MODE) {
       // POST /quotes/:id/accept (no body). The drawn signature and the name stay on this device, for display only.
       setBusy(true)
       try {
-        await changeStatus(q.id, 'Signé')
+        await changeStatus(q.id, 'Signé', image ? { signer: { name: name.trim(), image, consent: t("J'accepte la soumission {no} et les termes et conditions.", { no: q.no }), inPerson: tablet } } : {})
         updateQuote(q.id, { signature: { name: name.trim(), at: new Date().toISOString(), ip: '', device: tablet ? 'tablet' : 'portal' } })
       } catch (e) {
         toast(errorMessage(e))
@@ -149,7 +184,17 @@ function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: Quote
 
   const refuse = async () => {
     if (!reason) return
-    if (API_MODE) {
+    if (token) {
+      setBusy(true)
+      try {
+        setDetail((await publicRefuse(token, reason, comment)).detail)
+      } catch (e) {
+        toast(errorMessage(e))
+        return
+      } finally {
+        setBusy(false)
+      }
+    } else if (API_MODE) {
       // POST /quotes/:id/refuse { reason (backend enum), comment }.
       setBusy(true)
       try {
@@ -239,7 +284,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: Quote
             <PortalSection title={t('Choisissez votre protection')} kicker={t('Options')}>
               <p className="text-sm text-ink-mute -mt-2 mb-4">{t('Le prix total se met à jour selon votre choix.')}</p>
               {apiPlans && detail ? (
-                <ApiPlanChoices quoteId={detail.id} plans={apiPlans} big={big} locked={isSigned || isClosed} reload={reload} />
+                <ApiPlanChoices quoteId={detail.id} plans={apiPlans} big={big} locked={isSigned || isClosed} reload={reload} token={token} />
               ) : (
               <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t('Protection des gouttières')}>
                 {(pricing.tiers ?? []).map((tier) => {
@@ -602,7 +647,7 @@ function HandBackPanel({ q, client, total }: { q: QuoteRecord; client: Client; t
           <Link to={`/soumissions/${q.id}`} onClick={restore} className="btn btn-md bg-white text-ink hover:bg-white/90">
             {t('Retour à la soumission')}
           </Link>
-          <Link to={`/portail/${q.no}/copie-signee`} className="btn btn-md bg-white/15 text-white hover:bg-white/25">
+          <Link to={portalHref(undefined, q.no, '/copie-signee')} className="btn btn-md bg-white/15 text-white hover:bg-white/25">
             <Download className="w-4 h-4" />
             {t('Copie signée')}
           </Link>
@@ -614,6 +659,8 @@ function HandBackPanel({ q, client, total }: { q: QuoteRecord; client: Client; t
 
 /** Confirmation after signing, also shown when a signed quote's link is opened again (PDF item 6). */
 function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; client: Client; pricing: Pricing; acceptedAt?: string }) {
+  const token = usePortalToken()
+  const [pdfBusy, setPdfBusy] = useState(false)
   // API mode: without a signature drawn on this device, the server's acceptance time.
   const sig = !q.signature && acceptedAt ? { ...signatureOf(q, fullName(client)), at: acceptedAt } : signatureOf(q, fullName(client))
   const at = formatSignedAt(sig.at, locale())
@@ -670,10 +717,31 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
         )}
 
         <div className="flex flex-wrap justify-center gap-2 mt-6">
-          <Link to={`/portail/${q.no}/copie-signee`} className="btn btn-md btn-primary">
-            <Download className="w-4 h-4" />
-            {t('Télécharger la copie signée (PDF)')}
-          </Link>
+          {API_MODE ? (
+            // The client PDF's own document (same template as « Créer et enregistrer »), with the signature filled in.
+            <button
+              disabled={pdfBusy}
+              onClick={async () => {
+                setPdfBusy(true)
+                try {
+                  await signedCopyPdf({ quoteId: q.id, no: q.no, token, signer: sig.name, signedAt: sig.at, image: signatureImage(q.id) })
+                } catch (e) {
+                  toast(errorMessage(e))
+                } finally {
+                  setPdfBusy(false)
+                }
+              }}
+              className="btn btn-md btn-primary"
+            >
+              {pdfBusy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              {t('Télécharger la copie signée (PDF)')}
+            </button>
+          ) : (
+            <Link to={portalHref(token, q.no, '/copie-signee')} className="btn btn-md btn-primary">
+              <Download className="w-4 h-4" />
+              {t('Télécharger la copie signée (PDF)')}
+            </Link>
+          )}
           <button onClick={() => toast(t('Rappel ajouté à votre calendrier'))} className="btn btn-md btn-secondary">
             <CalendarPlus className="w-4 h-4" />
             {t('Ajouter un rappel')}
@@ -731,7 +799,7 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
           <p className="text-sm text-ink-secondary mt-1">
             {t("Vous pouvez résoudre ce contrat sans frais ni pénalité jusqu'au {date} (art. 58 de la Loi sur la protection du consommateur).", { date: deadline.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) })}
           </p>
-          <Link to={`/portail/${q.no}/annulation`} className="btn btn-sm btn-ghost mt-3 -ml-2">
+          <Link to={portalHref(token, q.no, '/annulation')} className="btn btn-sm btn-ghost mt-3 -ml-2">
             <FileX className="w-4 h-4" />
             {t('Formulaire de résolution')}
           </Link>
@@ -792,7 +860,7 @@ function ClosedPanel({ q, justRefused, phone }: { q: QuoteRecord; justRefused: b
  * server (PATCH /addons/:id is_included: true; the server takes the others of its group out), « Aucune » takes it
  * out; then the quote is read again so the price and total follow. Locked once the quote is signed or refused.
  */
-function ApiPlanChoices({ quoteId, plans, big, locked, reload }: { quoteId: string; plans: ApiQuote['addons']; big: boolean; locked: boolean; reload: () => Promise<void> }) {
+function ApiPlanChoices({ quoteId, plans, big, locked, reload, token }: { quoteId: string; plans: ApiQuote['addons']; big: boolean; locked: boolean; reload: () => Promise<void>; token?: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const chosen = plans.find((a) => a.is_included)
   const pick = async (id: string | null) => {
@@ -801,7 +869,9 @@ function ApiPlanChoices({ quoteId, plans, big, locked, reload }: { quoteId: stri
     if (!target || (id && id === chosen?.id)) return
     setBusy(id ?? 'none')
     try {
-      await api.editAddon(quoteId, target, { is_included: !!id })
+      // Client's link: through the link code (the plan picked goes in, the one picked before comes out).
+      if (token) await publicPickPlan(token, id, chosen?.id ?? null)
+      else await api.editAddon(quoteId, target, { is_included: !!id })
       await reload()
     } catch (e) {
       toast(errorMessage(e))

@@ -55,6 +55,8 @@ export const portalFlowEn: Record<string, string> = {
   'Signé par {name} le {date} à {time}': 'Signed by {name} on {date} at {time}',
   'Retour à la soumission': 'Back to the quote',
   'Copie signée': 'Signed copy',
+  'Télécharger (PDF)': 'Download (PDF)',
+  'La copie signée ne peut pas être affichée pour le moment. Réessayez dans quelques minutes.': 'The signed copy can’t be shown right now. Try again in a few minutes.',
 
   // After signing
   'Soumission {no} · {work} · {total} taxes incluses.': 'Quote {no} · {work} · {total} taxes included.',

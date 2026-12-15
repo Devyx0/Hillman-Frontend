@@ -258,10 +258,11 @@ export async function updateQuote(id: string, body: UpdateQuoteBody) {
  * Status change made by a user: "Signé" = accepted at the office, "Refusé" = refused with a reason, the manual
  * statuses through PATCH /status. "Payé" and the reminder statuses are not set by hand in this phase.
  */
-export async function changeStatus(id: string, status: string, d: { reason?: string; comment?: string } = {}): Promise<QuoteRecord> {
+export async function changeStatus(id: string, status: string, d: { reason?: string; comment?: string; signer?: { name: string; image: string; consent?: string; inPerson?: boolean } } = {}): Promise<QuoteRecord> {
   assertEditable(id)
   let q: ApiQuote
-  if (status === 'Signé') q = await api.acceptQuote(id)
+  // A drawn signature (tablet / client page preview) is saved with the acceptance.
+  if (status === 'Signé') q = await api.acceptQuote(id, d.signer ? { signer_name: d.signer.name, signature_png: d.signer.image, consent_text: d.signer.consent, in_person: d.signer.inPerson } : {})
   else if (status === 'Refusé') q = await api.refuseQuote(id, { reason: refusalApi(d.reason), comment: nz(d.comment) })
   else {
     const s = manualStatusApi(status)

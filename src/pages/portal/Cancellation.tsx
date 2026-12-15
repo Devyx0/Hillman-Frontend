@@ -8,7 +8,7 @@ import { locale, t } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { SignaturePad } from './parts'
 import { CANCELLATION_DAYS, cancellationDeadline, canCancel } from './pricing'
-import { PortalError, PortalFooter, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, usePortalCompany, usePortalQuote } from './shell'
+import { PortalError, PortalFooter, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, portalHref, usePortalCompany, usePortalQuote } from './shell'
 
 /** Reason recorded on the quote when the consumer cancels. */
 const CANCEL_REASON = 'Résolution (art. 58 LPC)'
@@ -21,13 +21,13 @@ const longDate = (d: Date | string) => new Date(d).toLocaleDateString(locale(), 
  */
 export default function Cancellation() {
   const { no } = useParams()
-  const { state, quote: q, client, retry } = usePortalQuote(no)
+  const { state, quote: q, client, retry, token } = usePortalQuote(no)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!q || !client) return <PortalNotFound no={no} />
   return (
     <PortalFrame company={q.company} className="max-w-3xl">
-      <Link to={`/portail/${q.no}`} className="btn btn-sm btn-ghost -ml-2">
+      <Link to={portalHref(token, q.no)} className="btn btn-sm btn-ghost -ml-2">
         <ArrowLeft className="w-4 h-4" />
         {t('Retour')}
       </Link>
