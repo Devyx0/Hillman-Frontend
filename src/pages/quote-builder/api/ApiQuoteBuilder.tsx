@@ -31,6 +31,7 @@ import { ActionsMenu, ComposeDrawer } from '../../../components/messaging'
 import { ActualProfit } from '../CoutantsSection'
 import { Attachments, CaaOption, PaymentSchedule } from '../PrixSections'
 import { WorkOrderNoteField } from '../WorkOrderNoteField'
+import { FormulaireSection, QuantitesSection } from '../GutterSections'
 import { EnvoiSection } from '../EnvoiSection'
 import { Payments, SuiviSection } from '../SuiviSection'
 
@@ -99,8 +100,8 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin, readOnly } = s
   // The original editor's state, for the parts that have no API yet (CAA, payment schedule, real profit, work-order
-  // note, attachments, follow-up decision and payments). The gutter form and quantities are not shown here: their
-  // data is in Obligations (PUT /obligations) and Coûtants (cost lines); protection options are the quote's add-ons. It works on this device's
+  // note, attachments, follow-up decision and payments). The gutter form and quantities (Signature Gouttières)
+  // are shown too, on this draft only; the saved data is in Obligations (PUT /obligations) and Coûtants; protection plans are the catalogue's grouped add-ons. It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
   const [paying, setPaying] = useState(false)
@@ -180,6 +181,9 @@ function Editor({ s }: { s: S }) {
             <>
               <ApiInfosSection s={s} />
               <ApiObligationsSection s={s} />
+              {/* Signature Gouttières' form and quantities: this device's draft only (no backend fields for them). */}
+              {company === 'sg' && <FormulaireSection b={b} />}
+              {company === 'sg' && <QuantitesSection b={b} />}
             </>,
           )}
           {panel(
@@ -195,12 +199,14 @@ function Editor({ s }: { s: S }) {
             <>
               <ApiPrixSection
                 s={s}
+                // Signature Gouttières: no Add-ons list; its offers are the protection plans below.
+                addons={company !== 'sg'}
                 extra={
                   <>
                     {(company === 'sg' || hasOptions) && (
                       <div className="mt-6 grid md:grid-cols-2 gap-4">
                         {company === 'sg' && <CaaOption b={b} />}
-                        <ApiTierOptions s={s} />
+                        <ApiTierOptions s={s} always={company === 'sg'} />
                       </div>
                     )}
                     <PaymentSchedule b={b} total={toNum(quote.totals.total)} />

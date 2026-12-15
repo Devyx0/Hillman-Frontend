@@ -5,10 +5,10 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Ban, Check, Clock, Copy, ExternalLink, FileText, LoaderCircle, Mail, MessageSquare, Send, TriangleAlert, Workflow } from 'lucide-react'
+import { useAuth } from '../../../auth/AuthContext'
 import * as api from '../../../api/endpoints'
 import { ApiError, errorMessage } from '../../../api/http'
 import type { ApiConversationMessage, ApiDocument, ApiQuote, ApiQuoteFollowUps, ApiQuoteFollowUpStep, FollowUpStopReason, MessageChannel, MessageStatus, SendQuoteResult } from '../../../api/types'
-import { useAuth } from '../../../auth/AuthContext'
 import { BuilderSection, ToggleChip } from '../../../components/quote-shared'
 import { confirmAction, ErrorState, Notice, SkeletonRows } from '../../../components/states'
 import { Badge } from '../../../components/ui'
@@ -369,6 +369,7 @@ export function ApiFollowUpsCard({ s }: { s: S }) {
           ? [t('Active'), 'info']
           : [t('Terminées'), 'neutral']
 
+  // The only change allowed on one quote: stop its follow-ups for good (the sequence itself is set in Paramètres).
   const stop = async () => {
     const ok = await confirmAction({ title: t('Arrêter les relances?'), body: t('Aucune relance automatique ne sera plus envoyée pour cette soumission.'), confirmLabel: t('Arrêter les relances'), danger: true })
     if (!ok) return

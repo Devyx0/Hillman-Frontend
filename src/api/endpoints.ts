@@ -147,7 +147,21 @@ export type DocumentOptions = { kind: 'client_quote' | 'quantity_list'; include_
 export const documentHtml = (id: Uuid, o: DocumentOptions) =>
   request<string>('GET', `/quotes/${enc(id)}/documents/html`, {
     query: o.kind === 'client_quote' ? { kind: o.kind, include_costs: !!o.include_costs, include_work_prices: !!o.include_work_prices } : { kind: o.kind },
-  })
+  }).then(withDocumentStyles)
+
+/**
+ * Layout fixes laid over the server's template (the backend is not changed): the « Prix » totals table spans the
+ * whole page width with a divider under each line, like the other tables. Added last in <head> so it wins.
+ */
+const DOCUMENT_STYLES = `<style data-hc-overrides>
+  .totals { width: 100% !important; margin-left: 0 !important; }
+  .totals td { border-bottom: 1px solid #d9d9d9 !important; padding: 4px 6px !important; }
+  .totals tr.grand td { border-bottom: none !important; }
+</style>`
+function withDocumentStyles(html: string) {
+  if (typeof html !== 'string') return html
+  return html.includes('</head>') ? html.replace('</head>', `${DOCUMENT_STYLES}</head>`) : DOCUMENT_STYLES + html
+}
 /**
  * Store the PDF the frontend printed (multipart, 25 MB max) with the same options; the server keeps its own HTML copy
  * next to it. The text fields go BEFORE the file (fields after the file are ignored).

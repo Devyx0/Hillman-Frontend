@@ -152,4 +152,12 @@ export const apiCatalogueEn: Record<string, string> = {
   'Modèle introuvable.': 'Template not found.',
   'Ce type de travaux appartient à une autre compagnie.': 'This type of work belongs to another company.',
   'Cet élément du catalogue appartient à une autre compagnie.': 'This catalogue item belongs to another company.',
+  'Catégories': 'Categories',
+  'Masquer les inactifs': 'Hide inactive',
+  'Afficher les inactifs ({n})': 'Show inactive ({n})',
+  'Aucun item actif dans cette catégorie': 'No active items in this category',
+  'Plan': 'Plan',
+  'Nouveau plan': 'New plan',
+  'Modifier le plan': 'Edit plan',
+  'Aucun plan de protection': 'No protection plans',
 }

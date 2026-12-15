@@ -91,7 +91,7 @@ export function ApiFollowUpsTab() {
   useStore()
   const { user } = useAuth()
   const companies = COMPANIES.filter((c) => roleIn(c.id))
-  const [scope, setScope] = useScopeCompany(companies[0]?.id ?? 'sg')
+  const [scope, setScope, locked] = useScopeCompany(companies[0]?.id ?? 'sg')
   const company: CompanyId | undefined = companies.some((c) => c.id === scope) ? scope : companies[0]?.id
   const [state, setState] = useState<{ key: string; status: 'ready' | 'error'; saved: Row[]; templates: ApiMessageTemplate[]; error?: string }>({ key: '', status: 'ready', saved: [], templates: [] })
   const [rows, setRows] = useState<Row[]>([])
@@ -310,15 +310,17 @@ export function ApiFollowUpsTab() {
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
       <div className="space-y-4 min-w-0">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label={t('Compagnie')}>
-            <Dropdown className="form-input w-56" value={company} onChange={(e) => void switchTo(e.target.value as CompanyId)} aria-label={t('Compagnie')}>
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Dropdown>
-          </Field>
+          {!locked && (
+            <Field label={t('Compagnie')}>
+              <Dropdown className="form-input w-56" value={company} onChange={(e) => void switchTo(e.target.value as CompanyId)} aria-label={t('Compagnie')}>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Dropdown>
+            </Field>
+          )}
           <label className="flex items-center gap-2 text-sm font-semibold text-ink h-10">
             <Toggle on={enabled} disabled={!ready || !isAdmin} onChange={setAll} label={t('Activer les suivis automatiques')} />
             {enabled ? t('Séquence active') : t('Séquence désactivée')}

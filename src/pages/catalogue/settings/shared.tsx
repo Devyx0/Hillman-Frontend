@@ -32,10 +32,20 @@ export function CompanySelect({ value, onChange, className }: { value: CompanyId
   return <Select<CompanyId> value={value} onChange={onChange} className={cn('w-56', className)} searchable={false} options={COMPANIES.map((c) => ({ value: c.id, label: c.name }))} />
 }
 
-/** Initial company for a per-company screen: the current scope, else Toitures. */
-export function useScopeCompany(fallback: CompanyId = 'toit') {
+/**
+ * The company chosen in the top-left picker, or undefined in the all-companies view. With a company chosen, every
+ * per-company screen shows that company only: the company is switched from the top-left picker, nowhere else.
+ */
+export function useLockedCompany(): CompanyId | undefined {
   const { scope } = useApp()
-  return useState<CompanyId>(scope === 'all' ? fallback : scope)
+  return scope === 'all' ? undefined : scope
+}
+
+/** Company of a per-company screen: the top-left company when one is chosen (locked), else a local pick. */
+export function useScopeCompany(fallback: CompanyId = 'toit') {
+  const locked = useLockedCompany()
+  const [picked, setPicked] = useState<CompanyId>(locked ?? fallback)
+  return [locked ?? picked, setPicked, !!locked] as const
 }
 
 const STATE_TONE: Record<ConnectionState, 'good' | 'warn' | 'critical' | 'neutral'> = { connecte: 'good', en_attente: 'warn', erreur: 'critical', non_configure: 'neutral' }

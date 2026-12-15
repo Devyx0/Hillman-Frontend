@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowRight, Bot, CalendarCheck2, CalendarDays, Check, Eye, Phone, PhoneCall } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Bot, CalendarCheck2, CalendarDays, Eye, Phone, PhoneCall } from 'lucide-react'
 import { AccentText, Card, Empty, Page, RepAvatar, Stat } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -17,6 +17,8 @@ import { GroupSummaryCard } from '../components/GroupSummary'
 import { getLang, t, tx } from '../i18n'
 import * as api from '../api/endpoints'
 import type { ApiAppointment } from '../api/types'
+import { AppointmentDrawer } from './agenda/drawers'
+import type { CalEvent } from './agenda/calendar'
 import { companyUuid } from '../data/api-sync'
 import { isOldMigrated, statusTotals, usePipelineSummary } from '../data/pipeline-summary'
 import { cn, formatHour, money } from '../lib/utils'
@@ -32,7 +34,9 @@ export default function Today() {
   const { scope } = useApp()
   const { user, can } = useAuth()
   const access = useAccess()
-  const [done, setDone] = useState<Set<string>>(new Set())
+  /** The appointment opened in the drawer (same drawer as the Agenda). */
+  const [openAppt, setOpenAppt] = useState<CalEvent | null>(null)
+  const navigate = useNavigate()
   const mode: 'admin' | 'team' | 'own' = !user || user.role === 'admin' ? 'admin' : can('quotes.viewAll') ? 'team' : 'own'
   const myRepId = mode === 'admin' ? ME.id : user!.repId
   const greetName = user ? firstName(user.name) : ME.first
@@ -76,21 +80,12 @@ export default function Today() {
   const summary = usePipelineSummary(API_MODE ? { company: scope !== 'all' ? companyUuid(scope) : undefined, ...(mode === 'own' && myRepId ? { rep: myRepId } : {}) } : null)
   const followUpCount = summary
     ? statusTotals(summary, allFollowUps.filter((q) => isOldMigrated(q, summary.excluded_old_migrated.before))).count(CALLBACK)
-    : // « Marquer fait » is kept on this screen only (no backend): it lowers the demo count, never the server's.
-      allFollowUps.length - (API_MODE ? 0 : followUps.filter((q) => done.has(q.id)).length)
+    : allFollowUps.length
 
   // The leads of the Leads tab's « Nouveaux » list, most recent first.
   const newLeads = LEADS.filter((l) => leadBucket(l) === 'new' && inScope(scope, l.company) && access.lead(l)).sort((a, b) => ((b.receivedAt ?? b.received) > (a.receivedAt ?? a.received) ? 1 : -1))
   const shownLeads = newLeads.slice(0, 5)
   const leadVisits = useLeadVisits(shownLeads.map((l) => l.id))
-
-  const toggleDone = (id: string) =>
-    setDone((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
 
   return (
     <Page>
@@ -117,7 +112,7 @@ export default function Today() {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <Stat iconSide label={tx('plural', 'Rendez-vous')} value={appointments.length} icon={CalendarDays} />
-        <Stat iconSide label={t('Suivis à faire')} value={followUpCount} icon={PhoneCall} />
+        <Stat iconSide label={t('Suivis planifiés')} value={followUpCount} icon={PhoneCall} />
         <Stat iconSide label={t('Ouvertes')} value={allOpened.length} icon={Eye} />
       </div>
 
@@ -169,7 +164,18 @@ export default function Today() {
                   const name = client ? fullName(client) : (lead?.name ?? '—')
                   const phone = client?.phone ?? lead?.phone
                   return (
-                    <tr key={a.id}>
+                    <tr
+                      key={a.id}
+                      tabIndex={0}
+                      onClick={(e) => {
+                        // The phone link inside the row keeps its own action.
+                        if ((e.target as HTMLElement).closest('a,button')) return
+                        setOpenAppt({ ...a, kind: 'appt' })
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && setOpenAppt({ ...a, kind: 'appt' })}
+                      className="cursor-pointer hover:bg-sand/60 focus-visible:bg-sand/60 outline-none"
+                      aria-label={t('Ouvrir le rendez-vous de {name}', { name })}
+                    >
                       <td className="td font-semibold text-ink tnum whitespace-nowrap align-top">{formatHour(a.start)}</td>
                       <td className="td align-top min-w-0">
                         <span className="block text-ink font-medium truncate" title={name}>
@@ -203,7 +209,8 @@ export default function Today() {
           )}
         </Card>
 
-        <Card className="xl:col-span-2" title={t('Suivis à faire')} icon={PhoneCall} pad={false}>
+        {/* Follow-ups run on their own (Paramètres → Suivis automatiques): a read-only list, nothing to tick off. */}
+        <Card className="xl:col-span-2" title={t('Suivis planifiés')} icon={PhoneCall} pad={false}>
           {followUps.length === 0 ? (
             <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />
           ) : (
@@ -211,9 +218,6 @@ export default function Today() {
               <table className="w-full">
                 <thead className="border-b border-hairline">
                   <tr>
-                    <th className="th w-10">
-                      <span className="sr-only">{t('Fait')}</span>
-                    </th>
                     <th className="th">{t('Client')}</th>
                     <th className="th">{t('Téléphone')}</th>
                     {showRep && <th className="th">{t('Représentant')}</th>}
@@ -222,21 +226,11 @@ export default function Today() {
                 <tbody className="divide-y divide-hairline">
                   {followUps.map((q) => {
                     const client = clientById(q.clientId)
-                    const isDone = done.has(q.id)
                     return (
-                      <tr key={q.id} className={cn(isDone && 'opacity-50')}>
-                        <td className="td pr-0">
-                          <button
-                            aria-label={t('Marquer fait')}
-                            onClick={() => toggleDone(q.id)}
-                            className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0', isDone ? 'bg-tone-good border-tone-good text-white' : 'border-hairline-strong hover:border-ink')}
-                          >
-                            {isDone && <Check className="w-3 h-3" />}
-                          </button>
-                        </td>
+                      <tr key={q.id}>
                         <td className="td">
                           <Link to={`/soumissions/${q.id}`} className="block min-w-0 hover:underline">
-                            <span className={cn('block text-ink font-medium truncate max-w-[14rem]', isDone && 'line-through')}>{client ? fullName(client) : '—'}</span>
+                            <span className="block text-ink font-medium truncate max-w-[14rem]">{client ? fullName(client) : '—'}</span>
                             <span className="block text-xs text-ink-mute truncate max-w-[14rem]">
                               <span className="tnum">{q.no}</span> · {q.id === 'q64320' ? t('Ouverte 3 fois · question sur le contreplaqué') : t(q.workType)}
                             </span>
@@ -368,6 +362,7 @@ export default function Today() {
           )}
         </Card>
       </div>
+      <AppointmentDrawer a={openAppt} onClose={() => setOpenAppt(null)} onEdit={(a) => navigate(`/agenda?modifier=${a.id}`)} />
     </Page>
   )
 }

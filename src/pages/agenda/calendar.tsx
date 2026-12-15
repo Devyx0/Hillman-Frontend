@@ -3,7 +3,7 @@
  * "Jours de travaux" band (scheduled work days of signed jobs, each linked to its quote).
  * Day numbers are absolute indexes from dim. 18 oct. 2026 (see data/calendar.ts).
  */
-import { useEffect, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Ban, CalendarOff, CalendarRange, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { RepAvatar } from '../../components/ui'
 import { inScope, useApp } from '../../context/AppContext'
@@ -23,7 +23,31 @@ export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const TODAY_INDEX = TODAY_DAY
 export const DAY_START = 7
 export const DAY_END = 18
-const HOUR_HEIGHT = 56
+/** Smallest hour row; on a computer the rows grow so the day fills the screen. */
+const BASE_HOUR = 56
+/** Smallest row when fitting the day to the screen (a one-hour card still shows its name). */
+const MIN_FIT_HOUR = 30
+const HourHeight = createContext(BASE_HOUR)
+/** Hour height that makes the hours fill the scroll area (at least BASE_HOUR), from its measured height. */
+function useFillHours() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [hour, setHour] = useState(BASE_HOUR)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // Computers (lg+): the rows grow or shrink so the whole day (7 h – 18 h) fits the card without scrolling.
+    // Phones and tablets keep the 56px rows and scroll.
+    const measure = () => {
+      const fit = Math.floor((el.clientHeight - 8) / (DAY_END - DAY_START))
+      setHour(window.matchMedia('(min-width: 1024px)').matches ? Math.max(MIN_FIT_HOUR, fit) : Math.max(BASE_HOUR, fit))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, hour] as const
+}
 /** Demo data: the clock is frozen at 9 h 06. */
 const DEMO_NOW_HOUR = 9.1
 
@@ -44,7 +68,7 @@ function useNowHour() {
 /** Reps shown in the agenda (read live: with the backend, REPS is loaded after sign-in). */
 export const agendaReps = () => REPS.filter((r) => r.id !== 'hpe')
 
-/** Something drawn in a rep column: an appointment, an absence or a busy block from Google/Outlook. */
+/** Something drawn in a rep column: an appointment, an absence or a busy block from Google Calendar. */
 export type CalEvent = AppointmentRecord & { kind?: 'appt' | 'absence' | 'busy'; label?: string; absenceId?: string }
 
 /** Appointments + rep absences + imported busy blocks for the given reps. */
@@ -71,7 +95,7 @@ export function calendarEvents(repIds: string[]): CalEvent[] {
   return [...appts, ...absences, ...busy]
 }
 
-function EventChip({ a, onClick, style, compact, narrow }: { a: CalEvent; onClick: () => void; style: CSSProperties; compact?: boolean; narrow?: boolean }) {
+function EventChip({ a, onClick, style, compact, showRep }: { a: CalEvent; onClick: () => void; style: CSSProperties; compact?: boolean; showRep?: boolean }) {
   const rep = repById(a.repId)
   if (a.type === 'Non dispo') {
     const Icon = a.kind === 'busy' ? CalendarOff : Ban
@@ -95,25 +119,42 @@ function EventChip({ a, onClick, style, compact, narrow }: { a: CalEvent; onClic
     )
   }
   const who = personOf(a)
+  const address = addressOf(a)
+  // The card shows who and where; the time is its place in the grid (and in the tooltip).
   return (
     <button
       onClick={onClick}
       style={style}
-      title={[formatHour(a.start), who, t(a.type), a.city].filter(Boolean).join(' · ')}
+      title={[formatHour(a.start), who, rep?.name, address].filter(Boolean).join(' · ')}
       className={cn('absolute text-left rounded-md border-l-[3px] px-1.5 py-1 overflow-hidden hover:shadow-elevated hover:z-20 transition-shadow', `bg-${rep?.color ?? 'data-9'} text-${rep?.color ?? 'data-9'}-ink border-${rep?.color ?? 'data-9'}-ink`)}
     >
       <p className="text-2xs font-bold leading-tight truncate flex items-center gap-1">
+        {showRep && <RepAvatar id={a.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90" />}
         {a.aiBooked && <Sparkles className="w-2.5 h-2.5 shrink-0" aria-label={t("Réservé par l'agent IA")} />}
-        {/* Side by side, the name comes first (the time moves to the next line), so a narrow chip still says who. */}
-        {!narrow && <span className="tnum shrink-0">{formatHour(a.start)}</span>}
         <span className="truncate">{who || t(a.title)}</span>
       </p>
-      {!compact && (
-        <p className="text-2xs leading-tight truncate opacity-90">{narrow ? [formatHour(a.start), a.city].filter(Boolean).join(' · ') : [t(a.type), a.city].filter(Boolean).join(' · ')}</p>
-      )}
+      {!compact && address && <p className="text-2xs leading-tight opacity-90 line-clamp-2 break-words mt-0.5">{address}</p>}
     </button>
   )
 }
+
+/** City added to a street address when it isn't already in it. */
+const withCity = (street: string | undefined, city: string | undefined) => {
+  const s = street?.trim()
+  if (!s) return city?.trim() ?? ''
+  return city && !s.toLowerCase().includes(city.toLowerCase()) ? `${s}, ${city}` : s
+}
+/** Full address of an appointment: from the backend, else the linked client or lead, else the city. */
+export function addressOf(a: CalEvent): string {
+  if (a.address) return withCity(a.address, a.city)
+  const client = a.clientId ? clientById(a.clientId) : undefined
+  if (client) return withCity(`${client.no ?? ''} ${client.street ?? ''}`, client.city)
+  const lead = a.leadId ? leadById(a.leadId) : undefined
+  if (lead) return withCity(lead.address, lead.city ?? a.city)
+  return a.city
+}
+/** Full address of a job (the city alone without the backend). */
+export const jobAddress = (j: JobRecord) => withCity(j.address, j.city)
 
 /** Who the appointment is with: the linked client, the lead it was booked from, or the name typed in the form. */
 export function personOf(a: CalEvent): string {
@@ -150,6 +191,7 @@ function layoutLanes(evts: CalEvent[]) {
 }
 
 function HourGutter() {
+  const HOUR_HEIGHT = useContext(HourHeight)
   return (
     <div className="w-12 shrink-0">
       {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
@@ -171,7 +213,8 @@ const inGrid = (a: { start: number; end: number }) => {
  * One day's column. With `maxLanes` (the week view, every rep in one column), a slot holding more appointments side by
  * side than that shows the first ones and a « +N » chip that opens the day (one column per rep).
  */
-function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore }: { evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean; maxLanes?: number; onMore?: () => void }) {
+function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore, showRep }: { evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean; maxLanes?: number; onMore?: () => void; showRep?: boolean }) {
+  const HOUR_HEIGHT = useContext(HourHeight)
   const now = useNowHour()
   const laid = layoutLanes(evts)
   const capped = (of: number) => !!maxLanes && !!onMore && of > maxLanes
@@ -190,7 +233,7 @@ function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore }: { evts
             a={a}
             onClick={() => onOpen(a)}
             compact={end - start < 1}
-            narrow={shown > 1}
+            showRep={showRep}
             style={{ top: (start - DAY_START) * HOUR_HEIGHT + 1, height: Math.max(18, (end - start) * HOUR_HEIGHT - 3), left: `calc(${(lane / shown) * 100}% + 2px)`, width: `calc(${100 / shown}% - 4px)` }}
           />
         )
@@ -305,10 +348,11 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
   const days = Array.from({ length: 7 }, (_, i) => weekStart + i)
   const inWeek = evts.filter((e) => days.includes(e.day))
   const noAppointments = !inWeek.some((e) => e.type !== 'Non dispo')
+  const [gridRef, hour] = useFillHours()
   return (
-    <div className="relative">
-    <div className="overflow-x-auto">
-      <div className="min-w-[760px] sm:min-w-0">
+    <div className="relative lg:h-full">
+    <div className="overflow-x-auto lg:h-full">
+      <div className="min-w-[760px] sm:min-w-0 lg:h-full lg:flex lg:flex-col">
         <div className="flex border-b border-hairline">
           <div className="w-12 shrink-0" />
           {days.map((d) => {
@@ -322,11 +366,13 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
           })}
         </div>
         {showJobs && <JobsBand days={days} onOpenJob={onOpenJob} />}
-        <div className="relative flex pt-2 max-h-[620px] overflow-y-auto">
-          <HourGutter />
-          {days.map((d) => (
-            <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} />
-          ))}
+        <div ref={gridRef} className="relative flex pt-2 max-h-[620px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">
+          <HourHeight.Provider value={hour}>
+            <HourGutter />
+            {days.map((d) => (
+              <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} showRep />
+            ))}
+          </HourHeight.Provider>
         </div>
       </div>
     </div>
@@ -338,38 +384,76 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
   )
 }
 
+/** Rep columns the day view shows side by side; more scroll sideways. */
+const DAY_MAX_COLUMNS = 10
+
 export function DayView({ day, evts, reps, onOpen, showJobs, onOpenJob }: ViewProps & { day: number; reps: string[] }) {
   const today = day === TODAY_INDEX
+  const [gridRef, hour] = useFillHours()
+  const scroller = useRef<HTMLDivElement>(null)
+  const extra = Math.max(0, reps.length - DAY_MAX_COLUMNS)
+  // Columns not on screen to the right (0 at the end of the scroll): drives the « → N » hint.
+  const [hiddenRight, setHiddenRight] = useState(extra)
+  const measure = () => {
+    const el = scroller.current
+    if (!el || !extra) return setHiddenRight(0)
+    const colWidth = (el.scrollWidth - 48) / reps.length
+    setHiddenRight(Math.max(0, Math.round((el.scrollWidth - el.clientWidth - el.scrollLeft) / colWidth)))
+  }
+  useEffect(measure, [reps.length]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="relative overflow-x-auto">
-      <div className={cn(reps.length > 2 && 'min-w-[760px]')}>
-        <div className="flex border-b border-hairline">
-          <div className="w-12 shrink-0" />
-          {reps.map((id) => (
-            <div key={id} className="flex-1 py-2.5 px-2 border-l border-hairline flex items-center justify-center gap-2 min-w-0">
-              <RepAvatar id={id} size="sm" />
-              <span className="text-xs font-semibold text-ink truncate">{repById(id)!.first}</span>
-              <span className="text-2xs text-ink-mute tnum">{evts.filter((e) => e.repId === id && e.day === day && e.type !== 'Non dispo').length}</span>
-            </div>
-          ))}
-        </div>
-        {showJobs && <JobsBand days={[day]} onOpenJob={onOpenJob} />}
-        <div className="flex pt-2 max-h-[620px] overflow-y-auto">
-          <HourGutter />
-          {reps.map((id, i) => (
-            <DayColumn key={id} today={today} dot={i === 0} evts={evts.filter((e) => e.repId === id && e.day === day)} onOpen={onOpen} />
-          ))}
+    <div className="relative lg:h-full">
+      <div ref={scroller} onScroll={measure} className="overflow-x-auto lg:h-full">
+        <div
+          className={cn('lg:h-full lg:flex lg:flex-col', reps.length > 2 && 'min-w-[760px]')}
+          // Past 10 reps, each column keeps a tenth of the width and the rest scroll in from the right.
+          style={extra ? { minWidth: `max(760px, calc(3rem + (100% - 3rem) * ${reps.length / DAY_MAX_COLUMNS}))` } : undefined}
+        >
+          <div className="flex border-b border-hairline">
+            <div className="w-12 shrink-0" />
+            {reps.map((id) => (
+              <div key={id} className="flex-1 py-2.5 px-2 border-l border-hairline flex items-center justify-center gap-2 min-w-0">
+                <RepAvatar id={id} size="sm" />
+                <span className="text-xs font-semibold text-ink truncate">{repById(id)!.first}</span>
+                <span className="text-2xs text-ink-mute tnum">{evts.filter((e) => e.repId === id && e.day === day && e.type !== 'Non dispo').length}</span>
+              </div>
+            ))}
+          </div>
+          {showJobs && <JobsBand days={[day]} onOpenJob={onOpenJob} />}
+          <div ref={gridRef} className="flex pt-2 max-h-[620px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">
+            <HourHeight.Provider value={hour}>
+              <HourGutter />
+              {reps.map((id, i) => (
+                <DayColumn key={id} today={today} dot={i === 0} evts={evts.filter((e) => e.repId === id && e.day === day)} onOpen={onOpen} />
+              ))}
+            </HourHeight.Provider>
+          </div>
         </div>
       </div>
+      {hiddenRight > 0 && (
+        <>
+          <div className="pointer-events-none absolute top-0 right-0 bottom-0 w-16 bg-gradient-to-l from-white to-transparent z-20" />
+          <button
+            type="button"
+            onClick={() => scroller.current?.scrollBy({ left: scroller.current.clientWidth * 0.8, behavior: 'smooth' })}
+            className="absolute top-1/2 -translate-y-1/2 right-2 z-30 inline-flex items-center gap-1 rounded-full bg-ink text-white text-xs font-semibold pl-2.5 pr-2 py-1.5 shadow-elevated hover:bg-ink/90"
+            aria-label={t('{n} autres représentants à droite', { n: hiddenRight })}
+          >
+            {t('+{n} représentants', { n: hiddenRight })}
+            <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
+          </button>
+        </>
+      )}
     </div>
   )
 }
 
 /** The current month with the real appointments (backend). Day cells open that day. */
-function RealMonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (day: number) => void }) {
+function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPickDay: (day: number) => void; offset?: number }) {
   const today = dayDate(TODAY_INDEX)
-  const y = today.getFullYear()
-  const m = today.getMonth()
+  const shown = new Date(today.getFullYear(), today.getMonth() + offset, 1, 12)
+  const y = shown.getFullYear()
+  const m = shown.getMonth()
   const first = new Date(y, m, 1, 12)
   const daysInMonth = new Date(y, m + 1, 0).getDate()
   const lead = first.getDay()
@@ -379,8 +463,8 @@ function RealMonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (day:
   const perDay = new Map<number, CalEvent[]>()
   for (const e of evts) perDay.set(e.day, [...(perDay.get(e.day) ?? []), e])
   return (
-    <div className="p-4">
-      <div className="grid grid-cols-7 gap-px bg-hairline rounded-lg overflow-hidden">
+    <div className="p-4 lg:h-full">
+      <div className="grid grid-cols-7 lg:grid-rows-[auto] lg:auto-rows-fr lg:h-full gap-px bg-hairline rounded-lg overflow-hidden">
         {DAY_ABBR.map((d) => (
           <div key={d} className="bg-sand label-caps text-center py-2">
             {t(d)}
@@ -402,12 +486,21 @@ function RealMonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (day:
               </span>
               {appts.length > 0 && (
                 <>
-                  <div className="flex flex-wrap gap-0.5">
-                    {appts.slice(0, 12).map((e) => (
-                      <span key={e.id} className={cn('w-1.5 h-1.5 rounded-full', `bg-${repById(e.repId)?.color ?? 'data-1'}-ink`)} />
-                    ))}
-                  </div>
-                  <span className="text-2xs text-ink-mute mt-auto tnum">{appts.length}</span>
+                  {/* Up to 3 appointment cards (rep initials + who), then « +N »; the day opens on click. */}
+                  {appts
+                    .slice()
+                    .sort((x, y) => x.start - y.start)
+                    .slice(0, 3)
+                    .map((e) => {
+                      const color = repById(e.repId)?.color ?? 'data-9'
+                      return (
+                        <span key={e.id} title={[formatHour(e.start), personOf(e), addressOf(e)].filter(Boolean).join(' · ')} className={cn('flex items-center gap-1 min-w-0 rounded px-1 py-0.5 text-2xs font-semibold', `bg-${color} text-${color}-ink`)}>
+                          <RepAvatar id={e.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90 hidden sm:inline-flex" />
+                          <span className="truncate">{personOf(e) || t(e.title)}</span>
+                        </span>
+                      )
+                    })}
+                  {appts.length > 3 && <span className="text-2xs font-semibold text-ink-mute">{t('+{n} autres', { n: appts.length - 3 })}</span>}
                 </>
               )}
             </button>
@@ -419,8 +512,8 @@ function RealMonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (day:
 }
 
 /** October 2026. Days with data use the real appointments; other days show the mockup's sample density. */
-export function MonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (day: number) => void }) {
-  if (API_MODE) return <RealMonthView evts={evts} onPickDay={onPickDay} />
+export function MonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPickDay: (day: number) => void; offset?: number }) {
+  if (API_MODE || offset) return <RealMonthView evts={evts} onPickDay={onPickDay} offset={offset} />
   const cells = Array.from({ length: 35 }, (_, i) => i - 4 + 1)
   const weekend = (d: number) => new Date(2026, 9, d).getDay() % 6 === 0
   const realDays = new Set(evts.filter((e) => e.kind === 'appt').map((e) => e.day))
@@ -431,8 +524,8 @@ export function MonthView({ evts, onPickDay }: { evts: CalEvent[]; onPickDay: (d
     return d > 24 ? Math.max(0, ((d * 7) % 9) - (weekend(d) ? 9 : 0)) : ((d * 5) % 11) + (weekend(d) ? -8 : 2)
   }
   return (
-    <div className="p-4">
-      <div className="grid grid-cols-7 gap-px bg-hairline rounded-lg overflow-hidden">
+    <div className="p-4 lg:h-full">
+      <div className="grid grid-cols-7 lg:grid-rows-[auto] lg:auto-rows-fr lg:h-full gap-px bg-hairline rounded-lg overflow-hidden">
         {DAY_ABBR.map((d) => (
           <div key={d} className="bg-sand label-caps text-center py-2">
             {t(d)}

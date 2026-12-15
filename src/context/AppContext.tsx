@@ -25,10 +25,21 @@ const AppContext = createContext<AppState>({
  * user's default company, resets when the user changes (sign-in, "view as"), and can never be a
  * company the user doesn't work for (nor 'all' without the `groupView` permission).
  */
+const SCOPE_KEY = 'hc.scope.v1'
+function readSaved(): { uid: string | null; scope: Scope } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SCOPE_KEY) ?? 'null')
+    return v && typeof v.scope === 'string' ? v : null
+  } catch {
+    return null
+  }
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const { user, can } = useAuth()
   const uid = user?.id ?? null
-  const [picked, setPicked] = useState<{ uid: string | null; scope: Scope }>(() => ({ uid, scope: defaultScopeFor(user) }))
+  // The chosen company is kept for this browser tab (sessionStorage), so a page refresh stays on it.
+  const [picked, setPicked] = useState<{ uid: string | null; scope: Scope }>(() => readSaved() ?? { uid, scope: defaultScopeFor(user) })
   const [paletteOpen, setPaletteOpen] = useState(false)
 
   const allowed = (s: Scope) => {
@@ -38,7 +49,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
   const scope: Scope = picked.uid === uid && allowed(picked.scope) ? picked.scope : defaultScopeFor(user)
   const setScope = (s: Scope) => {
-    if (allowed(s)) setPicked({ uid, scope: s })
+    if (!allowed(s)) return
+    setPicked({ uid, scope: s })
+    try {
+      sessionStorage.setItem(SCOPE_KEY, JSON.stringify({ uid, scope: s }))
+    } catch {
+      /* storage unavailable: the choice lasts until the next refresh */
+    }
   }
 
   return <AppContext.Provider value={{ scope, setScope, paletteOpen, setPaletteOpen }}>{children}</AppContext.Provider>

@@ -2,38 +2,31 @@
  * Catalogue → Items coûtants in API mode. Same layout as CostItemsTab: general categories (cost-general-categories:
  * name, « imprimer les lignes », active) → categories (cost-categories: name, target margin for admin /
  * coordination, active) → items (cost-items: name, unit, cost (admin / coordination), sell, active), the margin
- * bar (POST /companies/:id/catalogue/margin, whole catalogue or one category) and, below, the add-ons offered on
- * quotes (addon-presets).
- *
- * No API yet, kept as in mock mode (in memory, this device only): the video of an item and of a section
- * (CATEGORY_VIDEOS, keyed by the names).
+ * bar (POST /companies/:id/catalogue/margin, whole catalogue or one category). The add-ons offered on quotes
+ * (addon-presets) are the « Plans de protection » tab (ApiProtectionPlansTab). Items and sections have no video:
+ * the backend has no field for one (only protection plans do).
  */
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Gift, Package, Pencil, Percent, PlayCircle, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Eye, EyeOff, Gift, MoreHorizontal, Package, Pencil, Percent, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { toNum } from '../../../api/mappers'
 import type { CatalogueAddonPreset, CatalogueCostCategory, CatalogueCostItem, CatalogueGeneralCategory } from '../../../api/types'
 import { Badge, Card, Field } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { Notice, confirmAction } from '../../../components/states'
-import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
 import { t } from '../../../i18n'
-import { VideoModal } from '../CostItemsTab'
-import { categoryVideo, setCategoryVideo, videoEmbed } from '../data'
 import { Modal, Toggle } from '../settings/shared'
 import { AMOUNT_RE, PCT_RE, PRICE_RE, UNITS, bySort, cleanDecimal, decimalText, isHttpsUrl, nextSort, swapOrder, useCatalogueApi } from './shared'
 import { ActiveButton, InactiveBadge } from './ui'
 import { Pagination, usePagination } from '../../../components/pagination'
+import { MenuButton, type MenuItem } from '../../../components/menu'
 
-/** Item videos have no API yet: kept in memory for the session, like the mock catalogue. */
-const ITEM_VIDEOS = new Map<string, string>()
 /** Same rule as isFixedFee (mock): « Frais fixes » lines are not repriced and not flagged as sold at cost. */
 const isFixedFeeName = (name: string) => /Frais fixes/.test(name)
 
 export function ApiCostItemsTab() {
-  useStore() // section videos (CATEGORY_VIDEOS) re-render through the store
   const { uuid, cat, canEdit, canDelete, showCosts, busy, run, remove, companyPicker } = useCatalogueApi()
   const generals = bySort(cat.cost_general_categories)
   const [generalId, setGeneralId] = useState<string | null>(null)
@@ -41,17 +34,33 @@ export function ApiCostItemsTab() {
   const general: CatalogueGeneralCategory | undefined = generals.find((g) => g.id === generalId) ?? generals[0]
   const categories = general ? bySort(general.categories) : []
   const category: CatalogueCostCategory | undefined = categories.find((c) => c.id === categoryId) ?? categories[0]
-  const items = category ? bySort(category.items) : []
-  const itemsPages = usePagination(items, String(category?.id ?? ''))
+  const allCatItems = category ? bySort(category.items) : []
+  // Inactive items are tucked away by default (they are no longer offered on new quotes).
+  const [showInactive, setShowInactive] = useState(false)
+  const inactiveCount = allCatItems.filter((it) => !it.is_active).length
+  const items = showInactive ? [...allCatItems.filter((it) => it.is_active), ...allCatItems.filter((it) => !it.is_active)] : allCatItems.filter((it) => it.is_active)
+  const itemsPages = usePagination(items, `${category?.id ?? ''}:${showInactive}`)
+  // Tree: which general categories are open (the selected one always is).
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  const isOpen = (id: string) => open.has(id) || id === general?.id
+  const toggleOpen = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (isOpen(id) && id !== general?.id) next.delete(id)
+      else if (id === general?.id) {
+        // Collapsing the selected one: keep its selection, just fold it.
+        if (next.has(`-${id}`)) next.delete(`-${id}`)
+        else next.add(`-${id}`)
+      } else next.add(id)
+      return next
+    })
+  const folded = (id: string) => open.has(`-${id}`) || !isOpen(id)
 
   const [marginText, setMarginText] = useState('30')
   const [marginScope, setMarginScope] = useState<'all' | 'category'>('all')
-  const [videoFor, setVideoFor] = useState<CatalogueCostItem | null>(null)
-  const [sectionVideo, setSectionVideo] = useState(false)
   const [itemModal, setItemModal] = useState<{ item?: CatalogueCostItem } | null>(null)
   const [newGeneral, setNewGeneral] = useState<string | null>(null)
   const [newCat, setNewCat] = useState<string | null>(null)
-  const [, force] = useState(0)
 
   // « Cette catégorie » only while a category is selected.
   const effectiveScope = category ? marginScope : 'all'
@@ -103,22 +112,41 @@ export function ApiCostItemsTab() {
       if (id) setCategoryId(id)
     }
   }
-  const savePrice = (it: CatalogueCostItem, field: 'cost_price' | 'sell_price', value: string) => run(() => api.updateCatalogueRow('cost-items', it.id, { [field]: value }), field === 'cost_price' ? t('Coûtant enregistré') : t('Vendant enregistré'))
-
-  const columns = [
+  // Rename / hide / delete of a general category or a category: the « ⋯ » menu of its row in the tree.
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
+  type TreeKey = 'cost-general-categories' | 'cost-categories'
+  const rename = async (key: TreeKey, row: { id: string; name: string }) => {
+    const v = (renaming?.value ?? '').trim()
+    if (v && v !== row.name && !(await run(() => api.updateCatalogueRow(key, row.id, { name: v }), t('Catégorie renommée')))) return
+    setRenaming(null)
+  }
+  const rowMenu = (key: TreeKey, row: { id: string; name: string; is_active: boolean }): MenuItem[] => [
+    { label: t('Renommer'), icon: Pencil, onSelect: () => setRenaming({ id: row.id, value: row.name }) },
     {
-      label: 'Catégorie générale',
-      rows: generals,
-      val: general?.id,
-      set: (id: string) => (setGeneralId(id), setCategoryId(null)),
-      adding: newGeneral,
-      setAdding: setNewGeneral,
-      submit: addGeneral,
-      placeholder: 'Nom de la catégorie générale',
-      addLabel: 'Catégorie générale',
+      label: row.is_active ? t('Désactiver') : t('Réactiver'),
+      icon: row.is_active ? EyeOff : Eye,
+      disabled: busy,
+      onSelect: () => void run(() => api.updateCatalogueRow(key, row.id, { is_active: !row.is_active }), row.is_active ? t('Catégorie désactivée') : t('Catégorie réactivée')),
     },
-    { label: 'Catégorie', rows: categories, val: category?.id, set: setCategoryId, adding: newCat, setAdding: setNewCat, submit: addCategory, placeholder: 'Nom de la catégorie', addLabel: 'Catégorie' },
+    ...(canDelete
+      ? [
+          {
+            label: t('Supprimer'),
+            icon: Trash2,
+            danger: true,
+            divider: true,
+            disabled: busy,
+            onSelect: () =>
+              void remove(key, row.id, {
+                title: t('Supprimer la catégorie « {name} »?', { name: row.name }),
+                body: key === 'cost-general-categories' ? t('Ses catégories et leurs items sont supprimés avec elle. Les soumissions existantes ne changent pas.') : t('Ses items sont supprimés avec elle. Les soumissions existantes ne changent pas.'),
+                done: t('Catégorie supprimée'),
+              }),
+          },
+        ]
+      : []),
   ]
+  const savePrice = (it: CatalogueCostItem, field: 'cost_price' | 'sell_price', value: string) => run(() => api.updateCatalogueRow('cost-items', it.id, { [field]: value }), field === 'cost_price' ? t('Coûtant enregistré') : t('Vendant enregistré'))
 
   return (
     <div className="space-y-4">
@@ -162,43 +190,103 @@ export function ApiCostItemsTab() {
           </div>
         )}
       </div>
-      <div className="grid lg:grid-cols-[200px_200px_minmax(0,1fr)] gap-4 items-start">
-        {columns.map((col, ci) => (
-          <div key={col.label} className="bg-white rounded-xl shadow-card p-2">
-            <p className="label-caps px-3 py-2">{t(col.label)}</p>
-            {col.rows.length === 0 && <p className="px-3 py-2 text-xs text-ink-mute">{t('Aucune catégorie')}</p>}
-            {col.rows.map((row) => (
-              <button key={row.id} onClick={() => col.set(row.id)} className={cn('w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-left', col.val === row.id ? 'bg-primary-wash text-primary-press font-semibold' : 'text-ink-mute hover:bg-sand hover:text-ink', !row.is_active && 'opacity-60')}>
-                <span className="truncate">{row.name}</span>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            ))}
-            {canEdit && (ci === 0 || general) &&
-              (col.adding === null ? (
-                <button className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm text-ink-mute hover:bg-sand" onClick={() => col.setAdding('')}>
-                  <Plus className="w-3.5 h-3.5" />
-                  {t(col.addLabel)}
+      <div className="grid lg:grid-cols-[232px_minmax(0,1fr)] gap-4 items-start">
+        {/* Category tree: general categories fold open to show their categories. */}
+        <nav className="bg-white rounded-xl shadow-card p-2 lg:sticky lg:top-20" aria-label={t('Catégories')}>
+          <p className="label-caps px-3 py-2">{t('Catégories')}</p>
+          {generals.length === 0 && <p className="px-3 py-2 text-xs text-ink-mute">{t('Aucune catégorie')}</p>}
+          <ul className="space-y-0.5">
+            {generals.map((g) => {
+              const shut = folded(g.id)
+              const cats = bySort(g.categories)
+              const selectedHere = g.id === general?.id
+              return (
+                <li key={g.id}>
+                  {renaming?.id === g.id ? (
+                    <RenameRow value={renaming.value} onChange={(v) => setRenaming({ id: g.id, value: v })} onCancel={() => setRenaming(null)} onSave={() => void rename('cost-general-categories', g)} busy={busy} />
+                  ) : (
+                    <div className="group relative">
+                      <button
+                        onClick={() => (selectedHere ? toggleOpen(g.id) : (setGeneralId(g.id), setCategoryId(null), setOpen((p) => { const n = new Set(p); n.delete(`-${g.id}`); return n })))}
+                        aria-expanded={!shut}
+                        className={cn('w-full flex items-center gap-2 pl-2 pr-9 py-2 rounded-md text-sm text-left font-semibold', selectedHere ? 'text-ink' : 'text-ink-secondary hover:bg-sand', !g.is_active && 'opacity-60')}
+                      >
+                        <ChevronRight className={cn('w-4 h-4 shrink-0 text-ink-mute transition-transform', !shut && 'rotate-90')} />
+                        <span className="truncate flex-1">{g.name}</span>
+                        {!g.is_active && <InactiveBadge />}
+                      </button>
+                      <RowEnd count={cats.length} menu={canEdit ? rowMenu('cost-general-categories', g) : null} />
+                    </div>
+                  )}
+                  {!shut && (
+                    <ul className="ml-[18px] pl-2 border-l border-hairline space-y-0.5 pb-1">
+                      {cats.map((c) => {
+                        const on = selectedHere && c.id === category?.id
+                        const n = c.items.filter((it) => it.is_active).length
+                        return (
+                          <li key={c.id}>
+                            {renaming?.id === c.id ? (
+                              <RenameRow value={renaming.value} onChange={(v) => setRenaming({ id: c.id, value: v })} onCancel={() => setRenaming(null)} onSave={() => void rename('cost-categories', c)} busy={busy} />
+                            ) : (
+                              <div className="group relative">
+                                <button
+                                  onClick={() => (setGeneralId(g.id), setCategoryId(c.id))}
+                                  aria-current={on ? 'true' : undefined}
+                                  className={cn('w-full flex items-center gap-2 pl-2.5 pr-9 py-1.5 rounded-md text-sm text-left', on ? 'bg-primary-wash text-primary-press font-semibold' : 'text-ink-mute hover:bg-sand hover:text-ink', !c.is_active && 'opacity-60')}
+                                >
+                                  <span className="truncate flex-1">{c.name}</span>
+                                  {!c.is_active && <InactiveBadge />}
+                                </button>
+                                <RowEnd count={n} active={on} menu={canEdit ? rowMenu('cost-categories', c) : null} />
+                              </div>
+                            )}
+                          </li>
+                        )
+                      })}
+                      {cats.length === 0 && <li className="px-2.5 py-1.5 text-xs text-ink-faint">{t('Aucune catégorie')}</li>}
+                      {canEdit && selectedHere &&
+                        (newCat === null ? (
+                          <li>
+                            <button className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-ink-mute hover:bg-sand hover:text-ink" onClick={() => setNewCat('')}>
+                              <Plus className="w-3.5 h-3.5" />
+                              {t('Catégorie')}
+                            </button>
+                          </li>
+                        ) : (
+                          <li>
+                            <form className="p-1" onSubmit={(e) => (e.preventDefault(), void addCategory())}>
+                              <input className="form-input h-8 text-sm" autoFocus maxLength={150} value={newCat} onChange={(e) => setNewCat(e.target.value)} onBlur={() => !newCat && setNewCat(null)} placeholder={t('Nom de la catégorie')} aria-label={t('Nom de la catégorie')} />
+                            </form>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          {canEdit && (
+            <div className="mt-1 pt-1 border-t border-hairline">
+              {newGeneral === null ? (
+                <button className="w-full flex items-center gap-2 px-2 py-2 rounded-md text-sm text-ink-mute hover:bg-sand hover:text-ink" onClick={() => setNewGeneral('')}>
+                  <Plus className="w-4 h-4" />
+                  {t('Catégorie générale')}
                 </button>
               ) : (
-                <form
-                  className="p-1"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void col.submit()
-                  }}
-                >
-                  <input className="form-input h-8" autoFocus maxLength={150} value={col.adding} onChange={(e) => col.setAdding(e.target.value)} onBlur={() => !col.adding && col.setAdding(null)} placeholder={t(col.placeholder)} aria-label={t(col.placeholder)} />
+                <form className="p-1" onSubmit={(e) => (e.preventDefault(), void addGeneral())}>
+                  <input className="form-input h-8 text-sm" autoFocus maxLength={150} value={newGeneral} onChange={(e) => setNewGeneral(e.target.value)} onBlur={() => !newGeneral && setNewGeneral(null)} placeholder={t('Nom de la catégorie générale')} aria-label={t('Nom de la catégorie générale')} />
                 </form>
-              ))}
-            {ci === 0 && general && <GeneralSettings key={general.id} general={general} />}
-            {ci === 1 && category && <CategorySettings key={category.id} category={category} />}
-          </div>
-        ))}
+              )}
+            </div>
+          )}
+        </nav>
         <Card
           title={
             category ? (
-              <span className={cn('inline-flex items-center gap-2', !category.is_active && 'opacity-60')}>
-                {category.name}
+              <span className={cn('inline-flex items-center gap-1.5 min-w-0', !category.is_active && 'opacity-60')}>
+                {general && <span className="text-ink-mute font-medium truncate">{general.name}</span>}
+                {general && <ChevronRight className="w-3.5 h-3.5 text-ink-faint shrink-0" />}
+                <span className="truncate">{category.name}</span>
                 {!category.is_active && <InactiveBadge />}
               </span>
             ) : (
@@ -210,11 +298,10 @@ export function ApiCostItemsTab() {
           actions={
             category &&
             general && (
-              <span className="flex items-center gap-1.5">
-                {(canEdit || categoryVideo(general.name, category.name)) && (
-                  <button className={cn('btn btn-xs', categoryVideo(general.name, category.name) ? 'btn-ghost text-primary-press' : 'btn-ghost')} onClick={() => setSectionVideo(true)} title={t('Vidéo de la section')}>
-                    <PlayCircle className="w-3.5 h-3.5" />
-                    {categoryVideo(general.name, category.name) ? t('Vidéo de la section') : t('Ajouter une vidéo à la section')}
+              <span className="flex flex-wrap items-center gap-1.5">
+                {inactiveCount > 0 && (
+                  <button className={cn('btn btn-xs', showInactive ? 'btn-secondary' : 'btn-ghost')} onClick={() => setShowInactive((v) => !v)} aria-pressed={showInactive}>
+                    {showInactive ? t('Masquer les inactifs') : t('Afficher les inactifs ({n})', { n: inactiveCount })}
                   </button>
                 )}
                 {canEdit && (
@@ -227,12 +314,18 @@ export function ApiCostItemsTab() {
             )
           }
         >
+          {general && category && (
+            <div className="px-4 py-2 border-b border-hairline bg-sand/30 flex flex-wrap items-center gap-x-6 gap-y-2">
+              <GeneralSettings key={general.id} general={general} />
+              <CategorySettings key={category.id} category={category} />
+            </div>
+          )}
           <div className="relative overflow-x-auto">
             <table className="w-full text-sm min-w-[640px]">
               <thead className="bg-sand/60 border-b border-hairline">
                 <tr>
-                  {['Description', 'Unité', ...(showCosts ? ['Coûtant'] : []), 'Vendant', ...(showCosts ? ['Marge'] : []), 'Vidéo', ''].map((h, i) => (
-                    <th key={h + i} className={cn('th', h !== 'Description' && h !== 'Unité' && h !== 'Vidéo' && 'text-right')}>
+                  {['Description', 'Unité', ...(showCosts ? ['Coûtant'] : []), 'Vendant', ...(showCosts ? ['Marge'] : []), ''].map((h, i) => (
+                    <th key={h + i} className={cn('th', h !== 'Description' && h !== 'Unité' && 'text-right')}>
                       {h && t(h)}
                     </th>
                   ))}
@@ -243,11 +336,9 @@ export function ApiCostItemsTab() {
                   const cost = it.cost_price
                   const sell = toNum(it.sell_price)
                   const margin = cost != null && sell > 0 ? ((sell - toNum(cost)) / sell) * 100 : null
-                  const video = ITEM_VIDEOS.get(it.id)
-                  const embed = videoEmbed(video)
                   return (
                     <tr key={it.id} className={cn('hover:bg-sand/60', !it.is_active && 'opacity-60')}>
-                      <td className="td font-medium text-ink">
+                      <td className="td font-medium text-ink min-w-[10rem]">
                         <span className="inline-flex items-center gap-2">
                           {it.name}
                           {!it.is_active && <InactiveBadge />}
@@ -263,21 +354,6 @@ export function ApiCostItemsTab() {
                         <PriceCell key={`${it.id}:${it.sell_price}`} label={t('Vendant')} value={it.sell_price} disabled={!canEdit || busy} onSave={(v) => savePrice(it, 'sell_price', v)} />
                       </td>
                       {showCosts && <td className="td text-right">{margin === null ? <span className="text-ink-faint">—</span> : <Badge tone={margin <= 0.5 ? 'critical' : margin < 20 ? 'warn' : 'good'}>{pct(margin)}</Badge>}</td>}
-                      <td className="td">
-                        {video ? (
-                          <button className={cn('inline-flex items-center gap-1 text-xs font-semibold', embed ? 'text-primary-press hover:underline' : 'text-tone-warn-ink')} onClick={() => setVideoFor(it)} aria-label={t('Voir la vidéo de {name}', { name: it.name })}>
-                            <PlayCircle className="w-4 h-4" />
-                            {t('Voir')}
-                          </button>
-                        ) : canEdit ? (
-                          <button className="inline-flex items-center gap-1 text-xs text-ink-mute hover:text-ink" onClick={() => setVideoFor(it)}>
-                            <Plus className="w-3.5 h-3.5" />
-                            {t('Lien')}
-                          </button>
-                        ) : (
-                          <span className="text-ink-faint">—</span>
-                        )}
-                      </td>
                       <td className="td text-right whitespace-nowrap">
                         {canEdit && (
                           <span className="inline-flex items-center gap-0.5">
@@ -304,7 +380,7 @@ export function ApiCostItemsTab() {
                 {items.length === 0 && (
                   <tr>
                     <td colSpan={7} className="td text-center text-ink-mute py-8">
-                      {t('Aucun item dans cette catégorie')}
+                      {inactiveCount > 0 ? t('Aucun item actif dans cette catégorie') : t('Aucun item dans cette catégorie')}
                     </td>
                   </tr>
                 )}
@@ -314,41 +390,11 @@ export function ApiCostItemsTab() {
           <Pagination {...itemsPages.pager} />
         </Card>
       </div>
-      <AddonsCard />
-      {videoFor && (
-        <VideoModal
-          key={videoFor.id}
-          name={videoFor.name}
-          current={ITEM_VIDEOS.get(videoFor.id)}
-          canEdit={canEdit}
-          onClose={() => setVideoFor(null)}
-          onSave={(url) => {
-            if (url) ITEM_VIDEOS.set(videoFor.id, url)
-            else ITEM_VIDEOS.delete(videoFor.id)
-            force((n) => n + 1)
-          }}
-        />
-      )}
-      {sectionVideo && general && category && (
-        <VideoModal
-          key={general.id + category.id}
-          name={category.name}
-          current={categoryVideo(general.name, category.name)}
-          canEdit={canEdit}
-          hint={t('Vidéo de toute la section « {cat} » (par exemple notre méthode d’installation). Chaque item peut aussi avoir sa propre vidéo.', { cat: category.name })}
-          onClose={() => setSectionVideo(false)}
-          onSave={(url) => setCategoryVideo(general.name, category.name, url)}
-        />
-      )}
       {itemModal && category && (
         <ItemModal
           category={category}
           item={itemModal.item}
           onClose={() => setItemModal(null)}
-          onVideo={(id, url) => {
-            if (url) ITEM_VIDEOS.set(id, url)
-            else ITEM_VIDEOS.delete(id)
-          }}
         />
       )}
     </div>
@@ -377,57 +423,29 @@ function PriceCell({ value, label, disabled, onSave }: { value: string | null | 
       onChange={(e) => setText(e.target.value)}
       onBlur={() => void commit()}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      className="form-input h-8 w-24 text-right tnum ml-auto"
+      className="form-input h-8 w-20 text-right tnum ml-auto"
     />
   )
 }
 
 /** Selected general category: rename, « imprimer les lignes sur la soumission », active, delete. */
+/** « Imprimer les lignes sur la soumission » of the general category (rename / hide / delete: its row in the tree). */
 function GeneralSettings({ general }: { general: CatalogueGeneralCategory }) {
-  const { canEdit, canDelete, busy, run, remove } = useCatalogueApi()
-  const [name, setName] = useState<string | null>(null)
-  const rename = async () => {
-    const v = (name ?? '').trim()
-    if (v && v !== general.name && !(await run(() => api.updateCatalogueRow('cost-general-categories', general.id, { name: v }), t('Catégorie renommée')))) return
-    setName(null)
-  }
+  const { canEdit, busy, run } = useCatalogueApi()
   return (
-    <div className="mt-2 pt-2 border-t border-hairline px-1 space-y-2">
-      <label className="flex items-center gap-2 px-2 text-xs text-ink-secondary">
-        <Toggle on={general.print_lines_on_quote} disabled={!canEdit || busy} label={t('Imprimer les lignes sur la soumission')} onChange={(on) => void run(() => api.updateCatalogueRow('cost-general-categories', general.id, { print_lines_on_quote: on }), t('Catégorie modifiée'))} />
-        {t('Imprimer les lignes sur la soumission')}
-      </label>
-      {canEdit && (
-        <SelectedActions
-          name={name}
-          setName={setName}
-          current={general.name}
-          onRename={rename}
-          active={general.is_active}
-          busy={busy}
-          onToggle={() => void run(() => api.updateCatalogueRow('cost-general-categories', general.id, { is_active: !general.is_active }), general.is_active ? t('Catégorie désactivée') : t('Catégorie réactivée'))}
-          onDelete={
-            canDelete
-              ? () => void remove('cost-general-categories', general.id, { title: t('Supprimer la catégorie « {name} »?', { name: general.name }), body: t('Ses catégories et leurs items sont supprimés avec elle. Les soumissions existantes ne changent pas.'), done: t('Catégorie supprimée') })
-              : undefined
-          }
-        />
-      )}
-    </div>
+    <label className="flex items-center gap-2 text-xs text-ink-secondary" title={general.name}>
+      <Toggle on={general.print_lines_on_quote} disabled={!canEdit || busy} label={t('Imprimer les lignes sur la soumission')} onChange={(on) => void run(() => api.updateCatalogueRow('cost-general-categories', general.id, { print_lines_on_quote: on }), t('Catégorie modifiée'))} />
+      {t('Imprimer les lignes sur la soumission')}
+    </label>
   )
 }
 
-/** Selected category: rename, target margin (admin / coordination), active, delete. */
+/** Target margin of the category (admin / coordination; rename / hide / delete: its row in the tree). */
 function CategorySettings({ category }: { category: CatalogueCostCategory }) {
-  const { canEdit, canDelete, showCosts, busy, run, remove } = useCatalogueApi()
-  const [name, setName] = useState<string | null>(null)
+  const { canEdit, showCosts, busy, run } = useCatalogueApi()
   const initial = decimalText(category.target_margin_pct)
   const [target, setTarget] = useState(initial)
-  const rename = async () => {
-    const v = (name ?? '').trim()
-    if (v && v !== category.name && !(await run(() => api.updateCatalogueRow('cost-categories', category.id, { name: v }), t('Catégorie renommée')))) return
-    setName(null)
-  }
+  if (!showCosts) return null
   const saveTarget = async () => {
     const v = cleanDecimal(target)
     if (v === initial || (v !== '' && initial !== '' && Number(v) === Number(initial))) return setTarget(initial)
@@ -438,82 +456,71 @@ function CategorySettings({ category }: { category: CatalogueCostCategory }) {
     if (!(await run(() => api.updateCatalogueRow('cost-categories', category.id, { target_margin_pct: v === '' ? null : v }), t('Marge cible enregistrée')))) setTarget(initial)
   }
   return (
-    <div className="mt-2 pt-2 border-t border-hairline px-1 space-y-2">
-      {showCosts && (
-        <label className="flex items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
-          {t('Marge cible')}
-          <input
-            className="form-input h-7 w-16 tnum"
-            inputMode="decimal"
-            disabled={!canEdit || busy}
-            value={target}
-            placeholder="—"
-            onChange={(e) => setTarget(e.target.value)}
-            onBlur={() => void saveTarget()}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            aria-label={t('Marge cible de la catégorie')}
-          />
-          %
-        </label>
-      )}
-      {canEdit && (
-        <SelectedActions
-          name={name}
-          setName={setName}
-          current={category.name}
-          onRename={rename}
-          active={category.is_active}
-          busy={busy}
-          onToggle={() => void run(() => api.updateCatalogueRow('cost-categories', category.id, { is_active: !category.is_active }), category.is_active ? t('Catégorie désactivée') : t('Catégorie réactivée'))}
-          onDelete={canDelete ? () => void remove('cost-categories', category.id, { title: t('Supprimer la catégorie « {name} »?', { name: category.name }), body: t('Ses items sont supprimés avec elle. Les soumissions existantes ne changent pas.'), done: t('Catégorie supprimée') }) : undefined}
-        />
-      )}
-    </div>
+    <label className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
+      {t('Marge cible de la catégorie')}
+      <input
+        className="form-input h-7 w-16 tnum"
+        inputMode="decimal"
+        disabled={!canEdit || busy}
+        value={target}
+        placeholder="—"
+        onChange={(e) => setTarget(e.target.value)}
+        onBlur={() => void saveTarget()}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        aria-label={t('Marge cible de la catégorie')}
+      />
+      %
+    </label>
   )
 }
 
-function SelectedActions({ name, setName, current, onRename, active, busy, onToggle, onDelete }: { name: string | null; setName: (v: string | null) => void; current: string; onRename: () => void; active: boolean; busy: boolean; onToggle: () => void; onDelete?: () => void }) {
-  if (name !== null)
-    return (
-      <form
-        className="flex gap-1"
-        onSubmit={(e) => {
-          e.preventDefault()
-          onRename()
-        }}
-      >
-        <input className="form-input h-7 text-xs" autoFocus maxLength={150} value={name} onChange={(e) => setName(e.target.value)} aria-label={t('Nom')} />
-        <button className="btn btn-xs btn-primary" aria-label={t('Enregistrer')} disabled={busy}>
-          <Check className="w-3.5 h-3.5" />
-        </button>
-        <button type="button" className="btn btn-xs btn-ghost" aria-label={t('Annuler')} onClick={() => setName(null)}>
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </form>
-    )
+/** Right end of a tree row: its count, swapped for the « ⋯ » menu on hover / focus (always shown on touch screens). */
+function RowEnd({ count, active, menu }: { count: number; active?: boolean; menu: MenuItem[] | null }) {
+  // No transform on this box: it would offset the menu, which floats (position: fixed).
   return (
-    <div className="flex items-center gap-0.5 px-1">
-      <button className="p-1.5 rounded-md hover:bg-stone" aria-label={t('Renommer')} title={t('Renommer')} onClick={() => setName(current)}>
-        <Pencil className="w-3.5 h-3.5" />
-      </button>
-      <ActiveButton active={active} disabled={busy} onClick={onToggle} />
-      {onDelete && (
-        <button className="p-1.5 rounded-md hover:bg-tone-critical-soft hover:text-tone-critical-ink" aria-label={t('Supprimer')} title={t('Supprimer')} disabled={busy} onClick={onDelete}>
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+    <span className="absolute right-1 inset-y-0 flex items-center">
+      <span className={cn('text-2xs tnum px-1.5', active ? 'text-primary-press' : 'text-ink-faint', menu && 'group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden')}>{count}</span>
+      {menu && (
+        <MenuButton
+          label={t('Actions')}
+          items={menu}
+          width="w-44"
+          trigger={<MoreHorizontal className="w-4 h-4" />}
+          triggerClassName="p-1 rounded-md text-ink-mute hover:bg-stone hover:text-ink"
+          className="hidden group-hover:block group-focus-within:block [@media(hover:none)]:block"
+        />
       )}
-    </div>
+    </span>
+  )
+}
+
+function RenameRow({ value, onChange, onSave, onCancel, busy }: { value: string; onChange: (v: string) => void; onSave: () => void; onCancel: () => void; busy: boolean }) {
+  return (
+    <form
+      className="flex items-center gap-1 p-1"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave()
+      }}
+    >
+      <input className="form-input h-8 text-sm flex-1 min-w-0" autoFocus maxLength={150} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel()} aria-label={t('Nom')} />
+      <button className="btn btn-xs btn-primary" aria-label={t('Enregistrer')} disabled={busy}>
+        <Check className="w-3.5 h-3.5" />
+      </button>
+      <button type="button" className="btn btn-xs btn-ghost" aria-label={t('Annuler')} onClick={onCancel}>
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </form>
   )
 }
 
 /** New item (POST /cost-categories/:id/items: name, unit, cost and sell required) or edit (PATCH: changed fields only). */
-function ItemModal({ category, item, onClose, onVideo }: { category: CatalogueCostCategory; item?: CatalogueCostItem; onClose: () => void; onVideo: (id: string, url?: string) => void }) {
+function ItemModal({ category, item, onClose }: { category: CatalogueCostCategory; item?: CatalogueCostItem; onClose: () => void }) {
   const { busy, run } = useCatalogueApi()
   const [name, setName] = useState(item?.name ?? '')
   const [unit, setUnit] = useState(item ? (item.unit ?? '') : 'unité')
   const [cost, setCost] = useState(decimalText(item?.cost_price))
   const [sell, setSell] = useState(decimalText(item?.sell_price))
-  const [video, setVideo] = useState(item ? (ITEM_VIDEOS.get(item.id) ?? '') : '')
   const [error, setError] = useState('')
   const units = unit && !UNITS.includes(unit) ? [...UNITS, unit] : UNITS
 
@@ -521,22 +528,14 @@ function ItemModal({ category, item, onClose, onVideo }: { category: CatalogueCo
     const n = name.trim()
     const c = cleanDecimal(cost)
     const s = cleanDecimal(sell)
-    const v = video.trim()
     if (!n) return setError(t('Entrez une description'))
     if (!item && (c === '' || s === '')) return setError(t('Entrez le coûtant et le vendant'))
     if ((c !== '' || !item) && !PRICE_RE.test(c)) return setError(t('Coûtant invalide (ex. "12.50", 4 décimales au plus).'))
     if (!PRICE_RE.test(s)) return setError(t('Vendant invalide (ex. "12.50", 4 décimales au plus).'))
-    if (v && !/^https?:\/\//.test(v)) return setError(t('Le lien doit commencer par https://'))
     setError('')
     if (!item) {
-      let id: string | undefined
-      const ok = await run(async () => {
-        id = (await api.createCatalogueRow<CatalogueCostItem>('cost-items', category.id, { name: n, unit: unit || null, cost_price: c, sell_price: s, sort_order: nextSort(category.items) })).id
-      }, t('Item ajouté'))
-      if (ok) {
-        if (id && v) onVideo(id, v)
-        onClose()
-      }
+      const ok = await run(() => api.createCatalogueRow<CatalogueCostItem>('cost-items', category.id, { name: n, unit: unit || null, cost_price: c, sell_price: s, sort_order: nextSort(category.items) }), t('Item ajouté'))
+      if (ok) onClose()
       return
     }
     const body: Record<string, unknown> = {}
@@ -544,7 +543,6 @@ function ItemModal({ category, item, onClose, onVideo }: { category: CatalogueCo
     if ((unit || null) !== item.unit) body.unit = unit || null
     if (c !== '' && (item.cost_price == null || Number(c) !== Number(item.cost_price))) body.cost_price = c
     if (Number(s) !== Number(item.sell_price)) body.sell_price = s
-    onVideo(item.id, v || undefined)
     if (Object.keys(body).length === 0) return onClose()
     if (await run(() => api.updateCatalogueRow('cost-items', item.id, body), t('Item modifié'))) onClose()
   }
@@ -587,9 +585,6 @@ function ItemModal({ category, item, onClose, onVideo }: { category: CatalogueCo
             <input className="form-input tnum" inputMode="decimal" value={sell} onChange={(e) => setSell(e.target.value)} />
           </Field>
         </div>
-        <Field label={t('Lien vidéo (facultatif)')}>
-          <input className="form-input" value={video} onChange={(e) => setVideo(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
-        </Field>
         {error && <Notice tone="critical">{error}</Notice>}
       </div>
     </Modal>
@@ -597,7 +592,20 @@ function ItemModal({ category, item, onClose, onVideo }: { category: CatalogueCo
 }
 
 // ── Add-ons (addon-presets) ──────────────────────────────────────────────────
-/** Add-ons offered on quotes: description, default amount, option group, warranty text, video, defaults. */
+/**
+ * Catalogue → « Plans de protection »: the add-ons offered on quotes (addon-presets: description, default amount,
+ * option group, warranty text, video, defaults). Plans sharing an option group are offered as one choice.
+ */
+export function ApiProtectionPlansTab() {
+  const { companyPicker } = useCatalogueApi()
+  return (
+    <div className="space-y-4">
+      {companyPicker && <div className="flex flex-wrap items-end gap-3">{companyPicker}</div>}
+      <AddonsCard />
+    </div>
+  )
+}
+
 function AddonsCard() {
   const { cat, canEdit, canDelete, busy, run, remove } = useCatalogueApi()
   const addons = bySort(cat.addon_presets)
@@ -608,14 +616,14 @@ function AddonsCard() {
   }
   return (
     <Card
-      title={t('Ajouts et options')}
+      title={t('Plans de protection')}
       icon={Gift}
       pad={false}
       actions={
         canEdit && (
           <button className="btn btn-xs btn-secondary" onClick={() => setModal({})}>
             <Plus className="w-3.5 h-3.5" />
-            {t('Ajout')}
+            {t('Plan')}
           </button>
         )
       }
@@ -688,7 +696,7 @@ function AddonsCard() {
             {addons.length === 0 && (
               <tr>
                 <td colSpan={7} className="td text-center text-ink-mute py-8">
-                  {t('Aucun ajout')}
+                  {t('Aucun plan de protection')}
                 </td>
               </tr>
             )}
@@ -752,7 +760,7 @@ function AddonModal({ addon, onClose }: { addon?: CatalogueAddonPreset; onClose:
     <Modal
       open
       onClose={onClose}
-      title={addon ? t('Modifier l’ajout') : t('Nouvel ajout')}
+      title={addon ? t('Modifier le plan') : t('Nouveau plan')}
       footer={
         <>
           <button className="btn btn-sm btn-ghost" onClick={onClose}>

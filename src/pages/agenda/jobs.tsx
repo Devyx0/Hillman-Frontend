@@ -4,8 +4,8 @@
  * (bon de travail).
  */
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Ban, CalendarCheck2, CalendarRange, CalendarX2, ClipboardList, CloudRain, FilePenLine, ImageIcon, MapPin, Package, Pencil, Phone, Printer, Trash2 } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Ban, CalendarCheck2, CalendarRange, CalendarX2, ClipboardList, CloudRain, FilePenLine, ImageIcon, LoaderCircle, MapPin, Package, Pencil, Phone, Printer, Trash2 } from 'lucide-react'
 import { Badge, Card, CompanyBadge, Drawer, Empty, Field, RepAvatar } from '../../components/ui'
 import { NoAccess, Notice, confirmAction } from '../../components/states'
 import { Select } from '../../components/filters'
@@ -53,6 +53,37 @@ export const dayRange = (start: number, days: number) => (days > 1 ? `${shortDay
 
 const STAGE_TONE: Record<string, Tone> = { 'À planifier': 'warn', Planifié: 'info', 'En cours': 'accent', Terminé: 'good', Facturé: 'neutral', Payé: 'good' }
 const MATERIAL_TONE: Record<string, Tone> = { 'À commander': 'critical', Commandés: 'warn', Livrés: 'good' }
+
+/**
+ * A job whose quote is not among the quotes loaded on this device (an older one, or not loaded yet): looked up on the
+ * server by its number when clicked, then opened. Demo mode: the number only.
+ */
+function QuoteByNoLink({ no }: { no: string }) {
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  if (!API_MODE || !no) return no ? <p className="text-xs text-ink-mute">{t('Soumission {no}', { no })}</p> : null
+  const open = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const hit = (await api.listQuotes({ search: no, limit: 20 })).items.find((x) => x.display_number === no)
+      if (hit) navigate(`/soumissions/${hit.id}`)
+      else toast(t('Soumission {no} introuvable.', { no }))
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button onClick={() => void open()} disabled={busy} className="w-full flex items-center gap-3 rounded-lg border border-hairline p-3 hover:border-primary text-left">
+      {busy ? <LoaderCircle className="w-5 h-5 text-ink-mute animate-spin" /> : <FilePenLine className="w-5 h-5 text-ink-mute" />}
+      <span className="min-w-0 flex-1 text-sm font-semibold text-ink truncate">
+        {t('Ouvrir la soumission')} {no}
+      </span>
+    </button>
+  )
+}
 
 /* ── Job drawer ────────────────────────────────────────────────────────── */
 
@@ -159,7 +190,7 @@ export function JobDrawer({ job, onClose, onSchedule, onWorkOrder }: { job: JobR
             <span className="text-sm font-semibold tnum">{money(quote.amount, false)}</span>
           </Link>
         ) : found ? null : (
-          <p className="text-xs text-ink-mute">{t('Soumission {no} (historique, non disponible dans la démo)', { no: job.quoteNo })}</p>
+          <QuoteByNoLink no={job.quoteNo} />
         )}
         <div className="flex flex-wrap gap-2 pt-3 border-t border-hairline">
           {job.company === 'sg' && (

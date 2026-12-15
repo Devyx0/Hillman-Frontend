@@ -311,4 +311,6 @@ export const sales: Record<string, string> = {
   'Texto J+10': 'Text D+10',
   'Courriel J+6': 'Email D+6',
   'Appeler — a ouvert 3 fois': 'Call — opened 3 times',
+  'Suivis planifiés': 'Scheduled follow-ups',
+  'Aucun courriel': 'No email',
 }

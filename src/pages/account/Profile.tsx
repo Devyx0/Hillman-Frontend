@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CalendarDays, KeyRound, Languages, LoaderCircle, LogOut, UserRound } from 'lucide-react'
+import { CalendarDays, KeyRound, Languages, LoaderCircle, LogOut, UserRound } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { ACCOUNTS, ROLE_LABELS, saveAccount } from '../../auth/permissions'
 import { API_MODE } from '../../api/config'
@@ -9,7 +9,7 @@ import { errorMessage } from '../../api/http'
 import { formatPhone, isValidPhone } from '../../api/mappers'
 import { updateMyProfile } from '../../data/actions'
 import { REF } from '../../data/api-sync'
-import { checkPassword, passwordIsStrong, profileExtras, saveProfileExtras, setPassword as storePassword, setViewAsOrigin, type NotificationEvent } from '../../auth/session'
+import { checkPassword, passwordIsStrong, profileExtras, saveProfileExtras, setPassword as storePassword, setViewAsOrigin } from '../../auth/session'
 import { Notice } from '../../components/states'
 import { CalendarConnectTab } from '../catalogue/CalendarConnectTab'
 import { Avatar, Card, CompanyLogo, Field, Page, PageHeader } from '../../components/ui'
@@ -22,14 +22,6 @@ import { cn } from '../../lib/utils'
 import { PasswordInput, PasswordRules } from './AuthShell'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-const EVENTS: { id: NotificationEvent; label: string; hint: string }[] = [
-  { id: 'quoteOpened', label: 'Soumission ouverte par un client', hint: 'Quand un client consulte une de vos soumissions' },
-  { id: 'quoteSigned', label: 'Soumission signée', hint: 'Quand un client accepte et signe en ligne' },
-  { id: 'leadAssigned', label: 'Nouveau lead assigné', hint: 'Quand un lead vous est attribué' },
-  { id: 'appointmentReminder', label: 'Rappel de rendez-vous', hint: '1 heure avant chaque rendez-vous' },
-  { id: 'dailySummary', label: 'Résumé de la journée', hint: 'Chaque matin à 7 h' },
-]
 
 /** `/profil` — the signed-in user's own account. */
 export default function Profile() {
@@ -70,9 +62,8 @@ export default function Profile() {
       {API_MODE ? <ApiInfoCard /> : <InfoCard key={`info-${user.id}`} refresh={() => impersonate(user.id)} avatarColor={rep?.color} />}
       <LanguageCard />
       <PasswordCard key={`pw-${user.id}`} />
-      <NotificationsCard key={`notif-${user.id}`} />
 
-      {/* Every user connects their own Google / Outlook calendar here (no admin permission needed). */}
+      {/* Every user connects their own Google calendar here (no admin permission needed). */}
       <section>
         <h2 className="text-md font-semibold text-ink flex items-center gap-2 mb-3">
           <CalendarDays className="w-4 h-4 text-ink-mute" />
@@ -337,41 +328,3 @@ function PasswordCard() {
   )
 }
 
-function NotificationsCard() {
-  const { user } = useAuth()
-  const account = user!
-  const extras = profileExtras(account)
-  const toggle = (id: NotificationEvent, channel: 'email' | 'sms') => {
-    const notify = { ...extras.notify, [id]: { ...extras.notify[id], [channel]: !extras.notify[id][channel] } }
-    saveProfileExtras(account.id, { ...extras, notify })
-    toast(t('Préférences enregistrées'))
-  }
-  return (
-    <Card title={t('Notifications')} icon={Bell} pad={false}>
-      <div className="grid grid-cols-[1fr_auto_auto] items-center">
-        <span className="px-5 py-2 label-caps">{t('Événement')}</span>
-        <span className="w-20 py-2 label-caps text-center">{t('Courriel')}</span>
-        <span className="w-20 py-2 pr-2 label-caps text-center">{t('Texto')}</span>
-        {EVENTS.map((ev) => (
-          <div key={ev.id} className="contents">
-            <div className="px-5 py-3 border-t border-hairline min-w-0">
-              <p className="text-sm font-semibold text-ink">{t(ev.label)}</p>
-              <p className="text-xs text-ink-mute">{t(ev.hint)}</p>
-            </div>
-            {(['email', 'sms'] as const).map((ch) => (
-              <div key={ch} className={cn('w-20 h-full flex items-center justify-center border-t border-hairline', ch === 'sms' && 'pr-2')}>
-                <input
-                  type="checkbox"
-                  className="w-4 h-4 accent-[var(--color-primary)]"
-                  checked={extras.notify[ev.id][ch]}
-                  onChange={() => toggle(ev.id, ch)}
-                  aria-label={`${t(ev.label)} · ${ch === 'email' ? t('Courriel') : t('Texto')}`}
-                />
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </Card>
-  )
-}

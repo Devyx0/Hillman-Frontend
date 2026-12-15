@@ -4,7 +4,7 @@ import { errorMessage } from '../api/http'
 import type { ApiCatalogue, Uuid } from '../api/types'
 import { companyById, type CompanyId } from '../data/mock'
 import { useSearchParams } from 'react-router-dom'
-import { LayoutTemplate, ListChecks, Lock, Package, SearchCheck, ShieldCheck, Upload } from 'lucide-react'
+import { Download, LayoutTemplate, ListChecks, Lock, Package, SearchCheck, ShieldCheck, ShieldPlus } from 'lucide-react'
 import { Page, PageHeader, Tabs } from '../components/ui'
 import { Select } from '../components/filters'
 import { ErrorState, Loading, NoAccess, Notice } from '../components/states'
@@ -18,8 +18,9 @@ import { ApiCatalogueTabs } from './catalogue/api/ApiCatalogueTabs'
 import { API_MODE } from '../api/config'
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection, type SettingsSectionId } from './catalogue/SettingsTabs'
 
-type CatalogueTab = 'travaux' | 'expertises' | 'items' | 'modeles' | 'garanties'
-const CATALOGUE_TABS: CatalogueTab[] = ['travaux', 'expertises', 'items', 'modeles', 'garanties']
+type CatalogueTab = 'travaux' | 'expertises' | 'items' | 'protection' | 'modeles' | 'garanties'
+// « Plans de protection » (add-ons offered on quotes) has an API only: not in the demo catalogue.
+const CATALOGUE_TABS: CatalogueTab[] = ['travaux', 'expertises', 'items', ...(API_MODE ? (['protection'] as const) : []), 'modeles', 'garanties']
 
 /** Simulated fetch on mount so every screen has a loading and an error state (`&erreur=1` forces the error). */
 function Loader({ children, fail }: { children: ReactNode; fail: boolean }) {
@@ -108,7 +109,7 @@ function CatalogueView() {
         title={t('Catalogue')}
         actions={
           <button className="btn btn-sm btn-secondary" disabled={API_MODE && (!apiCompany || exporting)} onClick={() => void exportCatalogue()}>
-            <Upload className="w-4 h-4 rotate-180" />
+            <Download className="w-4 h-4" />
             {t('Exporter')}
           </button>
         }
@@ -120,6 +121,7 @@ function CatalogueView() {
           { value: 'travaux', label: t('Travaux'), icon: ListChecks },
           { value: 'expertises', label: t('Expertises'), icon: SearchCheck },
           { value: 'items', label: t('Items coûtants'), icon: Package },
+          ...(API_MODE ? [{ value: 'protection' as const, label: t('Plans de protection'), icon: ShieldPlus }] : []),
           { value: 'modeles', label: t('Modèles'), icon: LayoutTemplate },
           { value: 'garanties', label: t('Garanties'), icon: ShieldCheck },
         ]}

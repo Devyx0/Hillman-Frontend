@@ -1,6 +1,6 @@
 /**
  * Calendar-area data: work days of signed jobs (jours de travaux), rep absences, appointment extras and the
- * connection of each user's Google / Outlook calendar (mock). Every write calls `commit()` from
+ * connection of each user's Google calendar (mock). Every write calls `commit()` from
  * the store so screens using `useStore()` re-render.
  *
  * Day numbers are absolute day indexes from Sunday 18 October 2026 (0 = dim. 18 oct., 2 = today,
@@ -93,6 +93,11 @@ export type JobRecord = Job & {
   notes?: string
   /** API mode: the crew doing the work (« P. Simard »). */
   crew?: string
+  /** API mode: full street address (job site, else client, else lead). */
+  address?: string
+  /** API mode: who the job is for (the client, else the lead), so the calendar card can open their page. */
+  clientId?: string
+  leadId?: string
 }
 
 export const MATERIAL_STATUSES = ['À commander', 'Commandés', 'Livrés']
@@ -241,11 +246,13 @@ export type AppointmentRecord = Appointment & {
   reminder?: boolean
   /** Name, address, phone… typed in the booking form. */
   notes?: string
+  /** API mode: full street address (job site, else client, else lead). */
+  address?: string
 }
 
-// ── External calendars (Google / Outlook) ───────────────────────────────────
-export type CalendarProvider = 'google' | 'outlook'
-export const PROVIDER_LABEL: Record<CalendarProvider, string> = { google: 'Google Agenda', outlook: 'Outlook' }
+// ── External calendar (Google) ──────────────────────────────────────────────
+export type CalendarProvider = 'google'
+export const PROVIDER_LABEL: Record<CalendarProvider, string> = { google: 'Google Agenda' }
 
 export interface CalendarLink {
   /** Rep id of the user (Account.repId). */
@@ -260,7 +267,7 @@ export interface CalendarLink {
 
 export const CALENDAR_LINKS: CalendarLink[] = [
   { repId: 'jph', provider: 'google', email: 'jp@groupehillman.com', status: 'connecte', lastSync: '2026-10-20T07:45' },
-  { repId: 'plc', provider: 'outlook', email: 'pierre-luc@signaturegouttieres.com', status: 'connecte', lastSync: '2026-10-20T06:58' },
+  { repId: 'plc', provider: 'google', email: 'pierre-luc@signaturegouttieres.com', status: 'connecte', lastSync: '2026-10-20T06:58' },
   { repId: 'dps', provider: 'google', email: 'dominic.plourde@gmail.com', status: 'erreur', lastSync: '2026-10-14T18:20', error: "L'autorisation a expiré. Reconnectez le compte." },
 ]
 

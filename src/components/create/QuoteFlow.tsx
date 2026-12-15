@@ -374,7 +374,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
 
         {step === 0 && (
           <div className="space-y-2" role="radiogroup" aria-label={t('Compagnie')}>
-            {allowed.map((c) => (
+            {allowed.filter((c) => scope === 'all' || c.id === scope).map((c) => (
               <button
                 key={c.id}
                 role="radio"

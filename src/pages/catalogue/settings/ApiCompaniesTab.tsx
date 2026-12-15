@@ -182,7 +182,7 @@ export function ApiCompaniesTab() {
   const { user } = useAuth()
   // Only the user's companies can be read (members); the others are not offered.
   const mine = COMPANIES.filter((c) => roleIn(c.id) && companyUuid(c.id))
-  const [scope, setScope] = useScopeCompany()
+  const [scope, setScope, locked] = useScopeCompany()
   const id: CompanyId | undefined = mine.some((c) => c.id === scope) ? scope : mine[0]?.id
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -345,14 +345,14 @@ export function ApiCompaniesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      {!locked && <div className="flex flex-wrap items-center gap-2">
         {mine.map((c) => (
           <button key={c.id} onClick={() => void switchTo(c.id)} aria-pressed={id === c.id} className={cn('h-14 px-3 rounded-lg border bg-white flex items-center gap-2 transition-colors', id === c.id ? 'border-primary ring-2 ring-ring' : 'border-hairline hover:border-hairline-strong')}>
             <CompanyLogo id={c.id} className="h-8 w-28 object-center" />
             {id === c.id && <Check className="w-4 h-4 text-primary-press" />}
           </button>
         ))}
-      </div>
+      </div>}
       {load.status === 'loading' && <Loading />}
       {load.status === 'error' && <ErrorState onRetry={() => (setLoad({ status: 'loading' }), setAttempt((n) => n + 1))}>{load.error}</ErrorState>}
       {settings && draft && (

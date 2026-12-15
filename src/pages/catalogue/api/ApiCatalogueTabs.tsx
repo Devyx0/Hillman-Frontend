@@ -19,11 +19,11 @@ import { useCanEditCatalogue } from '../context'
 import { CatalogueApiContext, type CatalogueApi } from './shared'
 import { ApiWorkLinesTab } from './ApiWorkLinesTab'
 import { ApiExpertisesTab } from './ApiExpertisesTab'
-import { ApiCostItemsTab } from './ApiCostItemsTab'
+import { ApiCostItemsTab, ApiProtectionPlansTab } from './ApiCostItemsTab'
 import { ApiTemplatesTab } from './ApiTemplatesTab'
 import { ApiWarrantiesTab } from './ApiWarrantiesTab'
 
-export type ApiCatalogueTab = 'travaux' | 'expertises' | 'items' | 'modeles' | 'garanties'
+export type ApiCatalogueTab = 'travaux' | 'expertises' | 'items' | 'protection' | 'modeles' | 'garanties'
 
 type Data = { cat: ApiCatalogue; workTypes: ApiWorkType[] }
 type State = { key: string; status: 'loading' | 'ready' | 'error'; data?: Data; error?: string }
@@ -129,7 +129,8 @@ export function ApiCatalogueTabs({ tab, onCompany }: { tab: ApiCatalogueTab; onC
     [refresh],
   )
 
-  const companyPicker: ReactNode = (
+  // A company chosen top-left is the only one shown: no picker here then.
+  const companyPicker: ReactNode = scope !== 'all' ? null : (
     <Field label={t('Compagnie')}>
       <Dropdown className="form-input w-52" value={slug ?? ''} onChange={(e) => setPicked({ scope, company: e.target.value as CompanyId })} aria-label={t('Compagnie')}>
         {members.map((c) => (
@@ -182,6 +183,7 @@ export function ApiCatalogueTabs({ tab, onCompany }: { tab: ApiCatalogueTab; onC
         {tab === 'travaux' && <ApiWorkLinesTab />}
         {tab === 'expertises' && <ApiExpertisesTab />}
         {tab === 'items' && <ApiCostItemsTab />}
+        {tab === 'protection' && <ApiProtectionPlansTab />}
         {tab === 'modeles' && <ApiTemplatesTab />}
         {tab === 'garanties' && <ApiWarrantiesTab />}
       </div>

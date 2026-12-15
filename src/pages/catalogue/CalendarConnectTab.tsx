@@ -1,4 +1,4 @@
-/** Settings → Agendas connectés (calendar area): each user connects Google Calendar or Outlook (mock OAuth). */
+/** Settings → Agendas connectés (calendar area): each user connects their Google Calendar (mock OAuth). */
 import { useState } from 'react'
 import { CalendarCheck2, CalendarOff, CalendarSync, LoaderCircle, Plug, RefreshCw, TriangleAlert, Unplug } from 'lucide-react'
 import { Badge, Card, RepAvatar } from '../../components/ui'
@@ -15,10 +15,16 @@ import { shortDay } from '../agenda/jobs'
 
 const syncLabel = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-function ProviderLogo({ p, className }: { p: CalendarProvider; className?: string }) {
+/** The Google « G » mark, on a white tile. */
+function GoogleLogo({ className }: { className?: string }) {
   return (
-    <span className={cn('w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold text-white shrink-0', p === 'google' ? 'bg-[#1a73e8]' : 'bg-[#0f6cbd]', className)} aria-hidden="true">
-      {p === 'google' ? 'G' : 'O'}
+    <span className={cn('w-9 h-9 rounded-lg bg-white border border-hairline flex items-center justify-center shrink-0', className)} aria-hidden="true">
+      <svg viewBox="0 0 48 48" className="w-5 h-5">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+      </svg>
     </span>
   )
 }
@@ -29,11 +35,11 @@ export function CalendarConnectTab() {
   const repId = user?.repId ?? ''
   const email = user?.email ?? ''
   const link = calendarLink(repId)
-  const [busy, setBusy] = useState<'connect-google' | 'connect-outlook' | 'sync' | null>(null)
+  const [busy, setBusy] = useState<'connect-google' | 'sync' | null>(null)
   const [failed, setFailed] = useState(false)
 
   const connect = (p: CalendarProvider, fail = false) => {
-    setBusy(p === 'google' ? 'connect-google' : 'connect-outlook')
+    setBusy(`connect-${p}`)
     setFailed(false)
     request(true, { ms: 1400, fail })
       .then(() => {
@@ -72,15 +78,15 @@ export function CalendarConnectTab() {
       <Card title={t('Mon agenda externe')} icon={CalendarSync}>
         <div className="space-y-4">
           <Notice tone="info">
-            {t('Connectez votre Google Agenda ou Outlook : les plages occupées (congés, rendez-vous personnels) bloquent la réservation de visites dans Hillman Centrale. Seule la disponibilité est importée, jamais le titre ni le détail de vos événements.')}
+            {t('Connectez votre Google Agenda : les plages occupées (congés, rendez-vous personnels) bloquent la réservation de visites dans Hillman Centrale. Seule la disponibilité est importée, jamais le titre ni le détail de vos événements.')}
           </Notice>
           {!user ? null : link ? (
             <div className="rounded-xl border border-hairline p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
-                <ProviderLogo p={link.provider} />
+                <GoogleLogo />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-ink flex flex-wrap items-center gap-2">
-                    {PROVIDER_LABEL[link.provider]}
+                    {t(PROVIDER_LABEL[link.provider])}
                     {link.status === 'connecte' ? (
                       <Badge tone="good" dot>
                         {t('Connecté')}
@@ -140,21 +146,14 @@ export function CalendarConnectTab() {
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="grid sm:grid-cols-2 gap-3">
-                {(['google', 'outlook'] as const).map((p) => {
-                  const connecting = busy === `connect-${p}`
-                  return (
-                    <button key={p} disabled={!!busy} onClick={() => connect(p)} className="rounded-xl border border-hairline p-4 flex items-center gap-3 text-left hover:border-primary disabled:opacity-70">
-                      <ProviderLogo p={p} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold text-ink">{PROVIDER_LABEL[p]}</span>
-                        <span className="block text-xs text-ink-mute">{connecting ? t('Redirection vers {p}…', { p: p === 'google' ? 'Google' : 'Microsoft' }) : t('Connecter')}</span>
-                      </span>
-                      {connecting ? <LoaderCircle className="w-4 h-4 animate-spin text-ink-mute" /> : <Plug className="w-4 h-4 text-ink-mute" />}
-                    </button>
-                  )
-                })}
-              </div>
+              <button disabled={!!busy} onClick={() => connect('google')} className="w-full sm:max-w-sm rounded-xl border border-hairline p-4 flex items-center gap-3 text-left hover:border-primary disabled:opacity-70">
+                <GoogleLogo />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-ink">{t(PROVIDER_LABEL.google)}</span>
+                  <span className="block text-xs text-ink-mute">{busy === 'connect-google' ? t('Redirection vers {p}…', { p: 'Google' }) : t('Connecter')}</span>
+                </span>
+                {busy === 'connect-google' ? <LoaderCircle className="w-4 h-4 animate-spin text-ink-mute" /> : <Plug className="w-4 h-4 text-ink-mute" />}
+              </button>
               {failed && (
                 <Notice tone="critical">
                   {t('La connexion a échoué ou a été annulée. Réessayez; si le problème persiste, vérifiez que votre compte autorise l’accès aux agendas.')}

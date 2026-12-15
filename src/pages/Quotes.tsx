@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, Pause, PenLine, Percent, Plus, Search, Settings2, Tags, Trash2, UserCog, Workflow, X } from 'lucide-react'
+import { Ban, Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, PenLine, Percent, Plus, Search, Settings2, Tags, Trash2, UserCog, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
@@ -14,6 +14,7 @@ import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, QUOTES, REPS, SOURCES, TODAY, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { internalNote, marginPct, shortDate } from '../data/quote-builder'
 import { LEAD_SOURCES, STATUS_DEFS } from '../data/settings'
+import { styleLabel } from '../data/status-style'
 import { companyReps, scopeReps } from '../data/reps'
 import { isLegacyQuote, removeQuotes, request, setFollowUpPaused, useStore, type QuoteStatusRecord } from '../data/store'
 import { t } from '../i18n'
@@ -252,14 +253,15 @@ export default function Quotes() {
       return next
     })
   const selectedQuotes = scoped.filter((q) => selected.has(q.id))
-  const pauseSelected = async () => {
+  // Follow-ups run on their own (Paramètres → Suivis automatiques); the list can only stop them on chosen quotes.
+  const stopSelected = async () => {
     if (!API_MODE) {
       selectedQuotes.forEach((q) => followUpState(q).kind === 'next' && setFollowUpPaused(q.id, true))
-      toast(t('Relances en pause pour {n} soumissions', { n: selectedQuotes.length }))
+      toast(t('Relances arrêtées pour {n} soumissions', { n: selectedQuotes.length }))
       return
     }
-    // No pause on the server: POST /quotes/:id/follow-ups/stop ends the sequence for good. Old imported quotes are
-    // read-only, and the ones already stopped are left alone.
+    // POST /quotes/:id/follow-ups/stop ends the sequence for good. Old imported quotes are read-only, and the ones
+    // already stopped are left alone.
     const targets = selectedQuotes.filter((q) => !q.legacy && followUpState(q).kind !== 'stopped')
     if (!targets.length) {
       toast(t('Aucune relance à arrêter dans la sélection'))
@@ -277,7 +279,6 @@ export default function Quotes() {
     const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
     toast(failed ? t('Relances arrêtées pour {n} soumissions sur {total} : {error}', { n: done, total: targets.length, error: errorMessage(failed.reason) }) : t('Relances arrêtées pour {n} soumissions', { n: done }))
   }
-  const pauseLabel = API_MODE ? t('Arrêter les relances') : t('Pause relances')
   // Representatives the selection can go to: in API mode, those of every selected quote's company.
   const assignChoices = (() => {
     const companies = [...new Set(selectedQuotes.map((q) => q.company))]
@@ -417,7 +418,7 @@ export default function Quotes() {
             extra={
               <div>
                 <span className="label-caps block mb-1">{t('Statut')}</span>
-                <MultiSelect values={statuses} onChange={setStatuses} options={STATUS_DEFS.map((s) => ({ value: s.name, label: t(s.name) }))} allLabel={t('Tous les statuts')} className="w-full" />
+                <MultiSelect values={statuses} onChange={setStatuses} options={STATUS_DEFS.map((s) => ({ value: s.name, label: styleLabel('quote', s.name) }))} allLabel={t('Tous les statuts')} className="w-full" />
               </div>
             }
           />
@@ -452,8 +453,7 @@ export default function Quotes() {
                 icon={Settings2}
                 width="w-64"
                 items={[
-                  { label: t('Relancer'), icon: Workflow, onSelect: () => setCompose({ kind: 'sequence', ctx: { name: t('{n} clients', { n: selected.size }) } }) },
-                  { label: pauseLabel, icon: Pause, onSelect: () => void pauseSelected() },
+                  { label: t('Arrêter les relances'), icon: Ban, onSelect: () => void stopSelected() },
                   { label: t('Exporter'), icon: Download, onSelect: () => exportCsv(selectedQuotes, costs) },
                   ...(viewAll
                     ? assignChoices.map((r, i) => ({ label: t('Assigner à {name}', { name: r.name }), icon: UserCog, divider: i === 0, onSelect: () => void assignSelected(r.id) }))
@@ -472,10 +472,6 @@ export default function Quotes() {
               />
             </div>
             <div className="hidden md:contents">
-            <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => setCompose({ kind: 'sequence', ctx: { name: t('{n} clients', { n: selected.size }) } })}>
-              <Workflow className="w-3.5 h-3.5" />
-              {t('Relancer')}
-            </button>
             {bulk.canChange && (
               <div className="relative">
                 <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => setBulkStatusOpen((o) => !o)} aria-haspopup="menu" aria-expanded={bulkStatusOpen}>
@@ -504,12 +500,9 @@ export default function Quotes() {
                 )}
               </div>
             )}
-            <button
-              className="btn btn-xs bg-white/10 hover:bg-white/20 text-white"
-              onClick={() => void pauseSelected()}
-            >
-              <Pause className="w-3.5 h-3.5" />
-              {pauseLabel}
+            <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => void stopSelected()}>
+              <Ban className="w-3.5 h-3.5" />
+              {t('Arrêter les relances')}
             </button>
             {viewAll && (
               <MenuButton
@@ -579,7 +572,7 @@ export default function Quotes() {
                   a narrow screen); « Courriel » and « Compagnie » take a share of the width and « Client » the rest. */}
               <colgroup>
                 <col style={{ width: '2.5rem' }} />
-                {/* Room for the number and the « Ancienne » tag beside it. */}
+                {/* Room for the number (the « Logicia » tag sits under it). */}
                 <col style={{ width: '7rem' }} />
                 <col style={{ width: '7.5rem' }} />
                 <col />
@@ -624,8 +617,9 @@ export default function Quotes() {
                         <input type="checkbox" aria-label={t('Sélectionner {no}', { no: q.no })} checked={selected.has(q.id)} onChange={() => toggle(q.id)} className="accent-[var(--color-primary)]" />
                       </td>
                       <td className="td px-2.5 font-semibold text-ink tnum whitespace-nowrap">
-                        {q.no}
-                        {q.legacy && <OldBadge className="ml-1.5" />}
+                        {/* The « Logicia » tag goes under the number: beside it, it overflows the narrow column. */}
+                        <span className="block">{q.no}</span>
+                        {q.legacy && <OldBadge className="mt-0.5" />}
                       </td>
                       <td className="td px-2.5 text-xs text-ink-secondary tnum whitespace-nowrap">{shortDate(q.date)}</td>
                       <td className="td px-2.5">
@@ -688,9 +682,16 @@ export default function Quotes() {
                           <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Envoyer un texto')} onClick={() => setCompose({ kind: 'sms', ctx: ctxFor(q) })}>
                             <MessageSquare className="w-4 h-4" />
                           </button>
-                          <button className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Envoyer un courriel')} onClick={() => setCompose({ kind: 'email', ctx: ctxFor(q) })}>
-                            <Mail className="w-4 h-4" />
-                          </button>
+                          {/* E-mail opens the user's own mail app (free sending, outside the app). */}
+                          {clientById(q.clientId)?.email ? (
+                            <a href={`mailto:${clientById(q.clientId)!.email}`} className="p-1.5 rounded-md hover:bg-sand text-ink-mute hover:text-primary-press" aria-label={t('Envoyer un courriel')} title={clientById(q.clientId)!.email}>
+                              <Mail className="w-4 h-4" />
+                            </a>
+                          ) : (
+                            <span className="p-1.5 text-ink-faint" aria-label={t('Aucun courriel')} title={t('Aucun courriel')}>
+                              <Mail className="w-4 h-4" />
+                            </span>
+                          )}
                         </div>
                       </td>
                     </tr>

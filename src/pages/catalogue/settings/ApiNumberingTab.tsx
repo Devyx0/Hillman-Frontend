@@ -15,7 +15,7 @@ import { COMPANIES, type CompanyId, ALL_COMPANIES } from '../../../data/mock'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
 import { t } from '../../../i18n'
-import { Intro } from './shared'
+import { Intro, useLockedCompany } from './shared'
 
 /** Same bounds as the API (quoteNumberingBody). */
 const MAX_NUMBER = 2_000_000_000
@@ -26,7 +26,9 @@ export function ApiNumberingTab() {
   useStore()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const mine = COMPANIES.filter((c) => roleIn(c.id) && companyUuid(c.id))
+  const locked = useLockedCompany()
+  // A company chosen top-left: only its prefix (the number series is shared by the group).
+  const mine = COMPANIES.filter((c) => roleIn(c.id) && companyUuid(c.id) && (!locked || c.id === locked))
   // The server checks every active company; the app knows the user's companies (the ones they can see).
   const groupAdmin = REF.companies.length > 0 && REF.companies.every((c) => roleIn(c.slug) === 'admin')
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Ban, CalendarCheck2, CalendarDays, CalendarOff, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, HardHat, List, Search } from 'lucide-react'
 import { Card, Empty, Page, PageHeader, Tabs } from '../components/ui'
@@ -7,7 +7,7 @@ import { inScope, useApp } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { quoteById, quoteByNo, request, useStore } from '../data/store'
-import { ABSENCES, dayDate, dayFromIso, dayIso, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
+import { ABSENCES, dayDate, dayFromIso, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
 import { normalize } from '../lib/utils'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
@@ -17,11 +17,11 @@ import { FilterChips, FilterPopover, type FilterField, type FilterValues } from 
 import { AppointmentsList, JobsListView, JobsMonthView, JobsWeekView } from './agenda/split'
 import { APPOINTMENT_TYPES } from './agenda/drawers'
 import { JOB_STAGES } from '../data/calendar'
-import { COMPANIES } from '../data/mock'
+import { APPOINTMENTS, COMPANIES } from '../data/mock'
 import { locale, t } from '../i18n'
 import { agendaReps, DayView, MonthView, TODAY_INDEX, WeekView, calendarEvents, capitalize, personOf, type CalEvent } from './agenda/calendar'
 import { AppointmentDrawer, AppointmentForm, prefillFromQuote, type AppointmentPrefill } from './agenda/drawers'
-import { AbsenceDrawer, AbsencesPanel, JobDrawer, ScheduleDrawer, UnscheduledPanel, WorkOrderDrawer, type ScheduleTarget } from './agenda/jobs'
+import { AbsenceDrawer, JobDrawer, ScheduleDrawer, UnscheduledPanel, WorkOrderDrawer, type ScheduleTarget } from './agenda/jobs'
 
 type View = 'jour' | 'semaine' | 'mois' | 'liste'
 /** Two calendars: estimates (appointments) and jobs (work days of signed quotes). */
@@ -42,6 +42,8 @@ export default function Agenda() {
   const [view, setView] = useState<View>('semaine')
   const [weekStart, setWeekStart] = useState(0)
   const [day, setDay] = useState(TODAY_INDEX)
+  /** Month view: months from the current one. */
+  const [monthOffset, setMonthOffset] = useState(0)
   const [loading, setLoading] = useState(!loadedOnce)
   const [selected, setSelected] = useState<CalEvent | null>(null)
   const [form, setForm] = useState<{ prefill: AppointmentPrefill | null; editing: AppointmentRecord | null } | null>(null)
@@ -95,6 +97,35 @@ export default function Agenda() {
     setWeekStart(Math.floor(d / 7) * 7)
   }
 
+  // `?modifier=<appointment id>` (from Today's drawer): opens that appointment's edit form.
+  const editId = params.get('modifier')
+  useEffect(() => {
+    if (!editId) return
+    const a = (APPOINTMENTS as AppointmentRecord[]).find((x) => x.id === editId)
+    if (a) {
+      goTo(a.day)
+      setForm({ prefill: null, editing: a })
+      setFormKey((k) => k + 1)
+    }
+    params.delete('modifier')
+    setParams(params, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId])
+
+  // `?jour=<day index>` (after booking from « Nouveau › Rendez-vous » on another page): show that day's week.
+  const showDay = params.get('jour')
+  useEffect(() => {
+    if (showDay === null) return
+    const d = Number(showDay)
+    if (Number.isFinite(d)) {
+      if (view === 'mois') setView('semaine')
+      goTo(d)
+    }
+    params.delete('jour')
+    setParams(params, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showDay])
+
   const fromQuote = params.get('nouveau')
   useEffect(() => {
     if (!fromQuote) return
@@ -125,15 +156,23 @@ export default function Agenda() {
   }
   const weekly = view === 'semaine' || view === 'liste'
   const step = (dir: -1 | 1) => {
-    if (weekly) setWeekStart((w) => w + 7 * dir)
+    if (view === 'mois') setMonthOffset((m) => m + dir)
+    else if (weekly) setWeekStart((w) => w + 7 * dir)
     else goTo(day + dir)
   }
-  const isToday = weekly ? weekStart === 0 : view === 'jour' ? day === TODAY_INDEX : true
+  const goToday = () => {
+    if (view === 'mois') setMonthOffset(0)
+    else if (weekly) setWeekStart(0)
+    else goTo(TODAY_INDEX)
+  }
+  const isToday = view === 'mois' ? monthOffset === 0 : weekly ? weekStart === 0 : day === TODAY_INDEX
 
   const fmt = (d: number, o: Intl.DateTimeFormatOptions) => dayDate(d).toLocaleDateString(locale(), o)
+  const today = dayDate(TODAY_INDEX)
+  const month = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1, 12)
   const label =
     view === 'mois'
-      ? capitalize(fmt(TODAY_INDEX, { month: 'long', year: 'numeric' }))
+      ? capitalize(month.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }))
       : weekly
         ? `${fmt(weekStart, { day: 'numeric', month: 'short' })} – ${fmt(weekStart + 6, { day: 'numeric', month: 'short', year: 'numeric' })}`
         : capitalize(fmt(day, { weekday: 'long', day: 'numeric', month: 'long' }))
@@ -142,9 +181,8 @@ export default function Agenda() {
   const rangeFrom = view === 'jour' ? day : weekStart
   const rangeTo = view === 'jour' ? day : weekStart + 6
 
-  // API mode: load the shown weeks from GET /appointments (the month view: the whole current month).
-  const month = dayDate(TODAY_INDEX)
-  const loadFrom = view === 'mois' ? dayFromIso(dayIso(TODAY_INDEX).slice(0, 8) + '01') : rangeFrom
+  // API mode: load the shown weeks from GET /appointments (the month view: the whole shown month).
+  const loadFrom = view === 'mois' ? dayFromIso(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-01`) : rangeFrom
   const loadTo = view === 'mois' ? loadFrom + new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() - 1 : rangeTo
   useEffect(() => {
     if (!API_MODE) return
@@ -161,12 +199,44 @@ export default function Agenda() {
   }, [loadFrom, loadTo])
   const connectedHint = user && reps.some((r) => r.id === user.repId)
 
+  // On a computer (lg and up) the calendar card fills the rest of the screen; phones and tablets keep the page flow.
+  const cardRef = useRef<HTMLElement>(null)
+  const [fillHeight, setFillHeight] = useState<number>()
+  useLayoutEffect(() => {
+    const wide = window.matchMedia('(min-width: 1024px)')
+    const measure = () => {
+      const el = cardRef.current
+      if (!el || !wide.matches) return setFillHeight(undefined)
+      const top = el.getBoundingClientRect().top + window.scrollY
+      setFillHeight(Math.max(420, window.innerHeight - top - 20))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    wide.addEventListener('change', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      wide.removeEventListener('change', measure)
+    }
+  }, [loading])
+
   return (
-    <Page>
+    // Computers: tighter gaps so the calendar card gets the height (tabs sit beside the title, one toolbar row).
+    <Page className="lg:max-w-none lg:py-5 lg:space-y-3">
       <PageHeader
         title={allReps ? t('Agenda') : t('Votre agenda')}
         actions={
-          calendar === 'estimations' && <>
+          <>
+            <div className="hidden lg:block mr-auto lg:mr-2">
+              <Tabs<CalendarKind>
+                value={calendar}
+                onChange={setCalendar}
+                tabs={[
+                  { value: 'estimations', label: t('Estimations'), icon: CalendarCheck2 },
+                  { value: 'travaux', label: t('Travaux'), icon: HardHat },
+                ]}
+              />
+            </div>
+            {calendar === 'estimations' && <>
             <button className="btn btn-sm btn-secondary" onClick={() => setAbsence('new')}>
               <Ban className="w-4 h-4" />
               <span>{t('Absence')}</span>
@@ -175,36 +245,48 @@ export default function Agenda() {
               <CalendarPlus className="w-4 h-4" />
               {t('Rendez-vous')}
             </button>
+          </>}
           </>
         }
       />
-      <Tabs<CalendarKind>
-        value={calendar}
-        onChange={setCalendar}
-        tabs={[
-          { value: 'estimations', label: t('Estimations'), icon: CalendarCheck2 },
-          { value: 'travaux', label: t('Travaux'), icon: HardHat },
-        ]}
-      />
-      <Card pad={false}>
-        <div className="px-4 py-3 border-b border-hairline space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {view !== 'mois' && (
-                <>
-                  <button className="btn btn-xs btn-quiet" aria-label={weekly ? t('Semaine précédente') : t('Jour précédent')} onClick={() => step(-1)}>
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button className="btn btn-xs btn-secondary" disabled={isToday} onClick={() => (weekly ? setWeekStart(0) : goTo(TODAY_INDEX))}>
-                    {t("Aujourd'hui")}
-                  </button>
-                  <button className="btn btn-xs btn-quiet" aria-label={weekly ? t('Semaine suivante') : t('Jour suivant')} onClick={() => step(1)}>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-              <p className="text-sm font-semibold text-ink ml-1 whitespace-nowrap">{label}</p>
+      <div className="lg:hidden">
+        <Tabs<CalendarKind>
+          value={calendar}
+          onChange={setCalendar}
+          tabs={[
+            { value: 'estimations', label: t('Estimations'), icon: CalendarCheck2 },
+            { value: 'travaux', label: t('Travaux'), icon: HardHat },
+          ]}
+        />
+      </div>
+      <Card pad={false} ref={cardRef} style={fillHeight ? { height: fillHeight } : undefined}>
+        <div className="flex flex-col h-full min-h-0">
+        <div className="px-4 py-3 lg:py-2.5 border-b border-hairline space-y-3 lg:space-y-2 shrink-0">
+          {/* One row on a computer: navigator · search · filters · views (wraps on smaller screens). */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+            <div className="flex items-center gap-2 order-1">
+              <div className="inline-flex items-center rounded-lg border border-hairline-strong bg-white shadow-sm overflow-hidden">
+                <button
+                  className="w-9 h-9 flex items-center justify-center text-ink hover:bg-sand active:bg-stone"
+                  aria-label={view === 'mois' ? t('Mois précédent') : weekly ? t('Semaine précédente') : t('Jour précédent')}
+                  onClick={() => step(-1)}
+                >
+                  <ChevronLeft className="w-5 h-5" strokeWidth={2.5} />
+                </button>
+                <button className="h-9 px-3 text-sm font-semibold text-ink border-x border-hairline-strong hover:bg-sand disabled:text-ink-mute disabled:hover:bg-white" disabled={isToday} onClick={goToday}>
+                  {view === 'mois' ? t('Ce mois-ci') : t("Aujourd'hui")}
+                </button>
+                <button
+                  className="w-9 h-9 flex items-center justify-center text-ink hover:bg-sand active:bg-stone"
+                  aria-label={view === 'mois' ? t('Mois suivant') : weekly ? t('Semaine suivante') : t('Jour suivant')}
+                  onClick={() => step(1)}
+                >
+                  <ChevronRight className="w-5 h-5" strokeWidth={2.5} />
+                </button>
+              </div>
+              <p className="text-base font-semibold text-ink ml-2 whitespace-nowrap">{label}</p>
             </div>
+            <div className="order-2 lg:ml-auto lg:order-4">
             <Tabs<View>
               value={view}
               onChange={(v) => {
@@ -218,9 +300,8 @@ export default function Agenda() {
                 { value: 'liste', label: t('Liste'), icon: List, divider: true },
               ]}
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[12rem] max-w-md">
+            </div>
+            <div className="relative order-3 flex-1 min-w-[12rem] max-w-md lg:max-w-xs">
               <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={query}
@@ -230,16 +311,19 @@ export default function Agenda() {
                 className="form-input pl-9"
               />
             </div>
-            <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
+            <div className="order-3">
+              <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
+            </div>
           </div>
           <FilterChips fields={filterFields} value={filters} onChange={setFilters} />
           {calendar === 'estimations' && connectedHint && (
             <p className="text-2xs text-ink-mute flex items-center gap-1.5">
               <CalendarOff className="w-3 h-3" />
-              {t('Les plages occupées de Google Agenda ou Outlook bloquent la réservation (Paramètres → Agendas connectés).')}
+              {t('Les plages occupées de Google Agenda bloquent la réservation (Paramètres → Agendas connectés).')}
             </p>
           )}
         </div>
+        <div className="flex-1 min-h-0 overflow-auto">
         {loading ? (
           <Loading label={t('Chargement de l’agenda…')} />
         ) : calendar === 'travaux' ? (
@@ -248,6 +332,7 @@ export default function Agenda() {
             {view === 'semaine' && <JobsWeekView days={Array.from({ length: 7 }, (_, i) => weekStart + i)} onOpenJob={setJob} filter={jobFilter} />}
             {view === 'mois' && (
               <JobsMonthView
+                offset={monthOffset}
                 filter={jobFilter}
                 onOpenJob={setJob}
                 onPickDay={(d) => {
@@ -277,6 +362,7 @@ export default function Agenda() {
             {view === 'jour' && <DayView day={day} reps={visibleRepIds} {...viewProps} />}
             {view === 'mois' && (
               <MonthView
+                offset={monthOffset}
                 evts={evts}
                 onPickDay={(d) => {
                   // A day of the month opens that day.
@@ -288,6 +374,8 @@ export default function Agenda() {
             {view === 'liste' && <AppointmentsList evts={evts} from={weekStart} to={weekStart + 6} onOpen={openEvent} />}
           </>
         )}
+        </div>
+        </div>
       </Card>
       {calendar === 'travaux' ? (
         can('jobs.schedule') && (
@@ -295,11 +383,7 @@ export default function Agenda() {
             <UnscheduledPanel onPlan={setSchedule} />
           </div>
         )
-      ) : (
-        <div className="mt-4">
-          <AbsencesPanel from={view === 'mois' ? 0 : rangeFrom} to={view === 'mois' ? 30 : rangeTo} repIds={reps.map((r) => r.id)} onOpen={setAbsence} onAdd={() => setAbsence('new')} />
-        </div>
-      )}
+      ) : null}
 
       <AppointmentDrawer
         a={selected}

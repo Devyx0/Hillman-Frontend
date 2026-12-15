@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAccess } from '../../auth/access'
+import { useAuth } from '../../auth/AuthContext'
+import { inScope, useApp } from '../../context/AppContext'
+import { agendaReps } from '../../pages/agenda/calendar'
+import { AppointmentForm } from '../../pages/agenda/drawers'
 import { leadById } from '../../data/leads'
 import { onCreate, type CreateKind, type CreatePrefill } from '../../lib/create'
 import { t } from '../../i18n'
@@ -14,6 +18,8 @@ import QuoteFlow from './QuoteFlow'
 export default function CreateHost() {
   const navigate = useNavigate()
   const access = useAccess()
+  const { user, can } = useAuth()
+  const { scope } = useApp()
   const [state, setState] = useState<{ kind: CreateKind; prefill: CreatePrefill; key: number } | null>(null)
   useEffect(() => {
     onCreate((kind, prefill) => setState({ kind, prefill, key: Date.now() }))
@@ -31,6 +37,22 @@ export default function CreateHost() {
   }
 
   const title = state?.kind === 'quote' ? t('Nouvelle soumission') : state?.kind === 'client' ? t('Nouveau client') : t('Nouveau lead')
+
+  // The booking form is its own drawer (the same one as on the Calendar), opened over the current page.
+  if (state?.kind === 'appointment') {
+    // Same reps as the Calendar: all of the scope's reps, or only my own column.
+    const reps = can('calendar.allReps') ? agendaReps().filter((r) => r.company === 'all' || inScope(scope, r.company)) : agendaReps().filter((r) => r.id === user?.repId)
+    return (
+      <AppointmentForm
+        key={state.key}
+        open
+        prefill={null}
+        reps={reps}
+        onClose={close}
+        onSaved={(a) => navigate(`/agenda?jour=${a.day}`)}
+      />
+    )
+  }
   return (
     <Drawer open={!!state} onClose={close} title={title}>
       {state?.kind === 'quote' && <QuoteFlow key={state.key} prefill={state.prefill} onClose={close} />}

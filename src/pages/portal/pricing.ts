@@ -3,8 +3,10 @@
  * (`quotePricing`, `setGutterChoice`, `quoteScope` in data/quote-builder.ts) so the portal can never
  * disagree with the builder (PDF 3.2). Only the drawn signature image is kept here, for the session.
  */
-import { CAA_RATE, chosenOptions, depositStep, fillClause, getDraft, quotePricing, quoteSchedule, quoteScope, setAddonChoice, setGutterChoice, type PriceLine, type QuotePricing, type TierId } from '../../data/quote-builder'
+import { CAA_RATE, caaDiscount, chosenOptions, depositStep, fillClause, getDraft, quotePricing, quoteSchedule, quoteScope, setAddonChoice, setGutterChoice, type PriceLine, type QuotePricing, type TierId } from '../../data/quote-builder'
 import type { QuoteRecord } from '../../data/store'
+import type { ApiQuote } from '../../api/types'
+import { toNum } from '../../api/mappers'
 import { t } from '../../i18n'
 
 export { CAA_RATE, chosenOptions, depositStep, setAddonChoice, type PriceLine, type TierId }
@@ -18,6 +20,26 @@ export const lineLabel = (l: PriceLine) => t(l.label, { item: l.item ? t(l.item)
 
 /** Same breakdown as the builder (header, Prix, PDF). */
 export const portalPricing = (q: QuoteRecord): Pricing => quotePricing(q)
+
+/**
+ * API mode, Signature Gouttières: the breakdown from the quote as the server has it (base price, the add-ons
+ * included in the price — the chosen protection plan among them —, discount, server totals), so the portal shows
+ * what is really on the quote. The CAA discount (no backend field yet) is still applied on this device.
+ */
+export function apiPortalPricing(detail: ApiQuote, workType: string, caa: boolean): Pricing {
+  const lines: PriceLine[] = [{ label: '{item}', item: workType, amount: toNum(detail.base_price) }]
+  for (const a of detail.addons.filter((x) => x.is_included)) lines.push({ label: a.option_group ? 'Protection · {item}' : 'Ajout · {item}', item: a.description, amount: toNum(a.amount) })
+  const discount = toNum(detail.discount_amount)
+  if (discount) lines.push({ label: 'Escompte', amount: -discount })
+  const before = toNum(detail.totals.subtotal)
+  const c = caa ? caaDiscount(before) : 0
+  if (c) lines.push({ label: 'Rabais membre CAA (−3 %, max 100 $)', amount: -c })
+  const subtotal = Math.round((before - c) * 100) / 100
+  // Without CAA the server's own tax amounts; with it, the same rates on the reduced price.
+  const gst = c ? subtotal * toNum(detail.gst_rate) : toNum(detail.totals.gst)
+  const qst = c ? subtotal * toNum(detail.qst_rate) : toNum(detail.totals.qst)
+  return { lines, tiers: undefined, tier: undefined, caaDiscount: c, before, subtotal, gst, qst, total: c ? subtotal + gst + qst : toNum(detail.totals.total) }
+}
 
 /** The client's protection tier / CAA choice: saved on the quote's draft and its amount. */
 export const choicesOf = (q: QuoteRecord) => {

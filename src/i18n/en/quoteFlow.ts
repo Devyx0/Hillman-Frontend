@@ -399,4 +399,8 @@ export const quoteFlowEn: Record<string, string> = {
   'Chaque calendrier doit avoir un nom, et chaque étape un nom et un pourcentage, pour un total de 100 %.':
     'Each schedule needs a name, and each step a name and a percentage, adding up to 100%.',
   'Protection · {item}': 'Protection · {item}',
+  'Plans de protection': 'Protection plans',
+  'Aucun plan de protection dans le catalogue (ajouts avec un groupe d’options).': 'No protection plans in the catalog (add-ons with an option group).',
+  'Pas encore sur la soumission': 'Not on the quote yet',
+  'Le plan coché est compté dans le prix; les autres sont offerts au client.': 'The checked plan is counted in the price; the others are offered to the client.',
 }
