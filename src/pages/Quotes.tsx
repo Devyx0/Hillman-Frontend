@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Ban, Download, Eye, FileSearch, Hourglass, Mail, MessageSquare, PenLine, Percent, Plus, Search, Settings2, Tags, Trash2, UserCog, X } from 'lucide-react'
+import { Ban, Download, Eye, FileSearch, Hourglass, Mail, MapPin, MessageSquare, PenLine, Percent, Plus, Search, Settings2, Tags, Trash2, UserCog, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
@@ -30,10 +30,21 @@ import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { MenuButton } from '../components/menu'
 import { Pagination, usePagination } from '../components/pagination'
+import { SortMenu } from '../components/sort-menu'
 import { cn, money, moneyShort, num, pct } from '../lib/utils'
 
 type Q = QuoteStatusRecord
 type View = 'all' | 'mine' | 'callback' | 'opened' | 'signed'
+/** Wide screens (2xl and up): room for the « Courriel » and « Compagnie » columns. Below, the table drops them (the
+ * company goes under the client's name, e-mail stays one click away in the row's actions) so it fits without scrolling. */
+const WIDE = '(min-width: 1536px)'
+const subscribeWide = (cb: () => void) => {
+  const m = window.matchMedia(WIDE)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
+}
+const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches)
+
 type SortKey = 'no' | 'date' | 'client' | 'amount' | 'margin' | 'status' | 'views' | 'next'
 type Dir = 'asc' | 'desc'
 
@@ -190,6 +201,7 @@ export default function Quotes() {
     [version, scope, myCompanies, viewAll, me, remote.rows, emptyQuery],
   )
   const group = scope === 'all'
+  const wide = useWide()
   const views = VIEWS.filter((v) => v.value !== 'mine' || viewAll)
 
   const results = useMemo(() => {
@@ -467,13 +479,15 @@ export default function Quotes() {
           }}
           tabs={views.map((v) => ({ value: v.value, label: t(v.label), count: viewCount(v) }))}
         />
-        <div className="flex items-center gap-2 xl:ml-auto xl:w-[28rem] min-w-0">
-          <div className="relative flex-1 min-w-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 xl:ml-auto xl:w-[28rem] min-w-0">
+          <div className="relative basis-full sm:basis-auto sm:flex-1 min-w-0">
             <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9" aria-label={t('Rechercher une soumission')} />
           </div>
           <FilterPopover
             align="right"
+            block
+            className="flex-1 min-w-0 sm:flex-none"
             fields={filterFields}
             value={filterValues}
             onChange={applyFilterValues}
@@ -485,6 +499,22 @@ export default function Quotes() {
                 <MultiSelect values={statuses} onChange={setStatuses} options={STATUS_DEFS.map((s) => ({ value: s.name, label: styleLabel('quote', s.name) }))} allLabel={t('Tous les statuts')} className="w-full" />
               </div>
             }
+          />
+          {/* Cards (below xl) have no column headings to tap. */}
+          <SortMenu
+            className="flex-1 min-w-0 sm:flex-none xl:hidden"
+            value={sort}
+            onPick={sortBy}
+            onClear={() => setSort(null)}
+            options={[
+              { key: 'date', label: t('Créé le') },
+              { key: 'no', label: t('No') },
+              { key: 'client', label: t('Client') },
+              { key: 'amount', label: t('Montant') },
+              ...(costs ? [{ key: 'margin' as const, label: t('Marge') }] : []),
+              { key: 'status', label: t('Statut') },
+              { key: 'views', label: t('Vues') },
+            ]}
           />
         </div>
       </div>
@@ -628,22 +658,30 @@ export default function Quotes() {
             )}
           </Empty>
         ) : (
-          <div className="relative overflow-x-auto">
+          <>
+          <QuoteCards
+            quotes={page}
+            group={group}
+            costs={costs}
+            onOpen={(id) => navigate(`/soumissions/${id}`)}
+            onText={(q) => setCompose({ kind: 'sms', ctx: ctxFor(q) })}
+          />
+          <div className="relative overflow-x-auto hidden xl:block">
             {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
-            {/* The narrowest the table gets before it scrolls sideways: room for every set width plus ~200px for « Client ». */}
-            <table className={cn('w-full table-fixed', group ? (costs ? 'min-w-[1260px]' : 'min-w-[1150px]') : costs ? 'min-w-[1130px]' : 'min-w-[1030px]')}>
+            {/* Fits the content area from xl (1280px) up: « Courriel » and « Compagnie » come in at 2xl. */}
+            <table className="w-full table-fixed min-w-[900px]">
               {/* Short columns get a set width that fits their heading (never shared out, so headings can't run together on
                   a narrow screen); « Courriel » and « Compagnie » take a share of the width and « Client » the rest. */}
               <colgroup>
                 <col style={{ width: '2.5rem' }} />
                 {/* Room for the number (the « Logicia » tag sits under it). */}
-                <col style={{ width: '7rem' }} />
-                <col style={{ width: '7.5rem' }} />
-                <col />
-                <col style={{ width: '12%' }} />
-                {group && <col style={{ width: '9%' }} />}
-                <col style={{ width: '4.5rem' }} />
                 <col style={{ width: '6.5rem' }} />
+                <col style={{ width: '6.5rem' }} />
+                <col />
+                {wide && <col style={{ width: '12%' }} />}
+                {group && wide && <col style={{ width: '9%' }} />}
+                <col style={{ width: '4.5rem' }} />
+                <col style={{ width: '6rem' }} />
                 {costs && <col style={{ width: '5.5rem' }} />}
                 <col style={{ width: '9.5rem' }} />
                 <col style={{ width: '5rem' }} />
@@ -657,8 +695,8 @@ export default function Quotes() {
                   {sortHead('no', t('No'))}
                   {sortHead('date', t('Créé le'))}
                   {sortHead('client', t('Client'))}
-                  <th className="th px-2.5">{t('Courriel')}</th>
-                  {group && <th className="th px-2.5">{t('Compagnie')}</th>}
+                  {wide && <th className="th px-2.5">{t('Courriel')}</th>}
+                  {group && wide && <th className="th px-2.5">{t('Compagnie')}</th>}
                   <th className="th px-2.5">{t('Repr.')}</th>
                   {sortHead('amount', t('Montant'), 'text-right')}
                   {costs && sortHead('margin', t('Marge'), 'text-right')}
@@ -700,11 +738,12 @@ export default function Quotes() {
                             </a>
                           ) : null
                         })()}
+                        {group && !wide && <CompanyBadge id={q.company} className="mt-0.5" />}
                         {dq.trim().length >= 3 && note && fold(note).includes(fold(dq.trim())) && <p className="text-2xs text-primary-press truncate max-w-[170px]">{t('« {message} »', { message: t(note) })}</p>}
                           </div>
                         </div>
                       </td>
-                      <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
+                      {wide && <td className="td px-2.5" onClick={(e) => e.stopPropagation()}>
                         {clientById(q.clientId)?.email ? (
                           <a href={`mailto:${clientById(q.clientId)!.email}`} className="text-xs text-ink-secondary hover:text-primary-press hover:underline truncate block max-w-[200px]" title={clientById(q.clientId)!.email}>
                             {clientById(q.clientId)!.email}
@@ -712,8 +751,8 @@ export default function Quotes() {
                         ) : (
                           <span className="text-xs text-ink-faint">—</span>
                         )}
-                      </td>
-                      {group && (
+                      </td>}
+                      {group && wide && (
                         <td className="td px-2.5">
                           <CompanyBadge id={q.company} />
                         </td>
@@ -764,11 +803,86 @@ export default function Quotes() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {load === 'ready' && <Pagination {...pager} />}
       </div>
       {bulk.dialog}
       <ComposeDrawer kind={compose?.kind ?? null} ctx={compose?.ctx ?? {}} onClose={() => setCompose(null)} />
     </Page>
+  )
+}
+
+/** Phones and tablets (below xl): one card per quote, like the leads and clients lists, so nothing scrolls sideways. */
+function QuoteCards({ quotes, group, costs, onOpen, onText }: { quotes: Q[]; group: boolean; costs: boolean; onOpen: (id: string) => void; onText: (q: Q) => void }) {
+  return (
+    <div className="@container xl:hidden">
+      <ul className="divide-y divide-hairline @2xl:divide-y-0 @2xl:grid @2xl:grid-cols-2 @2xl:-mb-px">
+        {quotes.map((q) => {
+          const c = clientById(q.clientId)
+          const address = [c ? [c.no, c.street].filter(Boolean).join(' ') : '', c?.city || q.city].filter(Boolean).join(', ')
+          const margin = marginPct(q)
+          return (
+            <li key={q.id} onClick={() => onOpen(q.id)} className="px-4 py-3.5 flex gap-3 cursor-pointer hover:bg-sand/60 @2xl:border-b @2xl:border-hairline @2xl:odd:border-r">
+              <Avatar name={clientName(q)} size="md" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-baseline gap-2">
+                  <p className="min-w-0 flex-1 text-sm font-semibold text-ink truncate" title={clientName(q)}>
+                    {clientName(q)}
+                  </p>
+                  <span className="text-2xs text-ink-mute whitespace-nowrap shrink-0 tnum">{shortDate(q.date)}</span>
+                </div>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-ink tnum">{q.no}</span>
+                  {q.legacy && <OldBadge />}
+                  <span className="ml-auto font-semibold text-ink tnum">{money(q.amount, false)}</span>
+                  {costs && !Number.isNaN(margin) && <span className={cn('font-semibold tnum', margin >= 32 ? 'text-tone-good-ink' : margin >= 25 ? 'text-tone-warn-ink' : 'text-tone-critical-ink')}>{pct(margin)}</span>}
+                </div>
+                <div className="flex flex-col items-stretch gap-1 text-xs" onClick={(e) => e.stopPropagation()}>
+                  {address ? (
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer" className="self-start inline-flex items-center gap-1.5 text-ink-secondary max-w-full">
+                      <MapPin className="w-3.5 h-3.5 text-ink-mute shrink-0" />
+                      <span className="truncate">{address}</span>
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-ink-faint">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />—
+                    </span>
+                  )}
+                  {c?.email ? (
+                    <a href={`mailto:${c.email}`} className="self-start inline-flex items-center gap-1.5 text-ink-secondary max-w-full">
+                      <Mail className="w-3.5 h-3.5 text-ink-mute shrink-0" />
+                      <span className="truncate">{c.email}</span>
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-ink-faint">
+                      <Mail className="w-3.5 h-3.5 shrink-0" />—
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                  <span className="shrink-0">
+                    <StatusPicker q={q} via="liste" pill />
+                  </span>
+                  {group && <CompanyBadge id={q.company} />}
+                  <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                    {q.views > 0 && (
+                      <span className={cn('inline-flex items-center gap-1 text-xs mr-1', q.views >= 3 ? 'text-ink font-semibold' : 'text-ink-mute')} title={t('Vues')}>
+                        <Eye className="w-3.5 h-3.5" />
+                        {q.views}
+                      </span>
+                    )}
+                    <RepAvatar id={q.repId} size="sm" />
+                    <button className="w-8 h-8 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary" aria-label={t('Envoyer un texto')} onClick={() => onText(q)}>
+                      <MessageSquare className="w-4 h-4" />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

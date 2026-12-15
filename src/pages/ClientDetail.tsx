@@ -434,6 +434,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
         left={
           <>
           <InfoGroups
+            collapse={t('Informations client')}
             groups={[
               { title: t('Responsable'), content: <RepName id={owner.id} size="md" /> },
               {
@@ -580,7 +581,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               <Link to={`/soumissions/${open[0].id}`} className="block group">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold group-hover:text-primary-press">{open[0].no}</p>
-                  <StatusBadge status={open[0].status} />
+                  <StatusBadge status={open[0].status} company={open[0].company} />
                 </div>
                 <p className="text-xs text-ink-mute mt-0.5 truncate">{t(open[0].workType)}</p>
                 <div className="flex items-center justify-between mt-2">
@@ -658,7 +659,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                           <RepName id={q.repId} />
                         </td>
                         <td className="td">
-                          <StatusBadge status={q.status} />
+                          <StatusBadge status={q.status} company={q.company} />
                         </td>
                         <td className="td text-right tnum font-semibold text-ink">{money(q.amount, false)}</td>
                       </tr>

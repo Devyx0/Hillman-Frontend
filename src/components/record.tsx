@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Ban, Bot, Check, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Ban, Bot, Check, ChevronDown, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { ME, companyById, type Message, type Thread } from '../data/mock'
 import { isOptedOut, optOut } from '../data/settings'
@@ -483,11 +483,22 @@ interface InfoRow {
 }
 
 /** Grouped definition lists with copy buttons (mockup: `V0`). */
-export function InfoGroups({ groups }: { groups: { title: string; rows?: InfoRow[]; content?: ReactNode }[] }) {
+/**
+ * `collapse`: below lg (phones and tablets, where the card sits above the conversation) the groups fold under one
+ * heading with this title, closed by default, so the conversation comes up. From lg they are always shown.
+ */
+export function InfoGroups({ groups, collapse }: { groups: { title: string; rows?: InfoRow[]; content?: ReactNode }[]; collapse?: string }) {
+  const [open, setOpen] = useState(false)
   return (
     <section className="bg-white rounded-xl shadow-card divide-y divide-hairline">
+      {collapse && (
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="lg:hidden w-full flex items-center justify-between gap-2 px-4 py-3 text-left">
+          <span className="text-sm font-semibold text-ink">{collapse}</span>
+          <ChevronDown className={cn('w-4 h-4 text-ink-mute transition-transform', open && 'rotate-180')} />
+        </button>
+      )}
       {groups.map((g) => (
-        <div key={g.title} className="p-4">
+        <div key={g.title} className={cn('p-4', collapse && !open && 'hidden lg:block')}>
           <p className="label-caps mb-3">{g.title}</p>
           {g.content}
           {/* Tablets (sm..lg), where the card spans the page: rows in two columns. */}

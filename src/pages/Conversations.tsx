@@ -147,7 +147,7 @@ function ContactPanel({ thread, onClose }: { thread: Thread; onClose?: () => voi
         <Link to={`/soumissions/${quote.id}`} className="block rounded-xl border border-hairline p-4 hover:border-primary transition-colors">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-ink tnum">{quote.no}</p>
-            <StatusBadge status={quote.status} />
+            <StatusBadge status={quote.status} company={quote.company} />
           </div>
           <p className="text-xl font-semibold tnum mt-1">{money(quote.amount, false)}</p>
           {quote.views > 0 && (

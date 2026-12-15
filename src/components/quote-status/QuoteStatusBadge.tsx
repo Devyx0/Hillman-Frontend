@@ -30,7 +30,7 @@ export function HoverTip({ tip, children, className }: { tip?: string; children:
 export function QuoteStatusBadge({ q, className }: { q: Partial<QuoteStatusRecord> & { status: string }; className?: string }) {
   return (
     <HoverTip tip={statusDetail(q)}>
-      <StatusBadge status={q.status} className={className} />
+      <StatusBadge status={q.status} company={q.company} className={className} />
     </HoverTip>
   )
 }

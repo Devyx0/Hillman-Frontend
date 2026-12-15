@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarOff, CalendarPlus, Check, ChevronDown, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
 import { inScope, useApp, type Scope } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -9,7 +9,8 @@ import { ACCOUNTS, ROLE_LABELS, type Account, type Permission } from '../auth/pe
 import { setViewAsOrigin, viewAsOrigin } from '../auth/session'
 import { useStore } from '../data/store'
 import { leadStage } from '../data/leads'
-import { REF, companyUuid, retrySync } from '../data/api-sync'
+import { REF, companyUuid, retrySync, roleIn } from '../data/api-sync'
+import { useQuoteStatusSync } from '../data/quote-statuses'
 import { useUnreadConversations } from '../data/conversations-api'
 import { usePipelineSummary } from '../data/pipeline-summary'
 import { useRemoteList } from '../data/remote-list'
@@ -46,7 +47,7 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
       { name: 'Conversations', href: '/conversations', icon: MessagesSquare },
     ],
   },
-  { label: 'Opérations', items: [{ name: 'Agenda', href: '/agenda', icon: CalendarDays, children: [{ name: 'Absences', href: '/agenda/absences', icon: CalendarOff }] }] },
+  { label: 'Opérations', items: [{ name: 'Agenda', href: '/agenda', icon: CalendarDays }] },
 ]
 
 const ADMIN_NAV: NavEntry[] = [
@@ -278,7 +279,7 @@ function CommandPalette() {
               <FilePenLine className="w-4 h-4 text-ink-mute shrink-0" />
               <span className="text-sm font-semibold text-ink tnum w-16 shrink-0">{q.no}</span>
               <span className="text-sm text-ink-secondary truncate flex-1 min-w-0">{[fullName(clientById(q.clientId)!), q.city].filter(Boolean).join(' · ')}</span>
-              <StatusBadge status={q.status} />
+              <StatusBadge status={q.status} company={q.company} />
               <span className="text-sm font-semibold tnum shrink-0 sm:w-24 text-right">{money(q.amount, false)}</span>
             </button>
           ))}
@@ -451,6 +452,9 @@ export default function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const { setPaletteOpen, scope } = useApp()
   const { can } = useAuth()
+  useStore()
+  // With the server: the quote statuses' names, colours, order and follow-up switch of the companies shown.
+  useQuoteStatusSync(scope === 'all' ? COMPANIES.filter((c) => roleIn(c.id) && companyUuid(c.id)).map((c) => c.id) : companyUuid(scope) ? [scope] : [])
 
   // Back from previewing a client's portal (which opens in the client's language): restore the rep's own language.
   const restoreStaffLanguage = useRestoreStaffLanguage()

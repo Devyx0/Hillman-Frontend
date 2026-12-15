@@ -179,19 +179,20 @@ export function OldBadge({ className }: { className?: string }) {
 }
 
 /** Quote status pill (mockup: `Os`). */
-export function StatusBadge({ status, className }: { status: string; className?: string }) {
+/** `company`: the quote's company, whose names and colours apply (with the server); else the company shown. */
+export function StatusBadge({ status, company, className }: { status: string; company?: string; className?: string }) {
   return (
-    <Badge tone={STATUS_TONE[status]} color={styleColor('quote', status)} dot className={className}>
-      {styleLabel('quote', status)}
+    <Badge tone={STATUS_TONE[status]} color={styleColor('quote', status, company)} dot className={className}>
+      {styleLabel('quote', status, company)}
     </Badge>
   )
 }
 
 /** The status's tint (background and text), for pills drawn outside Badge (the quotes table's status menu). */
-export const statusToneClass = (status: string) => (styleColor('quote', status) ? '' : TONE_CLASS[STATUS_TONE[status] ?? 'neutral'])
+export const statusToneClass = (status: string, company?: string) => (styleColor('quote', status, company) ? '' : TONE_CLASS[STATUS_TONE[status] ?? 'neutral'])
 /** Inline tint when the status has a custom colour. */
-export const statusToneStyle = (status: string) => {
-  const c = styleColor('quote', status)
+export const statusToneStyle = (status: string, company?: string) => {
+  const c = styleColor('quote', status, company)
   return c ? tintStyle(c) : undefined
 }
 

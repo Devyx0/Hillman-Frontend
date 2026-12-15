@@ -126,14 +126,15 @@ function EventChip({ a, onClick, style, compact, showRep }: { a: CalEvent; onCli
       onClick={onClick}
       style={style}
       title={[formatHour(a.start), who, rep?.name, address].filter(Boolean).join(' · ')}
-      className={cn('absolute text-left rounded-md border-l-[3px] px-1.5 py-1 overflow-hidden hover:shadow-elevated hover:z-20 transition-shadow', `bg-${rep?.color ?? 'data-9'} text-${rep?.color ?? 'data-9'}-ink border-${rep?.color ?? 'data-9'}-ink`)}
+      className={cn('absolute text-left rounded-md border-l-[3px] px-1.5 py-1 overflow-hidden hover:shadow-elevated hover:z-20 transition-shadow', showRep && 'pr-6', `bg-${rep?.color ?? 'data-9'} text-${rep?.color ?? 'data-9'}-ink border-${rep?.color ?? 'data-9'}-ink`)}
     >
       <p className="text-2xs font-bold leading-tight truncate flex items-center gap-1">
-        {showRep && <RepAvatar id={a.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90" />}
         {a.aiBooked && <Sparkles className="w-2.5 h-2.5 shrink-0" aria-label={t("Réservé par l'agent IA")} />}
         <span className="truncate">{who || t(a.title)}</span>
       </p>
       {!compact && address && <p className="text-2xs leading-tight opacity-90 line-clamp-2 break-words mt-0.5">{address}</p>}
+      {/* The rep, bottom right, with a thin dark outline so it stands out on the rep's own colour. */}
+      {showRep && <RepAvatar id={a.repId} size="xs" className="absolute bottom-1 right-1 w-4 h-4 text-[8px] bg-white/90 ring-1 ring-black/40" />}
     </button>
   )
 }
@@ -486,7 +487,7 @@ function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPi
               </span>
               {appts.length > 0 && (
                 <>
-                  {/* Up to 3 appointment cards (rep initials + who), then « +N »; the day opens on click. */}
+                  {/* Up to 3 appointment cards (who + rep initials), then « +N »; the day opens on click. */}
                   {appts
                     .slice()
                     .sort((x, y) => x.start - y.start)
@@ -495,8 +496,8 @@ function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPi
                       const color = repById(e.repId)?.color ?? 'data-9'
                       return (
                         <span key={e.id} title={[formatHour(e.start), personOf(e), addressOf(e)].filter(Boolean).join(' · ')} className={cn('flex items-center gap-1 min-w-0 rounded px-1 py-0.5 text-2xs font-semibold', `bg-${color} text-${color}-ink`)}>
-                          <RepAvatar id={e.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90 hidden sm:inline-flex" />
-                          <span className="truncate">{personOf(e) || t(e.title)}</span>
+                          <span className="truncate flex-1 min-w-0">{personOf(e) || t(e.title)}</span>
+                          <RepAvatar id={e.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90 ring-1 ring-black/40 shrink-0 hidden sm:inline-flex" />
                         </span>
                       )
                     })}

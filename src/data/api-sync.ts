@@ -19,6 +19,7 @@ import { getLang, locale } from '../i18n'
 import { reloadAgenda, resetAgenda } from './agenda-api'
 import { clearLists, invalidateLists } from './remote-list'
 import { clearLeadStages } from './lead-stages'
+import { clearQuoteStatuses } from './quote-statuses'
 
 const KNOWN_SLUGS: CompanyId[] = ['toit', 'sg', 'reno']
 
@@ -583,6 +584,7 @@ export async function hydrate(me: MeResponse) {
   touched.clear()
   clearLists()
   clearLeadStages()
+  clearQuoteStatuses()
   REF.me = me
   // No backend yet for conversations: start empty rather than show demo people. The agenda (visits, absences,
   // work days) comes from GET /appointments, week by week, in the background.
@@ -675,6 +677,7 @@ export function resetData() {
   catalogues.clear()
   clearLists()
   clearLeadStages()
+  clearQuoteStatuses()
   void clearSnapshots()
   commit()
 }

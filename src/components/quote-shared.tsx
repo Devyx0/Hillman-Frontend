@@ -55,18 +55,18 @@ export function StatusPicker({
         {pill ? (
           <button
             onClick={() => setOpen((o) => !o)}
-            className={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', statusToneClass(q.status))}
-            style={statusToneStyle(q.status)}
+            className={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', statusToneClass(q.status, q.company))}
+            style={statusToneStyle(q.status, q.company)}
             aria-label={t('Changer le statut')}
             aria-haspopup="menu"
             aria-expanded={open}
           >
-            <span className="truncate">{styleLabel('quote', q.status)}</span>
+            <span className="truncate">{styleLabel('quote', q.status, q.company)}</span>
             <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
           </button>
         ) : (
           <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 rounded-full hover:ring-2 hover:ring-hairline-strong" aria-label={t('Changer le statut')} aria-haspopup="menu" aria-expanded={open}>
-            <StatusBadge status={q.status} />
+            <StatusBadge status={q.status} company={q.company} />
             <ChevronDown className="w-3 h-3 text-ink-faint" />
           </button>
         )}
@@ -82,7 +82,7 @@ export function StatusPicker({
                 onClick={() => pick(s)}
                 className={cn('w-full px-3 py-1.5 text-left hover:bg-sand flex items-center justify-between gap-2', s === q.status && 'bg-primary-wash')}
               >
-                <StatusBadge status={s} />
+                <StatusBadge status={s} company={q.company} />
                 {s === q.status && <Check className="w-3.5 h-3.5 text-primary-press" />}
               </button>
             ))}

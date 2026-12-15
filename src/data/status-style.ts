@@ -40,10 +40,20 @@ export function saveStatusStyles(kind: StyleKind, map: Record<string, StatusStyl
   commit()
 }
 
-/** The name shown for a status / stage: the custom one, else the built-in (translated). */
-export const styleLabel = (kind: StyleKind, key: string) => STATUS_STYLES[kind][key]?.label?.trim() || t(key)
+/**
+ * With the server, the quote statuses' names and colours are the company's (data/quote-statuses registers this): for
+ * the given company, else the company shown. undefined: not known, the ones above apply.
+ */
+let serverQuoteStyle: ((key: string, company?: string) => StatusStyle | undefined) | null = null
+export const setServerQuoteStyle = (fn: typeof serverQuoteStyle) => {
+  serverQuoteStyle = fn
+}
+const styleOf = (kind: StyleKind, key: string, company?: string) => (kind === 'quote' && serverQuoteStyle?.(key, company)) || STATUS_STYLES[kind][key]
+
+/** The name shown for a status / stage: the custom one, else the built-in (translated). `company`: a quote's company. */
+export const styleLabel = (kind: StyleKind, key: string, company?: string) => styleOf(kind, key, company)?.label?.trim() || t(key)
 /** The custom colour, undefined when the built-in tone is used. */
-export const styleColor = (kind: StyleKind, key: string) => STATUS_STYLES[kind][key]?.color
+export const styleColor = (kind: StyleKind, key: string, company?: string) => styleOf(kind, key, company)?.color
 
 /** Hex of each built-in tone: the colour the picker starts from. */
 export const TONE_HEX: Record<Tone, string> = {

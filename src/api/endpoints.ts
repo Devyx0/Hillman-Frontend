@@ -5,6 +5,7 @@
 import { http, request } from './http'
 import type {
   ApiLeadStage,
+  ApiQuoteStatusSetting,
   ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiPipelineSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
@@ -261,6 +262,12 @@ export const updateLeadSource = (id: Uuid, body: { name?: string; sort_order?: n
   http.patch<ApiLeadSource>(`/lead-sources/${enc(id)}`, body)
 /** 409 IN_USE when leads, quotes or intake keys use it: deactivate it instead. */
 export const deleteLeadSource = (id: Uuid) => http.del(`/lead-sources/${enc(id)}`)
+
+// ── Paramètres › Statuts › Statuts de soumission (read: members; save: admin of the company) ──
+export const listQuoteStatuses = (companyId: Uuid) => http.get<ApiQuoteStatusSetting[]>(`/companies/${enc(companyId)}/quote-statuses`)
+/** The whole list in order, every status once. */
+export const saveQuoteStatuses = (companyId: Uuid, statuses: { key: QuoteStatus; label: string; color: string; stops_follow_ups: boolean }[]) =>
+  http.put<ApiQuoteStatusSetting[]>(`/companies/${enc(companyId)}/quote-statuses`, { statuses })
 
 // ── Paramètres › Statuts › Étapes de lead (read: members; save / delete: admin of the company) ──
 export const listLeadStages = (companyId: Uuid) => http.get<ApiLeadStage[]>(`/companies/${enc(companyId)}/lead-stages`)

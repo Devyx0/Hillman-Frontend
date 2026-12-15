@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Funnel, LoaderCircle, Lock, Plus, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
-import type { ApiLeadStage } from '../../../api/types'
+import type { ApiLeadStage, LeadStage } from '../../../api/types'
+import { STAGE_FR } from '../../../api/mappers'
 import { Badge, Card } from '../../../components/ui'
 import { ColorWheel } from '../../../components/ColorWheel'
 import { Dropdown } from '../../../components/dropdown'
@@ -32,6 +33,8 @@ type Row = { key?: string; tmp?: string; label: string; color: string; is_system
 
 const toRows = (stages: ApiLeadStage[]): Row[] => stages.map((s) => ({ key: s.key, label: s.label, color: s.color.toLowerCase(), is_system: s.is_system, lead_count: s.lead_count }))
 const idOf = (r: Row) => r.key ?? r.tmp!
+/** The French name of a built-in stage when it was not renamed. */
+const builtInFr = (r: Row) => (r.is_system && r.key && STAGE_FR[r.key as LeadStage] === r.label ? r.label : undefined)
 const comparable = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.key ?? null, r.label.trim(), r.color.toLowerCase()]))
 
 type Load = { company: CompanyId; status: 'loading' } | { company: CompanyId; status: 'error'; error: string } | { company: CompanyId; status: 'ready'; saved: Row[] }
@@ -194,14 +197,15 @@ export function ApiLeadStagesCard({ me }: { me: string }) {
                   )}
                   <input
                     className="form-input h-8 flex-1 min-w-[8rem]"
-                    value={r.label}
+                    // A built-in name not renamed follows the UI language (kept French on the server).
+                    value={builtInFr(r) ? t(r.label) : r.label}
                     maxLength={60}
                     disabled={!isAdmin}
-                    onChange={(e) => patch(i, { label: e.target.value })}
+                    onChange={(e) => patch(i, { label: builtInFr(r) !== undefined && e.target.value === t(builtInFr(r)!) ? builtInFr(r)! : e.target.value })}
                     aria-label={t('Nom affiché')}
                   />
                   <Badge color={r.color} dot className="hidden sm:inline-flex">
-                    {r.label.trim() || '—'}
+                    {(builtInFr(r) ? t(r.label) : r.label).trim() || '—'}
                   </Badge>
                   <span className="text-2xs text-ink-mute tnum w-16 text-right shrink-0">{r.key ? t('{n} leads', { n: r.lead_count }) : t('Nouvelle')}</span>
                   {r.is_system ? (

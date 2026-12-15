@@ -354,6 +354,13 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
   const manager = can('jobs.schedule') || can('calendar.allReps')
   const repOptions = agendaReps().filter((r) => (manager ? r.company === 'all' || inScope(scope, r.company) || r.id === editing?.repId : r.id === user?.repId))
   const [repId, setRepId] = useState(editing?.repId ?? (repOptions.find((r) => r.id === user?.repId) ?? repOptions[0])?.id ?? '')
+  // A new absence can cover several reps at once (one absence each); editing changes one.
+  const multi = !editing && manager && repOptions.length > 1
+  // Starts with the user's own rep when they are one, else nobody (never a rep picked out of sight).
+  const [repIds, setRepIds] = useState<string[]>(() => (repOptions.some((r) => r.id === user?.repId) ? [user!.repId!] : []))
+  const chosen = multi ? repIds : repId ? [repId] : []
+  const allChosen = repOptions.length > 0 && repOptions.every((r) => repIds.includes(r.id))
+  const toggleRep = (id: string) => setRepIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
   const [reason, setReason] = useState(editing?.reason ?? 'Congé')
   const [start, setStart] = useState(dayIso(editing?.day ?? TODAY_INDEX + 1))
   const [days, setDays] = useState(editing?.days ?? 1)
@@ -365,25 +372,36 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
 
   const day = start ? dayFromIso(start) : TODAY_INDEX
   const len = partial ? 1 : days
-  const affected = APPOINTMENTS.filter((a) => a.repId === repId && a.type !== 'Non dispo' && a.day >= day && a.day < day + len && (!partial || (a.start < fromHhmm(to) && a.end > fromHhmm(from))))
+  const affected = APPOINTMENTS.filter((a) => chosen.includes(a.repId) && a.type !== 'Non dispo' && a.day >= day && a.day < day + len && (!partial || (a.start < fromHhmm(to) && a.end > fromHhmm(from))))
 
   const [busy, setBusy] = useState(false)
   const save = async () => {
-    if (busy) return
-    const fields = { repId, reason, day, days: len, start: partial ? fromHhmm(from) : undefined, end: partial ? fromHhmm(to) : undefined, note: note.trim() || undefined }
+    if (busy || !chosen.length) return
+    const base = { reason, day, days: len, start: partial ? fromHhmm(from) : undefined, end: partial ? fromHhmm(to) : undefined, note: note.trim() || undefined }
+    let done = 0
     if (API_MODE) {
-      // An absence is an appointment of type « unavailable » on the rep's agenda.
+      // An absence is an appointment of type « unavailable » on the rep's agenda: one per rep.
       setBusy(true)
       try {
-        await saveAbsence({ ...fields, editingId: editing?.id, scope })
+        for (const id of chosen) {
+          await saveAbsence({ ...base, repId: id, editingId: editing?.id, scope })
+          done++
+        }
       } catch (e) {
-        return toast(errorMessage(e))
+        // Those saved stay; say which part failed.
+        return toast(done ? t('{n} absences ajoutées, puis : {error}', { n: done, error: errorMessage(e) }) : errorMessage(e))
       } finally {
         setBusy(false)
       }
-    } else if (editing) updateAbsence(editing.id, fields)
-    else addAbsence(fields)
-    toast(editing ? t('Absence mise à jour') : t('Absence ajoutée · {name}', { name: absenceRepName(fields) }))
+    } else if (editing) updateAbsence(editing.id, { ...base, repId })
+    else for (const id of chosen) addAbsence({ ...base, repId: id })
+    toast(
+      editing
+        ? t('Absence mise à jour')
+        : chosen.length > 1
+          ? t('{n} absences ajoutées', { n: chosen.length })
+          : t('Absence ajoutée · {name}', { name: absenceRepName({ ...base, repId: chosen[0] }) }),
+    )
     onClose()
   }
   const remove = async () => {
@@ -412,9 +430,28 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
       }
     >
       <div className="p-5 space-y-4">
-        <Field label={t('Représentant')}>
-          <Select value={repId} onChange={setRepId} disabled={!canEdit || repOptions.length < 2} options={repOptions.map((r) => ({ value: r.id, label: r.name, icon: <RepAvatar id={r.id} size="xs" /> }))} />
-        </Field>
+        {multi ? (
+          <Field label={t('Représentants')}>
+            <div className="rounded-lg border border-hairline divide-y divide-hairline max-h-64 overflow-y-auto">
+              <label className="flex items-center gap-2.5 px-3 py-2 text-sm font-semibold text-ink cursor-pointer hover:bg-sand/60">
+                <input type="checkbox" checked={allChosen} onChange={() => setRepIds(allChosen ? [] : repOptions.map((r) => r.id))} className="accent-[var(--color-primary)]" />
+                {t('Tous les représentants')}
+                <span className="ml-auto text-xs font-normal text-ink-mute tnum">{t('{n} sélectionnés', { n: repIds.length })}</span>
+              </label>
+              {repOptions.map((r) => (
+                <label key={r.id} className="flex items-center gap-2.5 px-3 py-2 text-sm text-ink-secondary cursor-pointer hover:bg-sand/60">
+                  <input type="checkbox" checked={repIds.includes(r.id)} onChange={() => toggleRep(r.id)} className="accent-[var(--color-primary)]" />
+                  <RepAvatar id={r.id} size="xs" />
+                  <span className="truncate">{r.name}</span>
+                </label>
+              ))}
+            </div>
+          </Field>
+        ) : (
+          <Field label={t('Représentant')}>
+            <Select value={repId} onChange={setRepId} disabled={!canEdit || repOptions.length < 2} options={repOptions.map((r) => ({ value: r.id, label: r.name, icon: <RepAvatar id={r.id} size="xs" /> }))} />
+          </Field>
+        )}
         <Field label={t('Motif')}>
           <Select value={reason} onChange={setReason} disabled={!canEdit} options={ABSENCE_REASONS.map((r) => ({ value: r, label: t(r) }))} />
         </Field>
@@ -453,6 +490,7 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
               {affected.map((a) => (
                 <li key={a.id}>
                   {shortDay(a.day)} {formatHour(a.start)} · {a.city || t(a.title)}
+                  {chosen.length > 1 && <> · {repById(a.repId)?.name ?? ''}</>}
                 </li>
               ))}
             </ul>
@@ -461,7 +499,7 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
         {partial && fromHhmm(to) <= fromHhmm(from) && <Notice tone="critical">{t('L’heure de fin doit être après l’heure de début.')}</Notice>}
         {canEdit && (
           <div className="flex gap-2">
-            <button className="btn btn-md btn-primary flex-1" disabled={busy || !repId || !start || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={() => void save()}>
+            <button className="btn btn-md btn-primary flex-1" disabled={busy || !chosen.length || !start || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={() => void save()}>
               <Ban className="w-4 h-4" />
               {t('Enregistrer')}
             </button>

@@ -973,3 +973,18 @@ export interface ApiLeadStage {
   /** Leads on the stage that the caller sees. */
   lead_count: number
 }
+
+/** A company's setting for a quote status (GET /companies/:id/quote-statuses). The list is the system's (no « none »). */
+export interface ApiQuoteStatusSetting {
+  key: QuoteStatus
+  label: string
+  /** #rrggbb */
+  color: string
+  sort_order: number
+  /** A quote moved into the status has its follow-ups stopped for good. */
+  stops_follow_ups: boolean
+  /** signed, refused, completed, paid: the switch is always on. */
+  is_closed: boolean
+  /** Quotes in the status that the caller sees. */
+  quote_count: number
+}

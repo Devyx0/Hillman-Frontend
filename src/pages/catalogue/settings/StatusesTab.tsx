@@ -16,6 +16,7 @@ import { t } from '../../../i18n'
 import { logChange } from './data'
 import { Toggle } from './shared'
 import { ApiLeadStagesCard } from './ApiLeadStagesCard'
+import { ApiQuoteStatusesCard } from './ApiQuoteStatusesCard'
 
 /** One editable row: `name` is the fixed key, `label` / `color` what is shown. */
 type Row = StatusDef & { label: string; color: string }
@@ -53,7 +54,7 @@ export function StatusesTab() {
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
       <div className="space-y-4 min-w-0">
-        <QuoteStatusesCard me={me} />
+        {API_MODE ? <ApiQuoteStatusesCard me={me} /> : <QuoteStatusesCard me={me} />}
         {API_MODE ? <ApiLeadStagesCard me={me} /> : <LeadStagesCard me={me} />}
       </div>
       <RefusalReasonsCard me={me} />

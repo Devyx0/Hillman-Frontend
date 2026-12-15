@@ -344,16 +344,17 @@ export default function Clients() {
         </ul>
         <div className={cn('hidden xl:block overflow-x-auto', loading && 'xl:hidden')}>
           {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
-          <table className="w-full min-w-[1060px] table-fixed [&_td]:px-3 [&_th]:px-3">
+          {/* Fits the content area from xl (1280px) up: short columns get a set width, e-mail and address share the rest. */}
+          <table className="w-full min-w-[900px] table-fixed [&_td]:px-3 [&_th]:px-3">
             <colgroup>
               <col style={{ width: '2.5rem' }} />
               <col />
-              <col style={{ width: '12%' }} />
+              <col style={{ width: '8.5rem' }} />
+              <col style={{ width: '17%' }} />
               <col style={{ width: '18%' }} />
-              <col style={{ width: '20%' }} />
-              {scope === 'all' && <col style={{ width: '12%' }} />}
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '9%' }} />
+              {scope === 'all' && <col style={{ width: '11%' }} />}
+              <col style={{ width: '7rem' }} />
+              <col style={{ width: '6rem' }} />
             </colgroup>
             <thead className="border-b border-hairline">
               <tr>
