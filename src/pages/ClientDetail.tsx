@@ -359,7 +359,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
     ...(callNumber ? [{ label: t('Appeler'), icon: Phone, hint: callNumber, onSelect: () => void (window.location.href = telHref(callNumber)) }] : []),
     // E-mail opens the user's own mail app (free, outside the app); texting is in the Conversation tab.
     { label: t('Courriel'), icon: Mail, hint: client.email || t('Aucun courriel'), disabled: !client.email, onSelect: () => void (window.location.href = `mailto:${client.email}`) },
-    { label: t('Planifier un rendez-vous'), icon: CalendarDays, divider: true, onSelect: () => navigate(API_MODE && !open[0] ? '/agenda' : `/agenda?nouveau=${open[0]?.id ?? 'q64320'}`) },
+    { label: t('Planifier un rendez-vous'), icon: CalendarDays, divider: true, onSelect: () => openCreate('appointment', { quoteId: open[0]?.id }) },
     ...(API_MODE ? [{ label: t('Enregistrer un consentement'), icon: ShieldCheck, divider: true, onSelect: () => setAddingConsent(true) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
     ...(API_MODE && can('delete') && !!client.companyId && roleIn(client.companyId) === 'admin' ? [{ label: t('Supprimer le client'), icon: Trash2, danger: true, onSelect: () => void remove() }] : []),
