@@ -54,6 +54,8 @@ export const sales: Record<string, string> = {
   'Étape : {stage}': 'Stage: {stage}',
   Coordonnées: 'Contact info',
   'Informations client': 'Customer information',
+  "Déplacé · {when}": "Moved · {when}",
+  "Déplacer quand même": "Move anyway",
   "Représentants": "Reps",
   "{n} absences ajoutées": "{n} time-off entries added",
   "{n} absences ajoutées, puis : {error}": "{n} time-off entries added, then: {error}",

@@ -11,7 +11,11 @@ import { ABSENCES, dayDate, dayFromIso, jobById, type Absence, type AppointmentR
 import { normalize } from '../lib/utils'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
-import { ensureAgenda } from '../data/agenda-api'
+import { ScheduleConflictError, conflictLabel, ensureAgenda, moveVisit } from '../data/agenda-api'
+import { confirmAction } from '../components/states'
+import { updateAppointment } from '../data/store'
+import { formatHour } from '../lib/utils'
+import { CalendarDragProvider, type MoveTo } from './agenda/drag'
 import { toast } from '../lib/toast'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { AppointmentsList, JobsListView, JobsMonthView, JobsWeekView } from './agenda/split'
@@ -178,6 +182,30 @@ export default function Agenda() {
         : capitalize(fmt(day, { weekday: 'long', day: 'numeric', month: 'long' }))
 
   const viewProps = { evts, onOpen: openEvent, showJobs: false, onOpenJob: setJob }
+
+  // Drag and drop: a visit the user may move (not absences, busy blocks or work days).
+  const canDrag = (a: CalEvent) => (a.kind ?? 'appt') === 'appt' && a.type !== 'Non dispo' && access.moveAppointment(a)
+  const moveEvent = async (a: CalEvent, to: MoveTo) => {
+    const before = { day: a.day, start: a.start, end: a.end, repId: a.repId }
+    const after = { day: to.day, start: to.start, end: to.start + (a.end - a.start), repId: to.repId }
+    const when = `${capitalize(dayDate(to.day).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' }))} · ${formatHour(to.start)}`
+    // Moves at once; put back if the server refuses.
+    updateAppointment(a.id, after)
+    if (!API_MODE) return toast(t('Déplacé · {when}', { when }))
+    const send = (force: boolean) => moveVisit({ id: a.id, ...after, repId: to.repId !== a.repId ? to.repId : undefined, force })
+    try {
+      await send(false).catch(async (e) => {
+        if (!(e instanceof ScheduleConflictError)) throw e
+        const busy = e.conflicts.map(conflictLabel).map((c) => `${c.when} · ${c.what ?? t('Occupé')}`).join('\n')
+        if (!(await confirmAction({ title: t('Le représentant est déjà occupé'), body: busy, confirmLabel: t('Déplacer quand même') }))) throw null
+        return send(true)
+      })
+      toast(t('Déplacé · {when}', { when }))
+    } catch (e) {
+      updateAppointment(a.id, before)
+      if (e) toast(errorMessage(e))
+    }
+  }
   const rangeFrom = view === 'jour' ? day : weekStart
   const rangeTo = view === 'jour' ? day : weekStart + 6
 
@@ -348,7 +376,7 @@ export default function Agenda() {
             {t('Votre compte n’a pas d’agenda de représentant. Demandez à un administrateur l’accès aux agendas de l’équipe.')}
           </Empty>
         ) : (
-          <>
+          <CalendarDragProvider canDrag={canDrag} canReassign={can('calendar.moveOthers')} onMove={(a, to) => void moveEvent(a, to)}>
             {view === 'semaine' && (
               <WeekView
                 weekStart={weekStart}
@@ -372,7 +400,7 @@ export default function Agenda() {
               />
             )}
             {view === 'liste' && <AppointmentsList evts={evts} from={weekStart} to={weekStart + 6} onOpen={openEvent} />}
-          </>
+          </CalendarDragProvider>
         )}
         </div>
         </div>

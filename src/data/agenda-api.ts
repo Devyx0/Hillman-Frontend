@@ -318,6 +318,22 @@ export async function saveVisit(v: VisitInput) {
   return row
 }
 
+/**
+ * Move a visit (drag and drop on the calendar): only its slot, and its rep when dropped in another rep's column.
+ * Nothing else is sent, so the type, subject, notes and links stay as they are. Throws ScheduleConflictError when the
+ * rep is busy (resend with force: true).
+ */
+export function moveVisit(m: { id: string; day: number; start: number; end: number; repId?: string; force?: boolean }) {
+  return write(() =>
+    api.updateAppointment(m.id, {
+      starts_at: instant(m.day, m.start),
+      ends_at: instant(m.day, m.end),
+      ...(m.repId ? { assigned_user_id: m.repId } : {}),
+      ...(m.force ? { force: true } : {}),
+    }),
+  )
+}
+
 /** Cancel (not delete) an appointment, an absence or a work day. */
 export async function cancelAppointment(id: string) {
   const row = await api.updateAppointment(id, { status: 'cancelled' })

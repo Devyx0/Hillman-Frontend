@@ -14,6 +14,7 @@ import { ABSENCES, PROVIDER_LABEL, TODAY_DAY, agendaNowHour, busyBlocksFor, cale
 import { cn, formatHour } from '../../lib/utils'
 import { getLang, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
+import { useCalendarDrag } from './drag'
 
 export const DAY_ABBR = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
 export const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
@@ -120,13 +121,17 @@ function EventChip({ a, onClick, style, compact, showRep }: { a: CalEvent; onCli
   }
   const who = personOf(a)
   const address = addressOf(a)
+  const dnd = useCalendarDrag()
+  const draggable = !!dnd?.canDrag(a)
+  const moving = dnd?.drag?.id === a.id
   // The card shows who and where; the time is its place in the grid (and in the tooltip).
   return (
     <button
       onClick={onClick}
+      onPointerDown={draggable ? (e) => dnd!.begin(e, a, 'grid') : undefined}
       style={style}
       title={[formatHour(a.start), who, rep?.name, address].filter(Boolean).join(' · ')}
-      className={cn('absolute text-left rounded-md border-l-[3px] px-1.5 py-1 overflow-hidden hover:shadow-elevated hover:z-20 transition-shadow', showRep && 'pr-6', `bg-${rep?.color ?? 'data-9'} text-${rep?.color ?? 'data-9'}-ink border-${rep?.color ?? 'data-9'}-ink`)}
+      className={cn('absolute text-left rounded-md border-l-[3px] px-1.5 py-1 overflow-hidden hover:shadow-elevated hover:z-20 transition-shadow', showRep && 'pr-6', draggable && 'cursor-grab select-none [-webkit-touch-callout:none]', moving && 'opacity-40 pointer-events-none', `bg-${rep?.color ?? 'data-9'} text-${rep?.color ?? 'data-9'}-ink border-${rep?.color ?? 'data-9'}-ink`)}
     >
       <p className="text-2xs font-bold leading-tight truncate flex items-center gap-1">
         {a.aiBooked && <Sparkles className="w-2.5 h-2.5 shrink-0" aria-label={t("Réservé par l'agent IA")} />}
@@ -214,8 +219,11 @@ const inGrid = (a: { start: number; end: number }) => {
  * One day's column. With `maxLanes` (the week view, every rep in one column), a slot holding more appointments side by
  * side than that shows the first ones and a « +N » chip that opens the day (one column per rep).
  */
-function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore, showRep }: { evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean; maxLanes?: number; onMore?: () => void; showRep?: boolean }) {
+function DayColumn({ day, rep, evts, onOpen, today, dot = true, maxLanes, onMore, showRep }: { day: number; rep?: string; evts: CalEvent[]; onOpen: (a: CalEvent) => void; today?: boolean; dot?: boolean; maxLanes?: number; onMore?: () => void; showRep?: boolean }) {
   const HOUR_HEIGHT = useContext(HourHeight)
+  const drag = useCalendarDrag()?.drag
+  // Where the dragged card would land, when it is over this column.
+  const ghost = drag && drag.day === day && (!rep || drag.repId === rep) ? drag : null
   const now = useNowHour()
   const laid = layoutLanes(evts)
   const capped = (of: number) => !!maxLanes && !!onMore && of > maxLanes
@@ -223,7 +231,15 @@ function DayColumn({ evts, onOpen, today, dot = true, maxLanes, onMore, showRep 
   const hidden = new Map<number, CalEvent[]>()
   for (const x of laid) if (capped(x.of) && x.lane >= maxLanes! - 1) hidden.set(x.group, [...(hidden.get(x.group) ?? []), x.a])
   return (
-    <div className={cn('relative flex-1 min-w-0 border-l border-hairline grid-bg', today && 'bg-primary-wash/50')} style={{ height: (DAY_END - DAY_START) * HOUR_HEIGHT, backgroundSize: `100% ${HOUR_HEIGHT}px` }}>
+    <div data-cal-day={day} data-cal-rep={rep} className={cn('relative flex-1 min-w-0 border-l border-hairline grid-bg', today && 'bg-primary-wash/50')} style={{ height: (DAY_END - DAY_START) * HOUR_HEIGHT, backgroundSize: `100% ${HOUR_HEIGHT}px` }}>
+      {ghost && (
+        <div
+          className="absolute left-0.5 right-0.5 z-30 rounded-md border-2 border-dashed border-primary bg-primary-wash shadow-elevated pointer-events-none px-1.5 py-0.5 text-2xs font-bold text-primary-press tnum"
+          style={{ top: (ghost.start - DAY_START) * HOUR_HEIGHT + 1, height: Math.max(18, (ghost.end - ghost.start) * HOUR_HEIGHT - 3) }}
+        >
+          {formatHour(ghost.start)} – {formatHour(ghost.end)}
+        </div>
+      )}
       {laid.map(({ a, lane, of }) => {
         if (capped(of) && lane >= maxLanes! - 1) return null
         const shown = capped(of) ? maxLanes! : of
@@ -371,7 +387,7 @@ export function WeekView({ weekStart, evts, onOpen, showJobs, onOpenJob, onOpenD
           <HourHeight.Provider value={hour}>
             <HourGutter />
             {days.map((d) => (
-              <DayColumn key={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} showRep />
+              <DayColumn key={d} day={d} today={d === TODAY_INDEX} evts={inWeek.filter((e) => e.day === d)} onOpen={onOpen} maxLanes={WEEK_MAX_LANES} onMore={onOpenDay && (() => onOpenDay(d))} showRep />
             ))}
           </HourHeight.Provider>
         </div>
@@ -425,7 +441,7 @@ export function DayView({ day, evts, reps, onOpen, showJobs, onOpenJob }: ViewPr
             <HourHeight.Provider value={hour}>
               <HourGutter />
               {reps.map((id, i) => (
-                <DayColumn key={id} today={today} dot={i === 0} evts={evts.filter((e) => e.repId === id && e.day === day)} onOpen={onOpen} />
+                <DayColumn key={id} day={day} rep={id} today={today} dot={i === 0} evts={evts.filter((e) => e.repId === id && e.day === day)} onOpen={onOpen} />
               ))}
             </HourHeight.Provider>
           </div>
@@ -463,6 +479,7 @@ function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPi
   const indexOf = (d: number) => dayFromIso(`${y}-${pad2(m + 1)}-${pad2(d)}`)
   const perDay = new Map<number, CalEvent[]>()
   for (const e of evts) perDay.set(e.day, [...(perDay.get(e.day) ?? []), e])
+  const dnd = useCalendarDrag()
   return (
     <div className="p-4 lg:h-full">
       <div className="grid grid-cols-7 lg:grid-rows-[auto] lg:auto-rows-fr lg:h-full gap-px bg-hairline rounded-lg overflow-hidden">
@@ -480,7 +497,13 @@ function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPi
           const off = dayEvts.some((e) => e.kind === 'absence')
           const isToday = inMonth && idx === TODAY_INDEX
           return (
-            <button key={i} onClick={() => onPickDay(idx)} disabled={!inMonth} className={cn('bg-white min-h-[64px] sm:min-h-[84px] p-1.5 sm:p-2 text-left flex flex-col gap-1 hover:bg-primary-wash/40 disabled:bg-sand/40 disabled:hover:bg-sand/40', isToday && 'ring-2 ring-inset ring-primary')}>
+            <button
+              key={i}
+              onClick={() => onPickDay(idx)}
+              disabled={!inMonth}
+              data-month-day={inMonth ? idx : undefined}
+              className={cn('bg-white min-h-[64px] sm:min-h-[84px] p-1.5 sm:p-2 text-left flex flex-col gap-1 hover:bg-primary-wash/40 disabled:bg-sand/40 disabled:hover:bg-sand/40', isToday && 'ring-2 ring-inset ring-primary', inMonth && dnd?.drag?.day === idx && 'bg-primary-wash ring-2 ring-inset ring-primary')}
+            >
               <span className={cn('text-sm font-semibold tnum flex items-center gap-1', inMonth ? (isToday ? 'text-primary-press' : 'text-ink') : 'text-ink-faint')}>
                 {inMonth ? d : ''}
                 {inMonth && off && <Ban className="w-3 h-3 text-ink-mute" aria-label={t('Non dispo')} />}
@@ -494,8 +517,14 @@ function RealMonthView({ evts, onPickDay, offset = 0 }: { evts: CalEvent[]; onPi
                     .slice(0, 3)
                     .map((e) => {
                       const color = repById(e.repId)?.color ?? 'data-9'
+                      const draggable = !!dnd?.canDrag(e)
                       return (
-                        <span key={e.id} title={[formatHour(e.start), personOf(e), addressOf(e)].filter(Boolean).join(' · ')} className={cn('flex items-center gap-1 min-w-0 rounded px-1 py-0.5 text-2xs font-semibold', `bg-${color} text-${color}-ink`)}>
+                        <span
+                          key={e.id}
+                          onPointerDown={draggable ? (ev) => dnd!.begin(ev, e, 'month') : undefined}
+                          title={[formatHour(e.start), personOf(e), addressOf(e)].filter(Boolean).join(' · ')}
+                          className={cn('flex items-center gap-1 min-w-0 rounded px-1 py-0.5 text-2xs font-semibold', `bg-${color} text-${color}-ink`, draggable && 'cursor-grab select-none [-webkit-touch-callout:none]', dnd?.drag?.id === e.id && 'opacity-40')}
+                        >
                           <span className="truncate flex-1 min-w-0">{personOf(e) || t(e.title)}</span>
                           <RepAvatar id={e.repId} size="xs" className="w-4 h-4 text-[8px] bg-white/90 ring-1 ring-black/40 shrink-0 hidden sm:inline-flex" />
                         </span>
