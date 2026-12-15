@@ -82,7 +82,8 @@ export const intakeLead = (intakeKey: string, body: IntakeLeadBody) =>
 export const createQuote = (body: { company_id: Uuid; client_id: Uuid; work_type_id: Uuid; source_id: Uuid; assigned_user_id?: Uuid; work_summary?: string | null }) =>
   http.post<ApiQuote>('/quotes', body)
 export const listQuotes = (
-  q: { company?: Uuid; status?: QuoteStatus; rep?: Uuid; search?: string; from?: string; to?: string; opened?: boolean; cursor?: string; limit?: number } = {},
+  /** status: one status, or several separated by commas (to_call_back,reminder_email_sent). */
+  q: { company?: Uuid; status?: QuoteStatus | string; rep?: Uuid; search?: string; from?: string; to?: string; opened?: boolean; cursor?: string; limit?: number } = {},
 ) => http.get<Page<ApiQuoteListItem>>('/quotes', q)
 export const getQuote = (id: Uuid) => http.get<ApiQuote>(`/quotes/${enc(id)}`)
 export const updateQuote = (id: Uuid, body: UpdateQuoteBody) => http.patch<ApiQuote>(`/quotes/${enc(id)}`, body)

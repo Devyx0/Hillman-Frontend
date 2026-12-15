@@ -11,34 +11,58 @@ import { STATUS_FR } from '../api/mappers'
 import type { ApiPipelineSummary, QuoteStatus } from '../api/types'
 import { API_MODE } from '../api/config'
 import { REF } from './api-sync'
-import { useStore, type QuoteRecord } from './store'
+import type { QuoteRecord } from './store'
+import { useDataEdits } from './remote-list'
 
 type Query = { company?: string; rep?: string }
 
 const cache = new Map<string, ApiPipelineSummary>()
+/** When each summary was read, and at which edit count: a summary is read again after an edit or a minute. */
+const readAt = new Map<string, { at: number; edits: number }>()
+/** One request per query at a time, shared by every screen that asks. */
+const inflight = new Map<string, Promise<ApiPipelineSummary>>()
 const keyOf = (q: Query) => `${q.company ?? ''}|${q.rep ?? ''}`
+const FRESH_MS = 60_000
+
+function readSummary(key: string, query: Query, edits: number): Promise<ApiPipelineSummary> {
+  const known = inflight.get(key)
+  if (known) return known
+  const p = api.pipelineSummary(query).then(
+    (v) => {
+      cache.set(key, v)
+      readAt.set(key, { at: Date.now(), edits })
+      inflight.delete(key)
+      return v
+    },
+    (e) => {
+      inflight.delete(key)
+      throw e
+    },
+  )
+  inflight.set(key, p)
+  return p
+}
 
 /**
  * The summary for `query` (null: not wanted, or not loaded yet: callers count the list instead). Cached per query;
  * fetched again after the data changes (a status change, a new quote…), once the first download has finished.
  */
 export function usePipelineSummary(query: Query | null): ApiPipelineSummary | null {
-  const version = useStore()
+  // Read again after a change made on this device (a status change, a new quote…), not when pages of rows arrive.
+  const edits = useDataEdits()
   const key = query ? keyOf(query) : null
   const [data, setData] = useState<{ key: string; v: ApiPipelineSummary } | null>(() => (key && cache.has(key) ? { key, v: cache.get(key)! } : null))
-  const settled = REF.sync.state !== 'loading'
 
   useEffect(() => {
     if (!API_MODE || !query || !key) return
+    const last = readAt.get(key)
+    if (cache.has(key) && last && last.edits === edits && Date.now() - last.at < FRESH_MS) return
     let live = true
-    // A change made here (status, new quote) bumps the store version: read the counts again, shortly after.
+    // After an edit, shortly after (the server has saved it by then).
     const id = window.setTimeout(
       () =>
-        api.pipelineSummary(query).then(
-          (v) => {
-            cache.set(key, v)
-            if (live) setData({ key, v })
-          },
+        readSummary(key, query, edits).then(
+          (v) => live && setData({ key, v }),
           (e) => console.warn('Pipeline summary failed', e),
         ),
       cache.has(key) ? 600 : 0,
@@ -47,9 +71,8 @@ export function usePipelineSummary(query: Query | null): ApiPipelineSummary | nu
       live = false
       window.clearTimeout(id)
     }
-    // While the first download streams, the version changes every few seconds: wait for it to finish.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, settled ? version : -1])
+  }, [key, edits])
 
   if (!key) return null
   if (data?.key === key) return data.v

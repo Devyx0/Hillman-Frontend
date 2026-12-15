@@ -61,10 +61,14 @@ export const LEAD_STAGE_KEYS: { key: string; tone: Tone }[] = [
   { key: 'Contacté', tone: 'info' },
   { key: 'Qualifié', tone: 'info' },
   { key: 'RDV réservé', tone: 'good' },
-  { key: 'Converti', tone: 'good' },
+  { key: 'Soumission créée', tone: 'accent' },
+  { key: 'Soumission envoyée', tone: 'info' },
+  { key: 'Relance requise', tone: 'warn' },
+  { key: 'Signé (client)', tone: 'good' },
+  { key: 'Refusé', tone: 'critical' },
   { key: 'Non qualifié', tone: 'neutral' },
 ]
-/** Key of a lead's stage index (leadStage(): -1 = disqualified, 4 = converted). */
+/** Key of a lead's stage index (leadStage(): -1 = disqualified, 0–3 set by hand, 4–8 the quote stages). */
 export const leadStageKey = (stage: number) => (stage < 0 ? 'Non qualifié' : (LEAD_STAGE_KEYS[stage]?.key ?? 'Nouveau'))
 
 const rgb = (hex: string) => {

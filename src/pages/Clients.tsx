@@ -17,7 +17,11 @@ import { toast } from '../lib/toast'
 import { cn, normalize, num } from '../lib/utils'
 import { locale, t } from '../i18n'
 import { API_MODE } from '../api/config'
-import { REF, searchClients } from '../data/api-sync'
+import { companyUuid } from '../data/api-sync'
+import { clientTypeApi } from '../api/mappers'
+import { fetchAll, rowsOf, useRemoteList } from '../data/remote-list'
+import { ErrorState } from '../components/states'
+import { errorMessage } from '../api/http'
 
 const daysSince = (day: string) => Math.round((new Date(TODAY + 'T12:00').getTime() - new Date(day.slice(0, 10) + 'T12:00').getTime()) / 864e5)
 const mapsHref = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
@@ -98,25 +102,24 @@ export default function Clients() {
     setSelected(new Set())
   }, [scope])
 
-  // API mode: the list holds the first clients only; a search also asks the server and adds what it finds.
-  const [searching, setSearching] = useState(false)
+  // With the server: the clients for these filters, a page at a time (company, type and search are read by the server;
+  // city, language, e-mail and « Créé le » filter the rows read). Demo: every client, filtered here.
+  const [dq, setDq] = useState('')
   useEffect(() => {
-    if (!API_MODE || query.trim().length < 2) return
-    let live = true
-    const timer = window.setTimeout(() => {
-      setSearching(true)
-      searchClients(query.trim(), { company: scope !== 'all' ? scope : company !== 'Toutes' ? (company as CompanyId) : undefined })
-        .catch(() => undefined)
-        .finally(() => live && setSearching(false))
-    }, 300)
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [query, scope, company])
-
+    const id = window.setTimeout(() => setDq(query.trim()), 300)
+    return () => window.clearTimeout(id)
+  }, [query])
+  const serverQuery = API_MODE
+    ? {
+        company: companyUuid(scope !== 'all' ? scope : company !== 'Toutes' ? company : undefined),
+        type: type !== 'Tous' ? clientTypeApi(type) : undefined,
+        search: dq || undefined,
+      }
+    : null
+  const remote = useRemoteList('clients', serverQuery)
+  const searching = remote.busy && !remote.loading
   // Without `clients.viewAll` a rep sees only their clients (one of their quotes or leads, or created by them).
-  const visible = useMemo(() => CLIENTS.filter((c) => access.client(c)), [version, all]) // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = useMemo(() => (remote.enabled ? remote.rows : CLIENTS).filter((c) => access.client(c)), [version, all, remote.rows]) // eslint-disable-line react-hooks/exhaustive-deps
   const cities = useMemo(() => [...new Set(visible.map((c) => c.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [visible])
   const filterFields: FilterField[] = [
     { key: 'type', label: 'Type', all: 'Tous les types', options: ['Résidentiel', 'Commercial', 'Entrepreneur'].map((ty) => ({ value: ty, label: t(ty) })) },
@@ -126,10 +129,11 @@ export default function Clients() {
     { key: 'email', label: 'Courriel', all: 'Avec ou sans courriel', options: [{ value: 'yes', label: t('Avec courriel') }, { value: 'no', label: t('Sans courriel') }] },
     { key: 'created', label: 'Créé le', all: 'En tout temps', options: [{ value: '30', label: t('30 derniers jours') }, { value: '90', label: t('90 derniers jours') }, { value: '365', label: t('12 derniers mois') }, { value: 'old', label: t('Plus d’un an') }] },
   ]
-  const rows = useMemo(() => {
+  /** The filters and sort of the page applied to `source` (the rows read, or every row for the export). */
+  const rowsFor = (source: typeof visible) => {
     const q = normalize(query.trim())
     const digits = query.replace(/\D/g, '')
-    const list = visible
+    const list = source
       .map((c) => ({ c, served: companiesServing(c) }))
       .filter((r) => {
         if ((scope !== 'all' && !r.served.includes(scope)) || (company !== 'Toutes' && !r.served.includes(company as CompanyId)) || (type !== 'Tous' && r.c.type !== type)) return false
@@ -141,7 +145,7 @@ export default function Clients() {
           const age = created ? daysSince(created) : Infinity
           if (filters.created === 'old' ? age <= 365 : age > Number(filters.created)) return false
         }
-        if (q) {
+        if (q && !remote.enabled) {
           const hay = normalize(`${fullName(r.c)} ${r.c.company ?? ''} ${r.c.email} ${r.c.no} ${r.c.street} ${r.c.city} ${r.c.postal}`)
           const phones = (r.c.phone + (r.c.mobile ?? '')).replace(/\D/g, '')
           if (!hay.includes(q) && !(digits.length >= 3 && phones.includes(digits))) return false
@@ -167,7 +171,8 @@ export default function Clients() {
       if (!x !== !y) return x ? -1 : 1
       return dir * x.localeCompare(y, locale(), { numeric: true, sensitivity: 'base' })
     })
-  }, [visible, query, scope, company, type, filters, sort])
+  }
+  const rows = useMemo(() => rowsFor(visible), [visible, query, scope, company, type, filters, sort, remote.enabled]) // eslint-disable-line react-hooks/exhaustive-deps
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DESC_FIRST.includes(key) ? 'desc' : 'asc' }))
   const sortHead = (key: SortKey, label: string, className?: string) => (
     <th className={cn('th', className)} aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
@@ -178,7 +183,24 @@ export default function Clients() {
     </th>
   )
   // Pages of 25 (back to the first page when the filters change).
-  const { items: pageRows, pager } = usePagination(rows, `${query}|${JSON.stringify(filters)}|${scope}|${sort?.key}|${sort?.dir}`)
+  const { items: pageRows, pager } = usePagination(rows, `${query}|${JSON.stringify(filters)}|${scope}|${sort?.key}|${sort?.dir}`, { remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore } : undefined })
+  // Export: with the server, every client of the list (read now, 200 a page), through the same filters.
+  const [exporting, setExporting] = useState(false)
+  const exportAll = async () => {
+    if (!remote.enabled || !serverQuery || !remote.hasMore) return exportCsv(rows)
+    setExporting(true)
+    try {
+      const ids = new Set(await fetchAll('clients', serverQuery))
+      // Read into the cache: the same filters now see every row.
+      const all = rowsOf('clients', [...ids]).filter((c) => access.client(c))
+      const keep = new Set(all.map((c) => c.id))
+      exportCsv(rowsFor(all).filter((r) => keep.has(r.c.id)))
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setExporting(false)
+    }
+  }
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.c.id))
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -196,7 +218,7 @@ export default function Clients() {
         actions={
           <>
             {can('clients.export') && (
-              <button onClick={() => exportCsv(rows)} disabled={!rows.length} className="btn btn-sm btn-secondary">
+              <button onClick={() => void exportAll()} disabled={!rows.length || exporting} className="btn btn-sm btn-secondary">
                 <Download className="w-4 h-4" />
                 {t('Exporter')}
               </button>
@@ -253,7 +275,8 @@ export default function Clients() {
         </div>
       )}
       <div className="@container bg-white rounded-xl shadow-card overflow-hidden">
-        {loading && <SkeletonRows rows={8} />}
+        {remote.error && <ErrorState title={t('Impossible de charger les clients')} onRetry={remote.retry} />}
+        {(loading || remote.loading) && <SkeletonRows rows={8} />}
         {/* Phones and tablets: one card per client — name and date, phone, e-mail, address, then companies and activity. */}
         {/* Two columns once the card is 42rem wide (iPad mini portrait, or 1024–1279 beside the sidebar; not at 768–1023). Lines drawn per card; the last row's bottom line is clipped by the card. */}
         <ul className={cn('xl:hidden divide-y divide-hairline @2xl:divide-y-0 max-xl:@2xl:grid @2xl:grid-cols-2 @2xl:-mb-px', loading && 'hidden')}>
@@ -420,7 +443,7 @@ export default function Clients() {
             </tbody>
           </table>
         </div>
-        <Pagination {...pager} className={cn(loading && 'hidden')} more={API_MODE && REF.truncated.clients && !query.trim()} extra={searching && <LoaderCircle className="w-3 h-3 animate-spin" />} />
+        <Pagination {...pager} className={cn(loading && 'hidden')} extra={searching && <LoaderCircle className="w-3 h-3 animate-spin" />} />
       </div>
     </Page>
   )

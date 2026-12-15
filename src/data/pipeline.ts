@@ -1,137 +1,112 @@
-import { LEADS, QUOTES, clientById, fullName, type CompanyId } from './mock'
-import type { QuoteRecord } from './store'
+import { LEADS, QUOTES, type CompanyId } from './mock'
+import { QUOTE_STAGE, leadStage } from './leads'
+import type { LeadStage } from '../api/types'
 import { API_MODE } from '../api/config'
 
 const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 864e5)) : 0)
 
-export type PipelineColumnId = 'lead' | 'visite' | 'soumission' | 'suivi' | 'signe' | 'annee' | 'refuse'
+/** The board's columns are the lead stages (GET /pipeline/summary counts them under the same names). */
+export type PipelineColumnId = LeadStage
 
-interface PipelineColumn {
+export interface PipelineColumn {
   id: PipelineColumnId
-  label: string
+  /** The lead status shown (its name and colour can be changed in Paramètres → Statuts). */
+  key: string
   hint: string
-  prob: number
+  /** Set by hand: a card can be dropped here. The quote stages follow the lead's quotes (set by the server). */
+  manual: boolean
+  /** Folded away until « Afficher » (closed leads). */
+  foldable?: boolean
 }
 
-/** Kanban columns (mockup: `zo`). */
+/** Kanban columns: every lead stage, in funnel order (the same order as leadStage(); « Non qualifié » last). */
 export const PIPELINE_COLUMNS: PipelineColumn[] = [
-  { id: 'lead', label: 'Nouveau lead', hint: 'Leads à qualifier', prob: 10 },
-  { id: 'visite', label: 'Visite planifiée', hint: 'Estimation au calendrier', prob: 25 },
-  { id: 'soumission', label: 'En soumission', hint: 'Envoyée au client', prob: 40 },
-  { id: 'suivi', label: 'Suivi', hint: 'À rappeler · Rappel envoyé', prob: 35 },
-  { id: 'signe', label: 'Signé', hint: 'Prêt pour la planification', prob: 100 },
-  { id: 'annee', label: 'Année prochaine', hint: 'Réactivation au printemps', prob: 15 },
-  { id: 'refuse', label: 'Refusé', hint: 'Avec raison du refus', prob: 0 },
+  { id: 'new', key: 'Nouveau', hint: 'Demande reçue, pas encore contacté', manual: true },
+  { id: 'contacted', key: 'Contacté', hint: 'Premier contact fait', manual: true },
+  { id: 'qualified', key: 'Qualifié', hint: 'Projet et budget confirmés', manual: true },
+  { id: 'appointment_booked', key: 'RDV réservé', hint: 'Estimation au calendrier', manual: true },
+  { id: 'quote_created', key: 'Soumission créée', hint: 'Pas encore envoyée au client', manual: false },
+  { id: 'quote_sent', key: 'Soumission envoyée', hint: 'En attente de la réponse du client', manual: false },
+  { id: 'follow_up_required', key: 'Relance requise', hint: 'À rappeler · rappel courriel en erreur', manual: false },
+  { id: 'signed', key: 'Signé (client)', hint: 'Le lead est devenu client', manual: false },
+  { id: 'refused', key: 'Refusé', hint: 'Toutes ses soumissions sont refusées', manual: false, foldable: true },
+  { id: 'disqualified', key: 'Non qualifié', hint: 'Hors du suivi', manual: true, foldable: true },
 ]
+/** leadStage() index → column (-1: « Non qualifié »). */
+const columnAt = (stage: number): PipelineColumnId => (stage < 0 ? 'disqualified' : PIPELINE_COLUMNS[stage].id)
+/** The stage (column id) of a lead. */
+export const leadColumn = (lead: Parameters<typeof leadStage>[0]) => columnAt(leadStage(lead))
+export const columnById = (id: PipelineColumnId) => PIPELINE_COLUMNS.find((c) => c.id === id)!
 
-/** Quote status → column (mockup: `q3`). */
-const STATUS_COLUMN: Record<string, PipelineColumnId> = {
-  'En soumission': 'soumission',
-  'En cours': 'soumission',
-  'À rappeler': 'suivi',
-  'Rappel courriel envoyé': 'suivi',
-  'Client va nous rappeler': 'suivi',
-  'Erreur du rappel courriel': 'suivi',
-  Signé: 'signe',
-  'À rappeler (année prochaine)': 'annee',
-  Refusé: 'refuse',
+/** Quote statuses that close a quote (no longer open). */
+const SIGNED = ['Signé', 'Terminé', 'Payé']
+
+export interface Deal {
+  id: string
+  name: string
+  company: CompanyId
+  /** The lead's quotes that count for its column (signed ones once signed, refused ones once refused, else the open ones). */
+  amount: number
+  /** Their numbers, shown on the card. */
+  quoteNos: string[]
+  repId: string
+  /** Days since the lead came in. */
+  days: number
+  col: PipelineColumnId
+  work: string
+  ai?: boolean
 }
 
-/** Column a quote status belongs to (undefined: not on the board, e.g. Payé, Terminé). */
-export const columnForStatus = (status: string): PipelineColumnId | undefined => STATUS_COLUMN[status]
-
-/** Columns a quote card can be dropped in (lead / visit columns are for leads only). */
-export const QUOTE_COLUMNS: PipelineColumnId[] = ['soumission', 'suivi', 'signe', 'annee', 'refuse']
-
-/** Column → status label applied when a card is moved there (mockup: `O3`). */
-export const COLUMN_STATUS: Record<PipelineColumnId, string> = {
-  lead: 'Nouveau lead',
-  visite: 'Visite planifiée',
-  soumission: 'En soumission',
-  suivi: 'À rappeler',
-  signe: 'Signé',
-  annee: 'À rappeler (année prochaine)',
-  refuse: 'Refusé',
+/**
+ * One card per lead (no quote cards). Call it on every store change (`useStore`). With the server, `leads` are the
+ * cards the board read (a page per column), and cards carry no quote amounts: the quote list does not say which lead a
+ * quote came from, and reading every quote for that is what the board no longer does (the header totals come from
+ * GET /pipeline/summary instead).
+ */
+export function buildDeals(leads: typeof LEADS = LEADS): Deal[] {
+  // The lead's quotes. The quote list does not say which lead a quote came from (no lead_id there), so a lead with a
+  // client takes that client's quotes dated on or after the lead came in; a quote that knows its lead goes to it.
+  const byLead = new Map<string, typeof QUOTES>()
+  const byClient = new Map<string, typeof QUOTES>()
+  const add = (map: Map<string, typeof QUOTES>, key: string, q: (typeof QUOTES)[number]) => {
+    const list = map.get(key) ?? []
+    list.push(q)
+    map.set(key, list)
+  }
+  for (const q of API_MODE ? [] : QUOTES) {
+    const lead = (q as { leadId?: string }).leadId ?? LEADS.find((l) => (l as { quoteId?: string }).quoteId === q.id)?.id
+    if (lead) add(byLead, lead, q)
+    else if (q.clientId) add(byClient, q.clientId, q)
+  }
+  const quotesOf = (l: (typeof LEADS)[number]) => {
+    const own = byLead.get(l.id) ?? []
+    const since = (l.receivedAt ?? '').slice(0, 10)
+    const clientId = (l as { clientId?: string }).clientId
+    const client = clientId ? (byClient.get(clientId) ?? []).filter((q) => q.company === l.company && (!since || q.date >= since)) : []
+    return [...own, ...client]
+  }
+  return leads.map((l, i) => {
+    const col = columnAt(leadStage(l))
+    const quotes = (!API_MODE && leadStage(l) >= QUOTE_STAGE ? quotesOf(l) : []).filter((q) =>
+      col === 'signed' ? SIGNED.includes(q.status) : col === 'refused' ? q.status === 'Refusé' : !SIGNED.includes(q.status) && q.status !== 'Refusé',
+    )
+    return {
+      id: l.id,
+      name: l.name,
+      company: l.company,
+      amount: quotes.reduce((n, q) => n + q.amount, 0),
+      quoteNos: quotes.map((q) => q.no),
+      repId: l.repId ?? (API_MODE ? '' : DEFAULT_REP[l.company]),
+      days: API_MODE ? daysSince(l.receivedAt) : i < 4 ? 0 : 1 + (i % 3),
+      col,
+      work: API_MODE ? l.message : l.aiSummary.split('·')[0].trim(),
+      ai: l.channel === 'Agent IA',
+    }
+  })
 }
 
 /** Default rep per company (mockup: `_3`). */
 const DEFAULT_REP: Record<CompanyId, string> = { toit: 'jph', sg: 'plc', reno: 'pau' }
-/** Estimated deal size for a lead per company (mockup: `B3`). */
-const LEAD_ESTIMATE: Record<CompanyId, number> = { toit: 16500, sg: 2100, reno: 45000 }
-
-export interface Deal {
-  id: string
-  quoteId?: string
-  no: string
-  name: string
-  company: CompanyId
-  amount: number
-  repId: string
-  days: number
-  views: number
-  prob: number
-  col: PipelineColumnId
-  work: string
-  ai?: boolean
-  statusLabel: string
-  month: number
-  /** Refusal reason (refused quotes). */
-  reason?: string
-  /** Automatic follow-ups paused on this quote. */
-  paused?: boolean
-}
-
-/** Builds pipeline cards from leads + quotes (mockup: `L3`). Call it on every store change (`useStore`). */
-export function buildDeals(): Deal[] {
-  const deals: Deal[] = []
-  LEADS.filter((l) => l.status !== 'Non qualifié' && l.status !== 'Converti').forEach((l, i) =>
-    deals.push({
-      id: l.id,
-      no: 'Lead',
-      name: l.name,
-      company: l.company,
-      // API mode: a lead has no amount yet (no invented estimate), and its age is real.
-      amount: API_MODE ? 0 : LEAD_ESTIMATE[l.company],
-      repId: l.repId ?? (API_MODE ? '' : DEFAULT_REP[l.company]),
-      days: API_MODE ? daysSince(l.receivedAt) : i < 4 ? 0 : 1 + (i % 3),
-      views: 0,
-      prob: Math.round(l.score / 6),
-      col: l.status === 'RDV réservé' ? 'visite' : 'lead',
-      work: API_MODE ? l.message : l.aiSummary.split('·')[0].trim(),
-      ai: l.channel === 'Agent IA' || l.status === 'RDV réservé',
-      statusLabel: l.status,
-      month: 10,
-    }),
-  )
-  QUOTES.forEach((q, i) => {
-    const col = STATUS_COLUMN[q.status]
-    if (!col) return
-    const base = PIPELINE_COLUMNS.find((c) => c.id === col)!.prob
-    const prob = col === 'signe' ? 100 : col === 'refuse' ? 0 : Math.min(94, base + q.views * 9 + (q.hot ? 12 : 0) - Math.floor(q.daysInStatus / 4) * 3)
-    deals.push({
-      id: q.id,
-      quoteId: q.id,
-      no: q.no,
-      name: (() => {
-        const c = clientById(q.clientId)
-        return c ? (API_MODE ? (c.company ?? fullName(c)) : fullName(c)) : '—'
-      })(),
-      company: q.company,
-      amount: q.amount,
-      repId: q.repId,
-      days: q.daysInStatus,
-      views: q.views,
-      prob: Math.max(4, prob),
-      col,
-      work: q.workType,
-      statusLabel: q.status,
-      month: 10 + (i % 3),
-      reason: (q as QuoteRecord).refusalReason,
-      paused: (q as QuoteRecord).followUpPaused,
-    })
-  })
-  return deals
-}
 
 export type AmountRange = 'all' | 'lt2' | '2-10' | '10-25' | 'gt25'
 

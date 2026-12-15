@@ -73,7 +73,11 @@ export const STAGE_FR: Record<LeadStage, string> = {
   contacted: 'Contacté',
   qualified: 'Qualifié',
   appointment_booked: 'RDV réservé',
-  converted: 'Converti',
+  quote_created: 'Soumission créée',
+  quote_sent: 'Soumission envoyée',
+  follow_up_required: 'Relance requise',
+  signed: 'Signé (client)',
+  refused: 'Refusé',
   disqualified: 'Non qualifié',
 }
 const STAGE_API: Record<string, ManualLeadStage> = {
@@ -85,7 +89,7 @@ const STAGE_API: Record<string, ManualLeadStage> = {
   'RDV réservé': 'appointment_booked',
   'Non qualifié': 'disqualified',
 }
-/** UI lead status → stage settable by hand (undefined for "Converti", reserved to the conversion). */
+/** UI lead status → stage settable by hand (undefined for the quote stages, which follow the lead's quotes). */
 export const stageApi = (fr: string): ManualLeadStage | undefined => STAGE_API[fr]
 
 // ── Client types ─────────────────────────────────────────────────────────────

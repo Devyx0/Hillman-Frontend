@@ -20,7 +20,8 @@ import { isLegacyQuote, removeQuotes, request, setFollowUpPaused, useStore, type
 import { t } from '../i18n'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
-import { PICKABLE_STATUSES } from '../api/mappers'
+import { PICKABLE_STATUSES, STATUS_API } from '../api/mappers'
+import { fetchAll, rowsOf, useRemoteList, type ListQuery } from '../data/remote-list'
 import { deleteQuotes, updateQuote } from '../data/actions'
 import { cacheQuote, companyUuid, roleIn } from '../data/api-sync'
 import * as api from '../api/endpoints'
@@ -37,6 +38,15 @@ type SortKey = 'no' | 'date' | 'client' | 'amount' | 'margin' | 'status' | 'view
 type Dir = 'asc' | 'desc'
 
 const PENDING = ['En soumission', 'À rappeler', 'Rappel courriel envoyé', 'Client va nous rappeler', 'En cours']
+
+/** Statuses a tab asks the server for (undefined: any). */
+const VIEW_STATUSES: Partial<Record<View, string[]>> = {
+  callback: ['À rappeler', 'Rappel courriel envoyé'],
+  opened: ['En soumission', 'À rappeler', 'Rappel courriel envoyé', 'Client va nous rappeler'],
+  signed: ['Signé'],
+}
+/** UI statuses → the server's (« En cours » is also the status of quotes never set: none). */
+const apiStatuses = (names: string[]) => [...new Set(names.flatMap((n) => (n === 'En cours' ? ['in_progress', 'none'] : STATUS_API[n] ? [STATUS_API[n]] : [])))]
 
 const VIEWS: { value: View; label: string; test: (q: Q, me?: string) => boolean }[] = [
   { value: 'all', label: 'Toutes', test: () => true },
@@ -153,11 +163,31 @@ export default function Quotes() {
     }
   }, [filterKey, attempt, forceError])
 
+  // With the server: the quotes of this tab and these filters, a page at a time (status, company, rep, period and
+  // search are read by the server; « Source » filters the rows read). Demo: every quote, filtered here.
+  const serverQuery = useMemo((): ListQuery | null => {
+    if (!API_MODE) return null
+    const tab = VIEW_STATUSES[view]
+    const picked = statuses.length ? (tab ? statuses.filter((x) => tab.includes(x)) : statuses) : tab
+    if (picked && !picked.length) return null
+    const from = period === 'all' ? undefined : new Date(new Date(TODAY + 'T12:00').getTime() - Number(period) * 864e5).toLocaleDateString('en-CA')
+    const co = scope === 'all' ? (company !== 'all' ? company : undefined) : scope
+    return {
+      company: co ? companyUuid(co) : undefined,
+      rep: view === 'mine' ? me : rep !== 'all' ? rep : undefined,
+      status: picked ? apiStatuses(picked).join(',') : undefined,
+      opened: view === 'opened' || undefined,
+      from,
+      search: dq.trim() || undefined,
+    }
+  }, [view, statuses, period, company, scope, rep, me, dq]) // eslint-disable-line react-hooks/exhaustive-deps
+  const remote = useRemoteList('quotes', serverQuery)
+  const emptyQuery = API_MODE && !serverQuery
   const scoped = useMemo(
     // Without `quotes.viewAll` a rep sees only their own quotes (always within their companies).
-    () => (QUOTES as Q[]).filter((q) => inScope(scope, q.company) && access.quote(q)),
+    () => (emptyQuery ? [] : ((remote.enabled ? remote.rows : QUOTES) as Q[])).filter((q) => inScope(scope, q.company) && access.quote(q)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, scope, myCompanies, viewAll, me],
+    [version, scope, myCompanies, viewAll, me, remote.rows, emptyQuery],
   )
   const group = scope === 'all'
   const views = VIEWS.filter((v) => v.value !== 'mine' || viewAll)
@@ -189,7 +219,7 @@ export default function Quotes() {
           (period !== 'all' && (new Date(TODAY).getTime() - new Date(x.date).getTime()) / 864e5 > Number(period))
         )
           return false
-        if (q) {
+        if (q && !remote.enabled) {
           const c = clientById(x.clientId)
           const haystack = fold(`${x.no} ${c ? fullName(c) : ''} ${c?.company ?? ''} ${c?.no ?? ''} ${c?.street ?? ''} ${c?.city ?? x.city} ${c?.postal ?? ''} ${x.workType} ${c?.phone ?? ''} ${c?.mobile ?? ''} ${c?.email ?? ''} ${internalNote(x)}`)
           const digits = q.replace(/\D/g, '')
@@ -199,10 +229,9 @@ export default function Quotes() {
         return true
       })
       .sort((a, b) => sign * cmp[order.key](a, b) || b.no.localeCompare(a.no))
-  }, [scoped, view, dq, statuses, company, rep, source, period, sort, group, me])
+  }, [scoped, view, dq, statuses, company, rep, source, period, sort, group, me, remote.enabled])
 
   // Pagination: back to page 1 whenever filters or sort change.
-  const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`)
 
   // Counts and amounts by status from GET /pipeline/summary (final at once, instead of counting the list while it
   // downloads). The server leaves out imported quotes older than a year; this page lists them, so the ones in the
@@ -221,6 +250,17 @@ export default function Quotes() {
   }, [summary, mineSummary, scoped, me])
   /** « … » until the summary arrives, while the list is still downloading (its own counts would be partial). */
   const waiting = summaryPending(true, summary)
+  const listTotal = (): number | undefined => {
+    // The summary counts a tab's statuses whatever the period; only without other filters is it this list's total.
+    if (!totals || statuses.length || source !== 'all' || dq || period !== 'all' || (group && company !== 'all') || rep !== 'all') return undefined
+    if (view === 'all') return totals.all.count()
+    if (view === 'signed') return totals.all.count(['Signé'])
+    if (view === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
+    return undefined
+  }
+  const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`, {
+    remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore, total: listTotal() } : undefined,
+  })
   /** A tab's count: the summary's for the status-based tabs, else the list's. */
   const viewCount = (v: (typeof VIEWS)[number]): number | string => {
     if (waiting && v.value !== 'opened') return '…'
@@ -230,6 +270,8 @@ export default function Quotes() {
       if (v.value === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
       if (v.value === 'mine' && totals.mine) return totals.mine.count()
     }
+    // With the server, a tab the summary does not count shows no number (the rows read are only part of it).
+    if (remote.enabled) return ''
     return scoped.filter((q) => v.test(q, me)).length
   }
 
@@ -239,7 +281,12 @@ export default function Quotes() {
   const signRate = totals
     ? totals.all.count() ? (totals.all.count(['Signé', 'Payé', 'Terminé']) / totals.all.count()) * 100 : 0
     : scoped.length ? (closed.filter((q) => q.status !== 'Refusé').length / scoped.length) * 100 : 0
-  const openedNoReply = pending.filter((q) => q.views > 0).length
+  const openedList = useRemoteList(
+    'quotes',
+    API_MODE ? { company: scope !== 'all' ? companyUuid(scope) : undefined, rep: viewAll ? undefined : me, opened: true, status: apiStatuses(PENDING).join(',') } : null,
+    { limit: 200 },
+  )
+  const openedNoReply: number | string = openedList.enabled ? (openedList.loading ? '…' : openedList.rows.length + (openedList.hasMore ? '+' : '')) : pending.filter((q) => q.views > 0).length
   // API mode: only quotes whose margin the server sent (admin / coordination of their company).
   const withCost = API_MODE ? scoped.filter((q) => q.marginPct != null) : scoped
   const costAmount = withCost.reduce((n, q) => n + q.amount, 0)
@@ -319,6 +366,23 @@ export default function Quotes() {
     setQuery('')
     setDq('')
   }
+  // Export: with the server, every quote of the list (read now, 200 a page), with the same filters and order.
+  const [exporting, setExporting] = useState(false)
+  const exportAll = async () => {
+    if (!remote.enabled || !serverQuery || !remote.hasMore) return exportCsv(results, costs)
+    setExporting(true)
+    try {
+      const all = rowsOf('quotes', await fetchAll('quotes', serverQuery)) as Q[]
+      const shown = new Set(results.map((q) => q.id))
+      const loaded = new Set(scoped.map((q) => q.id))
+      // The rows read before were filtered here (source…): the others go through the same filters.
+      exportCsv(all.filter((q) => shown.has(q.id) || (!loaded.has(q.id) && (source === 'all' || q.source === source) && access.quote(q))), costs)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setExporting(false)
+    }
+  }
   const filtered = statuses.length || company !== 'all' || rep !== 'all' || source !== 'all' || period !== '90' || query
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }))
   const deleteSelected = async () => {
@@ -374,7 +438,7 @@ export default function Quotes() {
         title={viewAll ? t('Soumissions') : t('Vos soumissions')}
         actions={
           <>
-            <button className="btn btn-sm btn-secondary" disabled={!results.length} onClick={() => exportCsv(results, costs)}>
+            <button className="btn btn-sm btn-secondary" disabled={!results.length || exporting} onClick={() => void exportAll()}>
               <Download className="w-4 h-4" />
               {t('Exporter')}
             </button>
@@ -390,7 +454,7 @@ export default function Quotes() {
       <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
         <Stat iconSide icon={Hourglass} label={t('En attente')} value={waiting ? '…' : moneyShort(pendingAmount)} />
         <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} />
-        <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={num(openedNoReply)} />
+        <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={typeof openedNoReply === 'number' ? num(openedNoReply) : openedNoReply} />
         {costs && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>
       {/* One line: views, search, filters (status, company, rep, source, period in one panel). */}
@@ -540,13 +604,13 @@ export default function Quotes() {
           </div>
         ) : (
           <div className="px-4 py-2.5 border-b border-hairline flex flex-wrap items-center gap-3 text-xs text-ink-mute">
-            <span className="tnum">{load === 'ready' ? t(results.length > 1 ? '{n} résultats' : '{n} résultat', { n: num(results.length) }) : t('Chargement…')}</span>
+            <span className="tnum">{load === 'ready' && !remote.loading ? (pager.total || results.length) > 1 ? t('{n} résultats', { n: num(pager.total || results.length) + (pager.more ? '+' : '') }) : t('{n} résultat', { n: num(results.length) }) : t('Chargement…')}</span>
           </div>
         )}
-        {load === 'loading' ? (
+        {load === 'loading' || remote.loading ? (
           <SkeletonRows rows={8} />
-        ) : load === 'error' ? (
-          <ErrorState title={t('Impossible de charger les soumissions')} onRetry={() => setAttempt((a) => a + 1)} />
+        ) : load === 'error' || remote.error ? (
+          <ErrorState title={t('Impossible de charger les soumissions')} onRetry={() => (remote.error ? remote.retry() : setAttempt((a) => a + 1))} />
         ) : results.length === 0 ? (
           <Empty icon={FileSearch} title={scoped.length ? t('Aucune soumission ne correspond') : t('Aucune soumission pour le moment')}>
             {scoped.length ? (

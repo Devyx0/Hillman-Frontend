@@ -8,8 +8,11 @@ import { useAccess } from '../auth/access'
 import { ACCOUNTS, ROLE_LABELS, type Account, type Permission } from '../auth/permissions'
 import { setViewAsOrigin, viewAsOrigin } from '../auth/session'
 import { useStore } from '../data/store'
+import { leadStage } from '../data/leads'
 import { REF, companyUuid, retrySync } from '../data/api-sync'
 import { useUnreadConversations } from '../data/conversations-api'
+import { usePipelineSummary } from '../data/pipeline-summary'
+import { useRemoteList } from '../data/remote-list'
 import { API_MODE } from '../api/config'
 import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId, ALL_COMPANIES } from '../data/mock'
 import { t } from '../i18n'
@@ -58,10 +61,16 @@ function NavItem({ item, sub }: { item: NavEntry; sub?: boolean }) {
   const visible = (company: string) => scope === 'all' || scope === company
   // API mode: unread messages from GET /conversations?unread=true (re-read on each route change and every 60 s).
   const apiUnread = useUnreadConversations(scope === 'all' ? undefined : companyUuid(scope), location.pathname, API_MODE && item.href === '/conversations')
-  // Badges count only what the user may open (their own leads / threads without the "all" permissions).
+  // Badges count only what the user may open (their own leads / threads without the "all" permissions). With the server,
+  // the leads still to work (new, contacted, qualified) come from GET /pipeline/summary (it counts what the user sees).
+  const leadSummary = usePipelineSummary(API_MODE && item.href === '/leads' ? { company: scope === 'all' ? undefined : companyUuid(scope) } : null)
   const count =
     item.href === '/leads'
-      ? LEADS.filter((l) => visible(l.company) && access.lead(l) && l.status !== 'Non qualifié' && l.status !== 'RDV réservé' && l.status !== 'Converti').length
+      ? API_MODE
+        ? leadSummary
+          ? leadSummary.leads.new + leadSummary.leads.contacted + leadSummary.leads.qualified
+          : undefined
+        : LEADS.filter((l) => visible(l.company) && access.lead(l) && leadStage(l) >= 0 && leadStage(l) < 3).length
       : item.href === '/conversations'
         ? API_MODE
           ? apiUnread
@@ -143,7 +152,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink truncate">{c.name}</span>
                     <span className="block text-2xs text-ink-mute tnum">
-                      {t('{n} soumissions ouvertes', { n: openQuotes(c.id) })} · {c.phone}
+                      {API_MODE ? <OpenQuoteCount id={c.id} /> : t('{n} soumissions ouvertes', { n: openQuotes(c.id) })} · {c.phone}
                     </span>
                   </span>
                   {scope === c.id && <Check className="w-4 h-4 text-primary-press shrink-0" />}
@@ -208,6 +217,13 @@ function NewMenu() {
   )
 }
 
+/** With the server: a company's open quotes (in quote, to call back, reminder sent), from GET /pipeline/summary. */
+function OpenQuoteCount({ id }: { id: CompanyId }) {
+  const sum = usePipelineSummary({ company: companyUuid(id) })
+  const n = sum ? (['in_quote', 'to_call_back', 'reminder_email_sent'] as const).reduce((m, st) => m + (sum.quotes[st]?.count ?? 0), 0) : '…'
+  return <>{t('{n} soumissions ouvertes', { n })}</>
+}
+
 function CommandPalette() {
   const { paletteOpen, setPaletteOpen, scope } = useApp()
   const access = useAccess()
@@ -217,15 +233,29 @@ function CommandPalette() {
   useEffect(() => {
     if (!paletteOpen) setQuery('')
   }, [paletteOpen])
+  // With the server: from 2 characters, the server searches quotes and clients (5 of each); before that, the ones
+  // already read on this device. Demo: the data in memory.
+  const [dq, setDq] = useState('')
+  useEffect(() => {
+    const id = window.setTimeout(() => setDq(query.trim()), 250)
+    return () => window.clearTimeout(id)
+  }, [query])
+  const company = scope === 'all' ? undefined : companyUuid(scope)
+  const ask = API_MODE && paletteOpen && dq.length >= 2
+  const remoteQuotes = useRemoteList('quotes', ask ? { search: dq, company } : null, { limit: 5 })
+  const remoteClients = useRemoteList('clients', ask ? { search: dq, company } : null, { limit: 5 })
   const results = (() => {
     const q = normalize(query.trim())
     // Scope first; without the "all" permissions a rep only finds their own quotes and clients.
-    const allowed = QUOTES.filter((x) => inScope(scope, x.company) && access.quote(x))
-    const quotes = allowed.filter((x) => !q || normalize(`${x.no} ${fullName(clientById(x.clientId)!)} ${x.city} ${x.workType}`).includes(q)).slice(0, 5)
+    const allowed = (remoteQuotes.enabled ? remoteQuotes.rows : QUOTES).filter((x) => inScope(scope, x.company) && access.quote(x))
+    const quotes = allowed.filter((x) => remoteQuotes.enabled || !q || normalize(`${x.no} ${fullName(clientById(x.clientId)!)} ${x.city} ${x.workType}`).includes(q)).slice(0, 5)
     const inScopeClient = (c: (typeof CLIENTS)[number]) => scope === 'all' || (API_MODE ? c.companyId === scope : c.company === scope || QUOTES.some((x) => x.clientId === c.id && x.company === scope))
-    const clients = CLIENTS.filter((c) => inScopeClient(c) && access.client(c) && (!q || normalize(`${fullName(c)} ${c.phone} ${c.mobile ?? ''} ${c.street} ${c.city} ${c.email}`).includes(q))).slice(0, 5)
+    const clients = (remoteClients.enabled ? remoteClients.rows : CLIENTS)
+      .filter((c) => inScopeClient(c) && access.client(c) && (remoteClients.enabled || !q || normalize(`${fullName(c)} ${c.phone} ${c.mobile ?? ''} ${c.street} ${c.city} ${c.email}`).includes(q)))
+      .slice(0, 5)
     return { quotes, clients }
   })()
+  const searching = remoteQuotes.busy || remoteClients.busy || (API_MODE && query.trim().length >= 2 && query.trim() !== dq)
   if (!paletteOpen) return null
   const go = (to: string) => {
     setPaletteOpen(false)
@@ -238,6 +268,7 @@ function CommandPalette() {
         <div className="flex items-center gap-3 px-4 h-14 border-b border-hairline">
           <Search className="w-4 h-4 text-ink-mute" />
           <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Nom, téléphone, adresse, no de soumission…')} className="flex-1 text-md outline-none placeholder:text-ink-faint" aria-label={t('Recherche globale')} />
+          {searching && <LoaderCircle className="w-4 h-4 text-ink-mute animate-spin" />}
           <kbd className="text-2xs text-ink-mute bg-sand px-1.5 py-0.5 rounded">{t('Échap')}</kbd>
         </div>
         <div className="max-h-[60vh] overflow-y-auto p-2">

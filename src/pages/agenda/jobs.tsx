@@ -40,6 +40,8 @@ import { cn, formatHour, money } from '../../lib/utils'
 import { locale, t } from '../../i18n'
 import { agendaReps, TODAY_INDEX } from './calendar'
 import { API_MODE } from '../../api/config'
+import { useRemoteList } from '../../data/remote-list'
+import { companyUuid } from '../../data/api-sync'
 import { errorMessage } from '../../api/http'
 import { cancelAppointment, ensureQuoteWorkDays, quoteWorkDaysPending, saveAbsence, saveWorkDays } from '../../data/agenda-api'
 import * as api from '../../api/endpoints'
@@ -482,6 +484,11 @@ export function UnscheduledPanel({ onPlan }: { onPlan: (target: ScheduleTarget) 
   useStore()
   const { scope } = useApp()
   const [all, setAll] = useState(false)
+  // With the server: the signed quotes are read for this panel (a page; « Tout voir » reads the rest).
+  const signed = useRemoteList('quotes', API_MODE ? { company: scope !== 'all' ? companyUuid(scope) : undefined, status: 'signed' } : null)
+  useEffect(() => {
+    if (all && signed.hasMore && !signed.busy) signed.loadMore()
+  }, [all, signed.hasMore, signed.busy]) // eslint-disable-line react-hooks/exhaustive-deps
   const items = unscheduledWork((c) => inScope(scope, c))
   const shown = all ? items : items.slice(0, 6)
   // API mode: a signed quote may have work days outside the loaded weeks; check the shown ones (once each).
@@ -491,8 +498,10 @@ export function UnscheduledPanel({ onPlan }: { onPlan: (target: ScheduleTarget) 
   }, [shownQuoteIds])
   const plan = (i: UnscheduledItem) => onPlan(i.job ? { job: i.job } : { quote: quoteById(i.quote!.id) })
   return (
-    <Card title={t('À planifier')} icon={CalendarCheck2} pad={false} actions={<span className="text-xs text-ink-mute tnum">{items.length}</span>}>
-      {items.length === 0 ? (
+    <Card title={t('À planifier')} icon={CalendarCheck2} pad={false} actions={<span className="text-xs text-ink-mute tnum">{signed.loading ? '…' : `${items.length}${signed.hasMore ? '+' : ''}`}</span>}>
+      {signed.loading && items.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-ink-mute">{t('Chargement…')}</p>
+      ) : items.length === 0 ? (
         <Empty icon={CalendarCheck2} title={t('Tout est planifié')}>
           {t('Les soumissions signées apparaîtront ici pour être planifiées au calendrier.')}
         </Empty>

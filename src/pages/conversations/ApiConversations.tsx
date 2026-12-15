@@ -18,6 +18,7 @@ import { companySlug, companyUuid, isHiddenCompanyId } from '../../data/api-sync
 import { conversationName, emailView, listTime, usePoll, useThread } from '../../data/conversations-api'
 import { QUOTES, clientById, clientLang, repById, type CompanyId } from '../../data/mock'
 import { leadById } from '../../data/leads'
+import { scopeReps } from '../../data/reps'
 import { Dropdown } from '../../components/dropdown'
 import { useStore } from '../../data/store'
 import { t } from '../../i18n'
@@ -28,8 +29,37 @@ type Filter = 'all' | 'unread'
 
 const NO_OWNER = '__none'
 
+/**
+ * Reps of a client (on its quotes) or of a lead, read from the server (GET /clients/:id, GET /leads/:id) when the owner
+ * filter is used: the quotes are no longer all on this device. Kept for the visit.
+ */
+const ownerCache = new Map<string, string[]>()
+const ownerKey = (c: ApiConversation) => (c.client_id ? `c:${c.client_id}` : c.lead_id ? `l:${c.lead_id}` : '')
+async function readOwners(rows: ApiConversation[]) {
+  const todo = [...new Set(rows.map(ownerKey))].filter((k) => k && !ownerCache.has(k))
+  // A few at a time, so a long list does not flood the server.
+  for (let i = 0; i < todo.length; i += 4)
+    await Promise.all(
+      todo.slice(i, i + 4).map(async (k) => {
+        try {
+          if (k.startsWith('c:')) {
+            const d = await api.getClient(k.slice(2))
+            ownerCache.set(k, [...new Set(d.quotes_by_company.flatMap((g) => g.quotes.map((q) => q.assigned_user_id)).filter((x): x is string => !!x))])
+          } else {
+            const l = await api.getLead(k.slice(2))
+            ownerCache.set(k, l.assigned_user_id ? [l.assigned_user_id] : [])
+          }
+        } catch {
+          ownerCache.set(k, [])
+        }
+      }),
+    )
+}
+
 /** The reps a chat belongs to: every rep assigned to one of the client's quotes, else the lead's rep. */
 function ownersOf(c: ApiConversation): string[] {
+  const known = ownerCache.get(ownerKey(c))
+  if (known) return known
   if (c.client_id) return [...new Set(QUOTES.filter((q) => q.clientId === c.client_id && q.repId).map((q) => q.repId))]
   const rep = c.lead_id ? leadById(c.lead_id)?.repId : undefined
   return rep ? [rep] : []
@@ -99,12 +129,29 @@ export default function ApiConversations() {
     }
   }
 
-  // Owners of each chat: the reps on the client's quotes (as « Responsable » on the client), or the lead's rep.
-  const ownersById = useMemo(() => new Map(rows.map((r) => [r.id, ownersOf(r)])), [rows, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Owners of each chat: the reps on the client's quotes (as « Responsable » on the client), or the lead's rep. Read
+  // from the server only once the filter is used.
+  const [ownersRead, setOwnersRead] = useState(0)
+  const [readingOwners, setReadingOwners] = useState(false)
+  useEffect(() => {
+    if (!owner) return
+    let live = true
+    setReadingOwners(true)
+    void readOwners(rows).finally(() => {
+      if (!live) return
+      setReadingOwners(false)
+      setOwnersRead((n) => n + 1)
+    })
+    return () => {
+      live = false
+    }
+  }, [owner, rows])
+  const ownersById = useMemo(() => new Map(rows.map((r) => [r.id, ownersOf(r)])), [rows, version, ownersRead]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The reps of the companies in scope (and anyone already seen as an owner).
   const ownerOptions = useMemo(() => {
-    const ids = new Set([...ownersById.values()].flat())
+    const ids = new Set([...scopeReps(scope).map((r) => r.id), ...[...ownersById.values()].flat()])
     return [...ids].map((id) => ({ id, name: repById(id)?.name ?? '—' })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [ownersById])
+  }, [ownersById, scope])
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     const digits = q.replace(/\D/g, '')
@@ -171,7 +218,7 @@ export default function ApiConversations() {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {status === 'loading' ? (
+          {status === 'loading' || (owner && readingOwners) ? (
             <SkeletonRows rows={7} />
           ) : status === 'error' ? (
             <ErrorState onRetry={() => void load(false)}>{error}</ErrorState>

@@ -350,20 +350,21 @@ export default function LeadDetail() {
   }
   const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
   const STAGE_HINTS = ['Demande reçue, pas encore contacté', 'Premier contact fait', 'Projet et budget confirmés', 'Estimation au calendrier', 'Une soumission est créée']
-  const stageDot = stage < 0 ? 'bg-tone-neutral' : stage === 0 ? 'bg-tone-warn' : stage >= 3 ? 'bg-tone-good' : 'bg-primary'
+  const stageDot = stage < 0 ? 'bg-tone-neutral' : stage === 8 ? 'bg-tone-critical' : stage === 0 || stage === 6 ? 'bg-tone-warn' : stage === 3 || stage === 7 ? 'bg-tone-good' : 'bg-primary'
   const stageName = styleLabel('lead', leadStageKey(stage))
   const stageColor = styleColor('lead', leadStageKey(stage))
-  const converted = stage === 4
+  // From « Soumission créée » on, the stage follows the lead's quotes (set by the server).
+  const converted = stage >= 4
   const stageItems: MenuItem[] = [
     ...LEAD_STAGES.map(
       (s, i): MenuItem => ({
-        label: i === 4 ? (converted ? styleLabel('lead', 'Converti') : t(s)) : styleLabel('lead', leadStageKey(i)),
+        label: i === 4 ? (converted ? stageName : t(s)) : styleLabel('lead', leadStageKey(i)),
         icon: STAGE_ICONS[i],
-        hint: i === 3 && !booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : t(STAGE_HINTS[i]),
-        active: i === stage,
+        hint: i === 3 && !booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : i === 4 ? t('Suit les soumissions du lead') : t(STAGE_HINTS[i]),
+        active: i === Math.min(stage, 4),
         // Converted: the quote now carries the status; only its link stays.
         disabled: converted && i !== 4,
-        end: i === stage ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+        end: i === Math.min(stage, 4) ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
         onSelect: () => (converted && i === 4 ? createQuote() : pickStage(i)),
       }),
     ),

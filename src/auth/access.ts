@@ -61,7 +61,9 @@ export function useAccess(): Access {
   const repId = user?.repId ?? ''
   const companies = user?.companies
   const allClients = can('clients.viewAll')
-  const ownClients = useMemo(() => (allClients || !repId ? new Set<string>() : ownClientIds(repId)), [allClients, repId, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // With the server, the rows a user receives are already the ones they may see (row-level security), and only part of
+  // the data is on this device: the client and job checks below would hide rows whose quotes were not read.
+  const ownClients = useMemo(() => (API_MODE || allClients || !repId ? new Set<string>() : ownClientIds(repId)), [allClients, repId, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const company = (c: string) => !companies || companies.includes(c as CompanyId)
   const quotesAll = can('quotes.viewAll')
@@ -73,14 +75,14 @@ export function useAccess(): Access {
     company,
     quote,
     lead: (l) => company(l.company) && (can('leads.viewAll') || leadRepId(l) === repId || (!!l.createdBy && l.createdBy === repId)),
-    client: (c) => allClients || ownClients.has(c.id),
+    client: (c) => API_MODE || allClients || ownClients.has(c.id),
     thread: (t) => company(t.company) && (can('conversations.viewAll') || t.assigned === repId),
     appointment: (a) => can('calendar.allReps') || a.repId === repId,
     moveAppointment: (a) => a.repId === repId || can('calendar.moveOthers'),
     bookFor: (r) => r === repId || can('calendar.allReps'),
     job: (j) => {
       if (!company(j.company)) return false
-      if (can('jobs.schedule') || quotesAll) return true
+      if (API_MODE || can('jobs.schedule') || quotesAll) return true
       const q = quoteByNumber(j.quoteNo)
       return !!q && q.repId === repId
     },

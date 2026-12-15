@@ -21,6 +21,7 @@ import { AppointmentDrawer } from './agenda/drawers'
 import type { CalEvent } from './agenda/calendar'
 import { companyUuid } from '../data/api-sync'
 import { isOldMigrated, statusTotals, usePipelineSummary } from '../data/pipeline-summary'
+import { useRemoteList } from '../data/remote-list'
 import { cn, formatHour, money } from '../lib/utils'
 
 /**
@@ -59,9 +60,17 @@ export default function Today() {
       (allToday ? scope === 'all' || a.companyId === scope : a.repId === myRepId || (!mine && scopeReps.includes(a.repId) && access.appointment(a))),
   ).sort((a, b) => a.start - b.start)
 
+  // With the server, each card reads its own short list (quotes to call back, quotes opened by the client, new leads);
+  // the tiles count with GET /pipeline/summary. Demo: the data in memory.
+  const scopeUuid = scope !== 'all' ? companyUuid(scope) : undefined
+  const ownRep = mode === 'own' ? myRepId : undefined
+  const followUpList = useRemoteList('quotes', API_MODE ? { company: scopeUuid, rep: ownRep, status: 'to_call_back,reminder_email_sent' } : null, { limit: 25 })
+  const openedList = useRemoteList('quotes', API_MODE ? { company: scopeUuid, rep: ownRep, opened: true, status: 'in_quote,reminder_email_sent' } : null, { limit: 100 })
+  const newLeadList = useRemoteList('leads', API_MODE ? { company: scopeUuid, stage: 'new' } : null, { limit: 25 })
+  const quoteSource = followUpList.enabled ? followUpList.rows : QUOTES
   // Full lists (the tiles count them); the cards show the first few.
   const allFollowUps = (() => {
-    const pending = QUOTES.filter((q) => (q.status === 'À rappeler' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
+    const pending = quoteSource.filter((q) => (q.status === 'À rappeler' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
     if (mode !== 'admin') return pending
     const first = API_MODE ? undefined : QUOTES[0]
     if (!first) return pending
@@ -69,7 +78,7 @@ export default function Today() {
   })()
   const followUps = allFollowUps.slice(0, 6)
 
-  const allOpened = QUOTES.filter((q) => q.views > 0 && q.lastViewed && (q.status === 'En soumission' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q)).sort(
+  const allOpened = (openedList.enabled ? openedList.rows : QUOTES).filter((q) => q.views > 0 && q.lastViewed && (q.status === 'En soumission' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q)).sort(
     (a, b) => (b.lastViewed ?? '').localeCompare(a.lastViewed ?? '') || b.views - a.views,
   )
   const opened = allOpened.slice(0, 5)
@@ -83,7 +92,7 @@ export default function Today() {
     : allFollowUps.length
 
   // The leads of the Leads tab's « Nouveaux » list, most recent first.
-  const newLeads = LEADS.filter((l) => leadBucket(l) === 'new' && inScope(scope, l.company) && access.lead(l)).sort((a, b) => ((b.receivedAt ?? b.received) > (a.receivedAt ?? a.received) ? 1 : -1))
+  const newLeads = (newLeadList.enabled ? newLeadList.rows : LEADS).filter((l) => leadBucket(l) === 'new' && inScope(scope, l.company) && access.lead(l)).sort((a, b) => ((b.receivedAt ?? b.received) > (a.receivedAt ?? a.received) ? 1 : -1))
   const shownLeads = newLeads.slice(0, 5)
   const leadVisits = useLeadVisits(shownLeads.map((l) => l.id))
 
@@ -113,7 +122,7 @@ export default function Today() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <Stat iconSide label={tx('plural', 'Rendez-vous')} value={appointments.length} icon={CalendarDays} />
         <Stat iconSide label={t('Suivis planifiés')} value={followUpCount} icon={PhoneCall} />
-        <Stat iconSide label={t('Ouvertes')} value={allOpened.length} icon={Eye} />
+        <Stat iconSide label={t('Ouvertes')} value={openedList.enabled && openedList.loading ? '…' : `${allOpened.length}${openedList.hasMore ? '+' : ''}`} icon={Eye} />
       </div>
 
       {/* Vue Groupe: admins, on the all-companies scope (GET /group/summary). */}

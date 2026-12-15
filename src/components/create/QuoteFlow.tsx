@@ -316,7 +316,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
       return
     }
     const q = addQuote({ clientId: client.id, company, repId, workType, templateId: templateId || undefined, leadId: lead?.id, source: lead?.channel ?? client.source, city: client.city })
-    if (lead) updateLead(lead.id, { status: 'Converti', quoteId: q.id, clientId: client.id })
+    if (lead) updateLead(lead.id, { status: 'Soumission créée', quoteId: q.id, clientId: client.id })
     toast(t('Soumission {no} créée', { no: q.no }))
     onClose()
     navigate(`/soumissions/${q.id}`)

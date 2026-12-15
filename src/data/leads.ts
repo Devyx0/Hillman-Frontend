@@ -78,8 +78,17 @@ export const LEAD_STAGES = ['Nouveau', 'Contacté', 'Qualifié', 'RDV réservé'
  * RDV réservé (visit booked) → Converti (quote created); "Non qualifié" leaves the funnel.
  * Older values from the mockup ("À contacter", "Qualifié par IA") map onto the same stages.
  */
-export const LEAD_STATUS = ['Nouveau', 'Contacté', 'Qualifié', 'RDV réservé', 'Converti'] as const
+export const LEAD_STATUS = ['Nouveau', 'Contacté', 'Qualifié', 'RDV réservé', 'Soumission créée'] as const
 export const LEAD_LOST = 'Non qualifié'
+
+/**
+ * Every stage in funnel order, as leadStage() numbers them: 0–3 are set by hand; 4–8 follow the lead's quotes (set by
+ * the server, never by hand). « Non qualifié » (-1) is outside the funnel.
+ */
+export const LEAD_FUNNEL = ['Nouveau', 'Contacté', 'Qualifié', 'RDV réservé', 'Soumission créée', 'Soumission envoyée', 'Relance requise', 'Signé (client)', 'Refusé'] as const
+/** First quote stage: from here the stage follows the lead's quotes. */
+export const QUOTE_STAGE = 4
+export const isQuoteStage = (stage: number) => stage >= QUOTE_STAGE
 
 /** Stage index of a lead, -1 when disqualified (mockup: `Ui`). */
 export function leadStage(lead: Lead): number {
@@ -94,8 +103,17 @@ export function leadStage(lead: Lead): number {
       return 2
     case 'RDV réservé':
       return 3
-    case 'Converti':
+    case 'Soumission créée':
+    case 'Converti': // before the quote stages
       return 4
+    case 'Soumission envoyée':
+      return 5
+    case 'Relance requise':
+      return 6
+    case 'Signé (client)':
+      return 7
+    case 'Refusé':
+      return 8
     default:
       return -1
   }
@@ -106,7 +124,7 @@ export type LeadBucket = 'new' | 'qualified' | 'booked' | 'converted' | 'lost'
 /** Mockup: `bx`. */
 export const leadBucket = (lead: Lead): LeadBucket => {
   const s = leadStage(lead)
-  return s < 0 ? 'lost' : s === 4 ? 'converted' : s === 3 ? 'booked' : s === 2 ? 'qualified' : 'new'
+  return s < 0 ? 'lost' : s >= QUOTE_STAGE ? 'converted' : s === 3 ? 'booked' : s === 2 ? 'qualified' : 'new'
 }
 
 /** Default rep for a company's new leads when none is chosen. */

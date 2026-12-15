@@ -9,8 +9,22 @@ export type Decimal = string
 
 export type MembershipRole = 'admin' | 'coordination' | 'representative'
 export type ClientType = 'residential' | 'commercial' | 'contractor'
-export type LeadStage = 'new' | 'contacted' | 'qualified' | 'appointment_booked' | 'converted' | 'disqualified'
-export type ManualLeadStage = Exclude<LeadStage, 'converted'>
+/**
+ * Lead stages. The first four and `disqualified` are set by hand; the five quote stages are set by the server from the
+ * lead's quotes (created, sent, needs a follow-up, signed, all refused) and cannot be set by hand.
+ */
+export type LeadStage =
+  | 'new'
+  | 'contacted'
+  | 'qualified'
+  | 'appointment_booked'
+  | 'quote_created'
+  | 'quote_sent'
+  | 'follow_up_required'
+  | 'signed'
+  | 'refused'
+  | 'disqualified'
+export type ManualLeadStage = 'new' | 'contacted' | 'qualified' | 'appointment_booked' | 'disqualified'
 export type QuoteStatus =
   | 'none' | 'in_quote' | 'in_progress' | 'to_call_back' | 'to_call_back_next_year' | 'client_will_call_back'
   | 'reminder_email_sent' | 'signed' | 'reminder_email_error' | 'completed' | 'paid' | 'refused'

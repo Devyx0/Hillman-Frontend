@@ -9,7 +9,8 @@ import { Avatar, CompanyBadge, Empty, Page, PageHeader, RepAvatar, Tabs, SortIco
 import { useAccess } from '../auth/access'
 import { useAuth } from '../auth/AuthContext'
 import { inScope, useApp } from '../context/AppContext'
-import { ALL_LEADS, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, channelStyle, leadBucket, leadStage, type LeadBucket } from '../data/leads'
+import { ALL_LEADS, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, channelStyle, leadStage } from '../data/leads'
+import { PIPELINE_COLUMNS, leadColumn, type PipelineColumnId } from '../data/pipeline'
 import { companyById, repById, type Lead } from '../data/mock'
 import { activeSources } from '../data/settings'
 import { request, updateLead as updateLocalLead, useStore } from '../data/store'
@@ -23,10 +24,15 @@ import { ComposeDrawer, signerName, smsContact, type MessageCtx } from '../compo
 import { MenuButton, type MenuItem } from '../components/menu'
 import { toast } from '../lib/toast'
 import { cn, normalize } from '../lib/utils'
+import { useRemoteList } from '../data/remote-list'
+import { companyUuid, sourceByName } from '../data/api-sync'
+import { usePipelineSummary } from '../data/pipeline-summary'
+import { ErrorState } from '../components/states'
 import { leadStageKey, styleColor, styleLabel, tintStyle } from '../data/status-style'
 import { SortMenu } from '../components/sort-menu'
 
-type Filter = 'all' | LeadBucket
+/** « Tous » or one lead stage (the same stages as the kanban). */
+type Filter = 'all' | PipelineColumnId
 type SortKey = 'name' | 'phone' | 'source' | 'stage' | 'rep' | 'received'
 type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null
 
@@ -59,25 +65,58 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
   // Memoized on the store version: with tens of thousands of leads, recomputing on every keystroke is noticeable.
   const sourceOptions = useMemo(() => [...new Set([...activeSources(), ...ALL_LEADS.map((l) => l.channel)])], [version]) // eslint-disable-line react-hooks/exhaustive-deps
   // Without `leads.viewAll` a rep sees only the leads assigned to them (or that they created).
-  const leads = useMemo(() => ALL_LEADS.filter((l) => inScope(scope, l.company) && access.lead(l)), [version, scope, user]) // eslint-disable-line react-hooks/exhaustive-deps
-  const inFunnel = (l: (typeof leads)[number]) => leadStage(l) >= 0 && leadStage(l) < 4
+  // With the server: the page of leads for this tab and these filters (stage, company, owner, source, search are read
+  // by the server; « Créé le » and « Ville » filter the rows read). Demo: every lead, filtered here.
+  const [dq, setDq] = useState('')
+  useEffect(() => {
+    const id = window.setTimeout(() => setDq(query.trim()), 300)
+    return () => window.clearTimeout(id)
+  }, [query])
+  const companyFilter = filters.company || (scope !== 'all' ? scope : '')
+  const remote = useRemoteList(
+    'leads',
+    API_MODE
+      ? {
+          company: companyUuid(companyFilter || undefined),
+          stage: filter === 'all' ? undefined : filter,
+          rep: filters.owner && filters.owner !== 'none' ? filters.owner : undefined,
+          unassigned: filters.owner === 'none' || undefined,
+          source: filters.source ? sourceByName(filters.source)?.id : undefined,
+          search: dq || undefined,
+        }
+      : null,
+  )
+  const leads = useMemo(
+    () => (remote.enabled ? remote.rows : ALL_LEADS).filter((l) => inScope(scope, l.company) && access.lead(l)),
+    [version, scope, user, remote.rows], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // Tab counts: the server's, per stage (company and owner only); demo: the leads in memory.
+  const summary = usePipelineSummary(API_MODE ? { company: companyUuid(companyFilter || undefined), rep: filters.owner && filters.owner !== 'none' ? filters.owner : undefined } : null)
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, new: 0, qualified: 0, booked: 0, converted: 0, lost: 0 }
+    const c: Partial<Record<Filter, number>> = {}
+    if (API_MODE) {
+      if (summary) {
+        for (const col of PIPELINE_COLUMNS) c[col.id] = summary.leads[col.id] ?? 0
+        c.all = PIPELINE_COLUMNS.reduce((n, col) => n + (c[col.id] ?? 0), 0)
+      }
+      return c
+    }
+    c.all = leads.length
     for (const l of leads) {
-      if (inFunnel(l)) c.all++
-      const b = leadBucket(l)
-      if (b in c) c[b as Filter]++
+      const st = leadColumn(l)
+      c[st] = (c[st] ?? 0) + 1
     }
     return c
-  }, [leads]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leads, summary])
   const count = (f: Filter) => counts[f]
   const work = (l: (typeof leads)[number]) => (LEAD_PROFILES[l.id] ? t(LEAD_PROFILES[l.id].work) : l.message || '—')
   const rows = useMemo(() => {
     const q = normalize(query)
     const list = leads
-      .filter((l) => (filter === 'all' ? inFunnel(l) : leadBucket(l) === filter))
+      .filter((l) => filter === 'all' || leadColumn(l) === filter)
       .filter((l) => leadMatches(l, filters))
-      .filter((l) => !q || normalize(`${l.name} ${l.phone} ${l.city} ${l.email ?? ''} ${work(l)}`).includes(q))
+      // The server already searched (name, phone, e-mail…); demo: searched here.
+      .filter((l) => remote.enabled || !q || normalize(`${l.name} ${l.phone} ${l.city} ${l.email ?? ''} ${work(l)}`).includes(q))
     if (!sort) return list
     const value = (l: (typeof leads)[number]): string | number => {
       switch (sort.key) {
@@ -94,7 +133,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
       .map((l) => ({ l, v: value(l) }))
       .sort((a, b) => (a.v < b.v ? -dir : a.v > b.v ? dir : 0))
       .map((x) => x.l)
-  }, [leads, filter, filters, query, sort]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leads, filter, filters, query, sort, remote.enabled]) // eslint-disable-line react-hooks/exhaustive-deps
   // Long lists: one page at a time (the counts above still cover every lead).
   const resetKey = `${filter}|${JSON.stringify(filters)}|${query}|${scope}|${sort?.key ?? ''}:${sort?.dir ?? ''}`
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'received' ? 'desc' : 'asc' }))
@@ -106,7 +145,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
       </button>
     </th>
   )
-  const { items: pageRows, pager } = usePagination(rows, resetKey, { scrollTop: true })
+  const { items: pageRows, pager } = usePagination(rows, resetKey, { scrollTop: true, remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore, total: !dq && !filters.received && !filters.city && !filters.source && !filters.company ? count(filter) : undefined } : undefined })
 
   return (
     <Page wide>
@@ -131,11 +170,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
           onChange={setFilter}
           tabs={[
             { value: 'all', label: t('Tous'), count: count('all') },
-            { value: 'new', label: t('Nouveaux'), count: count('new') },
-            { value: 'qualified', label: t('Qualifiés'), count: count('qualified') },
-            { value: 'booked', label: t('RDV réservés'), count: count('booked') },
-            { value: 'converted', label: t('Convertis'), count: count('converted') },
-            { value: 'lost', label: t('Non qualifiés'), count: count('lost') },
+            ...PIPELINE_COLUMNS.map((c) => ({ value: c.id, label: styleLabel('lead', c.key), count: count(c.id) })),
           ]}
         />
         {/* Phones: search first, then Filtres and Trier side by side. From md: filters then search, sorting in the headings. */}
@@ -163,7 +198,9 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
       </div>
       <LeadFilterChips value={filters} onChange={setFilters} />
       <div className="@container bg-white rounded-xl shadow-card overflow-hidden">
-        {loading ? (
+        {remote.error ? (
+          <ErrorState title={t('Impossible de charger les leads')} onRetry={remote.retry} />
+        ) : loading || (remote.loading && !rows.length) ? (
           <SkeletonRows rows={6} />
         ) : (
           <>
@@ -375,7 +412,18 @@ function createdLabel(l: Lead): string {
 }
 
 const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
-const STAGE_PILL = ['bg-tone-warn-soft text-tone-warn-ink', 'bg-primary-wash text-primary-press', 'bg-primary-wash text-primary-press', 'bg-tone-good-soft text-tone-good-ink', 'bg-tone-good-soft text-tone-good-ink']
+/** Pill per leadStage() index: the four set by hand, then the quote stages (created, sent, follow-up, signed, refused). */
+const STAGE_PILL = [
+  'bg-tone-warn-soft text-tone-warn-ink',
+  'bg-primary-wash text-primary-press',
+  'bg-primary-wash text-primary-press',
+  'bg-tone-good-soft text-tone-good-ink',
+  'bg-stone text-ink',
+  'bg-data-1 text-data-1-ink',
+  'bg-tone-warn-soft text-tone-warn-ink',
+  'bg-tone-good-soft text-tone-good-ink',
+  'bg-tone-critical-soft text-tone-critical-ink',
+]
 
 /**
  * The lead's stage as a pill that opens a menu. Nouveau / Contacté / Qualifié / Non qualifié change here; booking an
@@ -383,7 +431,8 @@ const STAGE_PILL = ['bg-tone-warn-soft text-tone-warn-ink', 'bg-primary-wash tex
  */
 function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   const stage = leadStage(lead)
-  const converted = stage === 4
+  // From « Soumission créée » on, the stage follows the lead's quotes: shown, not picked.
+  const converted = stage >= 4
   const key = leadStageKey(stage)
   const name = styleLabel('lead', key)
   const custom = styleColor('lead', key)
@@ -418,7 +467,7 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   ]
   if (converted)
     return (
-      <span className={cn('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap', pill)} style={pillStyle}>{name}</span>
+      <span className={cn('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap', pill)} style={pillStyle} title={t('Suit les soumissions du lead')}>{name}</span>
     )
   return (
     <MenuButton

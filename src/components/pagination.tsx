@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { locale, t } from '../i18n'
 import { cn } from '../lib/utils'
 
@@ -36,22 +36,40 @@ export type PaginationProps = {
   className?: string
 }
 
+/** A list read from the server page by page (data/remote-list): the pager offers one more page while it has more. */
+export interface RemotePaging {
+  hasMore: boolean
+  loadMore: () => void
+  /** The server's total when known (e.g. from GET /pipeline/summary); else the rows read so far, shown as « N+ ». */
+  total?: number
+}
+
 /**
  * `resetKey`: whatever changes the list (filters, search, sort) — a new value goes back to page 1.
  * `scrollTop`: scroll the window to the top on a page change (long pages).
+ * `remote`: the rows are what the server sent so far; moving past them reads the next server page.
  */
-export function usePagination<T>(rows: readonly T[], resetKey: string, { scrollTop = false }: { scrollTop?: boolean } = {}) {
+export function usePagination<T>(rows: readonly T[], resetKey: string, { scrollTop = false, remote }: { scrollTop?: boolean; remote?: RemotePaging } = {}) {
   const [at, setAt] = useState({ key: resetKey, n: 1 })
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  const loaded = Math.ceil(rows.length / PAGE_SIZE)
+  // Only one page past what is read: jumping far ahead would read every page in between.
+  const pageCount = Math.max(1, loaded + (remote?.hasMore ? 1 : 0))
   const page = Math.min(at.key === resetKey ? at.n : 1, pageCount)
   const from = (page - 1) * PAGE_SIZE
   const items = rows.slice(from, from + PAGE_SIZE)
+  // A page not read yet (or only partly): read the next server page; the rows arrive with the next render.
+  const short = !!remote?.hasMore && from + PAGE_SIZE > rows.length
+  useEffect(() => {
+    if (short) remote!.loadMore()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [short, rows.length])
   const goTo = (n: number) => {
     setAt({ key: resetKey, n: Math.max(1, Math.min(pageCount, n)) })
     if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  const pager: PaginationProps = { page, pageCount, from, shown: items.length, total: rows.length, onPage: goTo }
-  return { items, page, pageCount, from, goTo, pager }
+  const total = remote?.total !== undefined && remote.hasMore ? Math.max(remote.total, rows.length) : rows.length
+  const pager: PaginationProps = { page, pageCount, from, shown: items.length, total, onPage: goTo, more: !!remote?.hasMore && remote.total === undefined }
+  return { items, page, pageCount, from, goTo, pager, pending: short && items.length < PAGE_SIZE }
 }
 
 /** « 1–25 sur 120 » and the page buttons. Nothing when the list is empty; the buttons only from a second page on. */

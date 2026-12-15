@@ -18,6 +18,7 @@ import { DAY_END, DAY_START, TODAY_INDEX, capitalize, type CalEvent } from './ca
 import { Select } from '../../components/filters'
 import { inLang, locale, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
+import { useRemoteList } from '../../data/remote-list'
 import { leadById } from '../../data/leads'
 import { API_VISIT_TYPES, ScheduleConflictError, cancelAppointment, conflictLabel, saveVisit } from '../../data/agenda-api'
 import { errorMessage } from '../../api/http'
@@ -293,7 +294,9 @@ export function AppointmentForm({
   const serverConflicts = conflict?.slot === slot ? conflict.list : null
   const typeOptions = API_MODE ? API_VISIT_TYPES : APPOINTMENT_TYPES
 
-  const repQuotes = QUOTES.filter((q) => reps.some((r) => r.id === q.repId))
+  // With the server: the chosen rep's latest quotes (read for this picker); demo: those in memory.
+  const repList = useRemoteList('quotes', API_MODE && repId ? { rep: repId } : null, { limit: 30 })
+  const repQuotes = repList.enabled ? repList.rows : QUOTES.filter((q) => reps.some((r) => r.id === q.repId))
   const fromQuote = prefill ? QUOTES.find((q) => q.id === prefill.quoteId) : editQuote
   const quoteOptions = [
     { value: '', label: t('Aucune') },
