@@ -250,11 +250,13 @@ function detailQuotes(detail: ApiClientDetail): Quote[] {
       if (cached) return cached
       const company = companySlug(q.company_id) ?? 'toit'
       const rates = companyRates(company)
-      return {
+      const row = {
         id: q.id, no: q.display_number, clientId: detail.id, company, repId: q.assigned_user_id ?? '', status: STATUS_FR[q.status] ?? q.status,
         date: q.quote_date, amount: subtotalFromTotal(toNum(q.total_amount), rates.gst, rates.qst), cost: 0, source: '', workType: q.work_summary ?? '',
         city: detail.city ?? '', views: 0, daysInStatus: 0, hot: false, nextActionDate: q.quote_date,
       } satisfies Quote
+      // Imported from Logicia: « Ancienne » badge in the Soumissions tab.
+      return { ...row, legacy: !!q.is_migrated } as Quote
     }),
   )
 }
@@ -271,8 +273,10 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const [compose, setCompose] = useState<MessageKind | null>(null)
   const [addingConsent, setAddingConsent] = useState(false)
   const [consentRev, setConsentRev] = useState(0)
+  // API mode: the client's SMS consent from the register (GET /clients/:id/consents, loaded by « Ne pas déranger »).
+  const [smsWithdrawn, setSmsWithdrawn] = useState(false)
   const textPhone = client.mobile ?? client.phone
-  const optedOut = isOptedOut(client.mobile) || isOptedOut(client.phone)
+  const optedOut = API_MODE ? smsWithdrawn : isOptedOut(client.mobile) || isOptedOut(client.phone)
 
   // Only the quotes the user may open (a rep sees their own quotes for this client).
   const quotes = useMemo<Quote[]>(
@@ -295,12 +299,13 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const open = quotes.filter((q) => OPEN_STATUSES.includes(q.status))
   // The quote a message refers to decides which company (and rep) it is sent from.
   const msgQuote = open.find((q) => scope === 'all' || q.company === scope) ?? quotes.find((q) => scope === 'all' || q.company === scope) ?? open[0] ?? quotes[0]
-  const activeCompany = msgQuote?.company ?? (scope !== 'all' ? scope : 'toit')
+  // Then the client's own company, then the selected scope (never a made-up default).
+  const activeCompany = msgQuote?.company ?? client.companyId ?? (scope !== 'all' ? scope : undefined)
   const companyRep = (msgQuote && repById(msgQuote.repId)) || REPS.find((r) => r.company === activeCompany)
   const owner = repById(open[0]?.repId ?? quotes[0]?.repId ?? (API_MODE ? '' : 'jph')) ?? { id: '', first: '', name: t('Non assigné') }
   // Everything sent to the client (texts, emails, drafts) is written in the client's language.
   const lang = clientLang(client)
-  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: companyById(activeCompany).name, rep: companyRep?.first ?? 'Jean-Pierre', lang, contact: smsContact({ clientId: client.id }) }
+  const ctx: MessageCtx = { name: fullName(client), first: client.first, quoteNo: msgQuote?.no, company: activeCompany ? companyById(activeCompany).name : undefined, rep: companyRep?.first ?? (API_MODE ? undefined : 'Jean-Pierre'), lang, contact: smsContact({ clientId: client.id }) }
   const lifetime = isDemo ? 2700 : client.lifetime
 
   const thread = useMemo<Thread>(() => {
@@ -514,7 +519,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                       </Dropdown>
                     ),
                   },
-                  { icon: Inbox, label: t('Source'), value: client.source ? t(client.source) : '—' },
+                  // No source on the backend's client record: shown in the demo only.
+                  ...(API_MODE ? [] : [{ icon: Inbox, label: t('Source'), value: client.source ? t(client.source) : '—' }]),
                   { icon: House, label: t('Propriété'), value: isDemo ? t('Maison 1998 · 2 étages') : t(client.type) },
                   // With the backend, consent lives in « Ne pas déranger » below (and Actions → Enregistrer un consentement).
                   ...(API_MODE
@@ -526,22 +532,27 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                           value: optedOut ? <span className="font-semibold text-tone-critical-ink">{t('Désabonné des textos (STOP)')}</span> : client.consentSms ? t('Oui') : t('Non'),
                         },
                       ]),
-                  {
-                    icon: Tag,
-                    label: t('Étiquettes'),
-                    value: (
-                      <span className="flex flex-wrap gap-1 pt-0.5">
-                        {(isDemo ? ['Bardeaux', 'Décision en couple'] : [client.type]).map((tag) => (
-                          <span key={tag} className="badge bg-sand text-ink-secondary">
-                            {t(tag)}
-                          </span>
-                        ))}
-                      </span>
-                    ),
-                  },
+                  // No tags on the backend's client record: shown in the demo only.
+                  ...(API_MODE
+                    ? []
+                    : [
+                        {
+                          icon: Tag,
+                          label: t('Étiquettes'),
+                          value: (
+                            <span className="flex flex-wrap gap-1 pt-0.5">
+                              {(isDemo ? ['Bardeaux', 'Décision en couple'] : [client.type]).map((tag) => (
+                                <span key={tag} className="badge bg-sand text-ink-secondary">
+                                  {t(tag)}
+                                </span>
+                              ))}
+                            </span>
+                          ),
+                        },
+                      ]),
                 ],
               },
-              ...(API_MODE ? [{ title: t('Ne pas déranger'), content: <DndSection key={consentRev} client={client} /> }] : []),
+              ...(API_MODE ? [{ title: t('Ne pas déranger'), content: <DndSection key={consentRev} client={client} onLoaded={(c) => setSmsWithdrawn(c.current.some((x) => x.channel === 'sms' && !x.is_granted))} /> }] : []),
             ]}
           />
           {nextStep && (
@@ -597,13 +608,14 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 { value: 'conversation', label: t('Conversation'), icon: MessageSquare },
                 { value: 'activite', label: t('Activité'), icon: Activity },
                 { value: 'soumissions', label: t('Soumissions'), count: quotes.length, icon: FileText },
-                { value: 'logicia', label: t('Historique Logicia'), icon: History },
+                // Imported Logicia quotes come with GET /clients/:id (Soumissions, « Ancienne »): the archive tab is demo only.
+                ...(API_MODE ? [] : [{ value: 'logicia' as const, label: t('Historique Logicia'), icon: History }]),
                 { value: 'notes', label: t('Notes'), icon: StickyNote },
                 { value: 'fichiers', label: t('Fichiers'), icon: FolderOpen },
               ]}
             />
             {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
-            {tab === 'logicia' && (
+            {tab === 'logicia' && !API_MODE && (
               <TabPanel>
                 <LogiciaHistory client={client} />
               </TabPanel>
@@ -617,7 +629,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                   {t('Créez la première soumission de ce client.')}
                 </Empty>
                 <div className="flex justify-center pb-6 -mt-4">
-                  <button onClick={() => openCreate('quote', { clientId: client.id, company: scope !== 'all' ? scope : undefined })} className="btn btn-sm btn-primary">
+                  <button onClick={() => openCreate('quote', { clientId: client.id, company: API_MODE ? client.companyId : scope !== 'all' ? scope : undefined })} className="btn btn-sm btn-primary">
                     <Plus className="w-4 h-4" />
                     {t('Créer une soumission')}
                   </button>

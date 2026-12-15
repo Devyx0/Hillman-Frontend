@@ -204,18 +204,23 @@ export interface ApiSendInfo {
   sentAt: string | null
   views: number
   lastViewed: string | null
+  /** GET /quotes/:id accepted_at / accepted_via: when and how the quote was accepted (null: not accepted). */
+  acceptedAt?: string | null
+  acceptedVia?: 'client_portal' | 'office' | null
 }
 
 /**
  * PDF preview, send form (email + text from the company's number), client preview / tablet signing and the send log.
- * With `api` (API mode) the send form and log are left out: sending goes through ApiSendSection.
+ * With `api` (API mode) the send form and log are left out: sending goes through ApiSendSection. The local PDF preview
+ * is left out too (ApiDocumentsSection shows the server's HTML), and so is the copy-link button: the client's real
+ * link (portal_url) is only known after a send, where ApiSendSection shows it.
  */
 export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
   const { user } = useAuth()
   const { quote, client, company, sendVia, pdfShow } = b
   const rep = repById(quote.repId) ?? b.rep
   const lang = clientLang(client)
-  const signed = !!quote.signature || ['Signé', 'Payé', 'Terminé'].includes(quote.status)
+  const signed = api ? !!api.acceptedAt || ['Signé', 'Payé', 'Terminé'].includes(quote.status) : !!quote.signature || ['Signé', 'Payé', 'Terminé'].includes(quote.status)
   const sent = quote.status !== 'En cours'
   const phone = client.mobile || client.phone
   const optedOut = isOptedOut(client.mobile) || isOptedOut(client.phone)
@@ -257,12 +262,19 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
         [quote.views ? t('Consultée ({n} fois)', { n: quote.views }) : t('Consultée'), quote.lastViewed ? longDate(quote.lastViewed) : '—', quote.views > 0],
       ]
   signatureSteps.push(
-    [t('Signée par le client'), quote.signature ? shortDateTime(quote.signature.at) : signed ? t('Au bureau') : '—', signed],
+    api
+      ? [
+          api.acceptedVia === 'office' ? t('Acceptée au bureau') : t('Signée par le client'),
+          api.acceptedAt ? shortDateTime(api.acceptedAt) : '—',
+          signed,
+        ]
+      : [t('Signée par le client'), quote.signature ? shortDateTime(quote.signature.at) : signed ? t('Au bureau') : '—', signed],
   )
 
   return (
     <BuilderSection id="envoi" title={api ? t('Aperçu et signature') : t('Envoi')}>
-      <div className="grid lg:grid-cols-2 gap-5 [&>*]:min-w-0">
+      <div className={cn('grid gap-5 [&>*]:min-w-0', !api && 'lg:grid-cols-2')}>
+        {!api && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="flex-1" />
@@ -278,6 +290,7 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
           </ClientLangProvider>
           <p className="text-2xs text-ink-mute">{t('PDF, courriel et texto dans la langue du client : {lang}.', { lang: langName(lang) })}</p>
         </div>
+        )}
         <div className="space-y-4">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-2">
             <div className="flex gap-1.5 min-w-0">
@@ -285,7 +298,7 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
                 <Eye className="w-4 h-4" />
                 {t('Aperçu client')}
               </a>
-              <CopyLinkButton path={`/portail/${quote.no}`} label={t("Copier le lien de l'aperçu client")} />
+              {!api && <CopyLinkButton path={`/portail/${quote.no}`} label={t("Copier le lien de l'aperçu client")} />}
             </div>
             <div className="flex gap-1.5 min-w-0">
               <a href={`#/portail/${quote.no}?mode=tablette`} target="_blank" rel="noreferrer" className={cn('btn btn-sm btn-secondary flex-1 min-w-0', signed && 'pointer-events-none opacity-50')} aria-disabled={signed}>

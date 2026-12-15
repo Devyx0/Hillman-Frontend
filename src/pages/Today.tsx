@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Bot, CalendarCheck2, CalendarDays, Check, Eye, Phone, PhoneCall } from 'lucide-react'
 import { AccentText, Card, Empty, Page, RepAvatar, Stat } from '../components/ui'
@@ -8,13 +8,17 @@ import { useAccess } from '../auth/access'
 import { firstName } from '../auth/session'
 import { useStore } from '../data/store'
 import { openCreate } from '../lib/create'
-import { TODAY_DAY } from '../data/calendar'
+import { AGENDA_TZ, TODAY_DAY, agendaClock } from '../data/calendar'
 import { leadBucket, leadById } from '../data/leads'
 import { APPOINTMENTS, LEADS, ME, QUOTES, REPS, clientById, fullName, repById } from '../data/mock'
 import { API_MODE } from '../api/config'
 import { scopeReps as scopeRepsOf } from '../data/reps'
 import { GroupSummaryCard } from '../components/GroupSummary'
-import { t, tx } from '../i18n'
+import { getLang, t, tx } from '../i18n'
+import * as api from '../api/endpoints'
+import type { ApiAppointment } from '../api/types'
+import { companyUuid } from '../data/api-sync'
+import { isOldMigrated, statusTotals, usePipelineSummary } from '../data/pipeline-summary'
 import { cn, formatHour, money } from '../lib/utils'
 
 /**
@@ -51,20 +55,34 @@ export default function Today() {
       (allToday ? scope === 'all' || a.companyId === scope : a.repId === myRepId || (!mine && scopeReps.includes(a.repId) && access.appointment(a))),
   ).sort((a, b) => a.start - b.start)
 
-  const followUps = (() => {
+  // Full lists (the tiles count them); the cards show the first few.
+  const allFollowUps = (() => {
     const pending = QUOTES.filter((q) => (q.status === 'À rappeler' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
-    if (mode !== 'admin') return pending.slice(0, 6)
+    if (mode !== 'admin') return pending
     const first = API_MODE ? undefined : QUOTES[0]
-    if (!first) return pending.slice(0, 6)
-    return [first, ...pending.filter((q) => q.id !== first.id)].filter((q) => inScope(scope, q.company) && access.quote(q)).slice(0, 6)
+    if (!first) return pending
+    return [first, ...pending.filter((q) => q.id !== first.id)].filter((q) => inScope(scope, q.company) && access.quote(q))
   })()
+  const followUps = allFollowUps.slice(0, 6)
 
-  const opened = QUOTES.filter((q) => q.views > 0 && q.lastViewed && (q.status === 'En soumission' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q))
-    .sort((a, b) => (b.lastViewed ?? '').localeCompare(a.lastViewed ?? '') || b.views - a.views)
-    .slice(0, 5)
+  const allOpened = QUOTES.filter((q) => q.views > 0 && q.lastViewed && (q.status === 'En soumission' || q.status === 'Rappel courriel envoyé') && canSeeQuote(q)).sort(
+    (a, b) => (b.lastViewed ?? '').localeCompare(a.lastViewed ?? '') || b.views - a.views,
+  )
+  const opened = allOpened.slice(0, 5)
+
+  // API mode: « Suivis à faire » counted by the server (GET /pipeline/summary), like the Quotes page; the old imported
+  // quotes the summary leaves out are added back from the list. A rep's own dashboard counts their quotes only.
+  const CALLBACK = ['À rappeler', 'Rappel courriel envoyé']
+  const summary = usePipelineSummary(API_MODE ? { company: scope !== 'all' ? companyUuid(scope) : undefined, ...(mode === 'own' && myRepId ? { rep: myRepId } : {}) } : null)
+  const followUpCount = summary
+    ? statusTotals(summary, allFollowUps.filter((q) => isOldMigrated(q, summary.excluded_old_migrated.before))).count(CALLBACK)
+    : // « Marquer fait » is kept on this screen only (no backend): it lowers the demo count, never the server's.
+      allFollowUps.length - (API_MODE ? 0 : followUps.filter((q) => done.has(q.id)).length)
 
   // The leads of the Leads tab's « Nouveaux » list, most recent first.
   const newLeads = LEADS.filter((l) => leadBucket(l) === 'new' && inScope(scope, l.company) && access.lead(l)).sort((a, b) => ((b.receivedAt ?? b.received) > (a.receivedAt ?? a.received) ? 1 : -1))
+  const shownLeads = newLeads.slice(0, 5)
+  const leadVisits = useLeadVisits(shownLeads.map((l) => l.id))
 
   const toggleDone = (id: string) =>
     setDone((prev) => {
@@ -99,8 +117,8 @@ export default function Today() {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <Stat iconSide label={tx('plural', 'Rendez-vous')} value={appointments.length} icon={CalendarDays} />
-        <Stat iconSide label={t('Suivis à faire')} value={followUps.length - done.size} icon={PhoneCall} />
-        <Stat iconSide label={t('Ouvertes')} value={opened.length} icon={Eye} />
+        <Stat iconSide label={t('Suivis à faire')} value={followUpCount} icon={PhoneCall} />
+        <Stat iconSide label={t('Ouvertes')} value={allOpened.length} icon={Eye} />
       </div>
 
       {/* Vue Groupe: admins, on the all-companies scope (GET /group/summary). */}
@@ -323,7 +341,11 @@ export default function Today() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {newLeads.slice(0, 5).map((l) => (
+                  {shownLeads.map((l) => {
+                    // API mode: the lead's next visit from the agenda; the demo keeps the slot booked on this device.
+                    const visit = API_MODE ? leadVisits.get(l.id) : undefined
+                    const booked = API_MODE ? (visit ? visitLabel(visit.starts_at) : undefined) : l.booked && t(l.booked)
+                    return (
                     <tr key={l.id} className="hover:bg-sand/60">
                       <td className="td">
                         <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate max-w-[12rem] hover:underline">
@@ -334,11 +356,12 @@ export default function Today() {
                         <PhoneLink phone={l.phone} />
                       </td>
                       <td className="td">
-                        <span className="line-clamp-1">{l.booked ? t('RDV · {date}', { date: t(l.booked) }) : l.city || '—'}</span>
+                        <span className="line-clamp-1">{booked ? t('RDV · {date}', { date: booked }) : l.city || '—'}</span>
                       </td>
                       {showRep && <td className="td">{l.repId ? <RepCell id={l.repId} /> : '—'}</td>}
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -369,4 +392,47 @@ function RepCell({ id, nameFrom }: { id: string; nameFrom?: 'xl' }) {
       <span className={cn('truncate', nameFrom === 'xl' && 'hidden xl:inline')}>{rep?.first ?? '—'}</span>
     </span>
   )
+}
+
+/** « Jeu. 22 oct. · 9 h 00 » for an appointment's start, at the agenda's time zone. */
+function visitLabel(iso: string) {
+  const d = new Date(iso)
+  const en = getLang() === 'en'
+  const day = d.toLocaleDateString(en ? 'en-CA' : 'fr-CA', { timeZone: AGENDA_TZ, weekday: 'short', day: 'numeric', month: 'short' })
+  const c = agendaClock(d)
+  const time = en ? d.toLocaleTimeString('en-CA', { timeZone: AGENDA_TZ, hour: 'numeric', minute: '2-digit' }) : `${c.h} h ${String(c.min).padStart(2, '0')}`
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${time}`
+}
+
+const VISIT_TYPES: ApiAppointment['type'][] = ['estimation', 'inspection', 'signature', 'client_revisit']
+/** Longest range one GET /appointments call may cover. */
+const VISIT_RANGE_DAYS = 93
+
+/**
+ * API mode: the next visit of each given lead, from one GET /appointments call over the coming weeks (instead of
+ * one call per lead). Empty in demo mode.
+ */
+function useLeadVisits(leadIds: string[]): Map<string, ApiAppointment> {
+  const key = leadIds.join(',')
+  const [list, setList] = useState<ApiAppointment[]>([])
+  useEffect(() => {
+    if (!API_MODE || !key) return
+    let live = true
+    const from = new Date()
+    const to = new Date(from.getTime() + VISIT_RANGE_DAYS * 864e5)
+    api.listAppointments({ from: from.toISOString(), to: to.toISOString(), kind: 'visit' }).then(
+      (a) => live && setList(a),
+      (e) => console.warn('Loading the new leads visits failed', e),
+    )
+    return () => {
+      live = false
+    }
+  }, [key])
+  return useMemo(() => {
+    const wanted = new Set(key.split(','))
+    const out = new Map<string, ApiAppointment>()
+    for (const a of [...list].sort((x, y) => x.starts_at.localeCompare(y.starts_at)))
+      if (a.lead_id && wanted.has(a.lead_id) && VISIT_TYPES.includes(a.type) && !out.has(a.lead_id)) out.set(a.lead_id, a)
+    return out
+  }, [list, key])
 }

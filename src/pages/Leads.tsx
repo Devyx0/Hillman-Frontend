@@ -19,7 +19,7 @@ import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { formatPhone } from '../api/mappers'
 import { updateLead as updateApiLead } from '../data/actions'
-import { ComposeDrawer, smsContact, type MessageCtx } from '../components/messaging'
+import { ComposeDrawer, signerName, smsContact, type MessageCtx } from '../components/messaging'
 import { MenuButton, type MenuItem } from '../components/menu'
 import { toast } from '../lib/toast'
 import { cn, normalize } from '../lib/utils'
@@ -254,7 +254,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
                             )}
                             <button
                               type="button"
-                              onClick={() => setCompose({ name: l.name, first: l.name.split(' ')[0], company: companyById(l.company).name, rep: rep?.first, contact: smsContact({ leadId: l.id }) })}
+                              onClick={() => setCompose({ name: l.name, first: l.name.split(' ')[0], company: companyById(l.company).name, rep: signerName(repId), companyId: l.company, contact: smsContact({ leadId: l.id }) })}
                               className="w-8 h-8 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary"
                               aria-label={t('Texto à {name}', { name: l.name })}
                             >
@@ -332,7 +332,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
                           )}
                           <button
                             type="button"
-                            onClick={() => setCompose({ name: l.name, first: l.name.split(' ')[0], company: companyById(l.company).name, rep: rep?.first, contact: smsContact({ leadId: l.id }) })}
+                            onClick={() => setCompose({ name: l.name, first: l.name.split(' ')[0], company: companyById(l.company).name, rep: signerName(repId), companyId: l.company, contact: smsContact({ leadId: l.id }) })}
                             className="w-8 h-8 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary"
                             aria-label={t('Texto à {name}', { name: l.name })}
                           >

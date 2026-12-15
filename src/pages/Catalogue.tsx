@@ -1,4 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import * as api from '../api/endpoints'
+import { errorMessage } from '../api/http'
+import type { ApiCatalogue, Uuid } from '../api/types'
+import { companyById, type CompanyId } from '../data/mock'
 import { useSearchParams } from 'react-router-dom'
 import { LayoutTemplate, ListChecks, Lock, Package, SearchCheck, ShieldCheck, Upload } from 'lucide-react'
 import { Page, PageHeader, Tabs } from '../components/ui'
@@ -45,6 +49,35 @@ function Loader({ children, fail }: { children: ReactNode; fail: boolean }) {
   return <>{children}</>
 }
 
+/** API mode: CSV of the company's cost items (GET /companies/:id/catalogue, deactivated rows included). */
+async function exportCatalogueCsv(company: { slug: CompanyId; uuid: Uuid }) {
+  let cat: ApiCatalogue
+  try {
+    cat = await api.getCatalogue(company.uuid, true)
+  } catch (e) {
+    return toast(errorMessage(e))
+  }
+  const rows = cat.cost_general_categories.flatMap((g) => g.categories.flatMap((c) => c.items.map((i) => ({ g, c, i }))))
+  // Cost and target margin come back for admin / coordination only.
+  const withCosts = rows.some(({ i }) => 'cost_price' in i)
+  const head = [t('Catégorie générale'), t('Catégorie'), t('Description'), t('Unité'), ...(withCosts ? [t('Coûtant'), t('Marge cible (%)')] : []), t('Prix de vente'), t('Actif')]
+  const cell = (v: string | number | null | undefined) => {
+    const s = String(v ?? '')
+    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const lines = rows.map(({ g, c, i }) =>
+    [g.name, c.name, i.name, i.unit, ...(withCosts ? [i.cost_price, c.target_margin_pct] : []), i.sell_price, g.is_active && c.is_active && i.is_active ? t('Oui') : t('Non')].map(cell).join(','),
+  )
+  const blob = new Blob(['\ufeff' + [head.map(cell).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `catalogue-${company.slug}-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  toast(t('Catalogue exporté · {company} · {n} items', { company: companyById(company.slug).name, n: rows.length }))
+}
+
 /** Mockup: `r5`. */
 function CatalogueView() {
   const { can } = useAuth()
@@ -60,12 +93,21 @@ function CatalogueView() {
       { replace: true },
     )
   const canEdit = can('catalogue.edit')
+  const [apiCompany, setApiCompany] = useState<{ slug: CompanyId; uuid: Uuid }>()
+  const [exporting, setExporting] = useState(false)
+  const exportCatalogue = async () => {
+    if (!API_MODE) return toast(t('Catalogue exporté (Excel)'))
+    if (!apiCompany || exporting) return
+    setExporting(true)
+    await exportCatalogueCsv(apiCompany)
+    setExporting(false)
+  }
   return (
     <Page>
       <PageHeader
         title={t('Catalogue')}
         actions={
-          <button className="btn btn-sm btn-secondary" onClick={() => toast(t('Catalogue exporté (Excel)'))}>
+          <button className="btn btn-sm btn-secondary" disabled={API_MODE && (!apiCompany || exporting)} onClick={() => void exportCatalogue()}>
             <Upload className="w-4 h-4 rotate-180" />
             {t('Exporter')}
           </button>
@@ -91,7 +133,7 @@ function CatalogueView() {
       <CatalogueEditContext.Provider value={canEdit}>
         {API_MODE ? (
           // The API tabs load the company's catalogue themselves (loading and error states included).
-          <ApiCatalogueTabs tab={tab} />
+          <ApiCatalogueTabs tab={tab} onCompany={setApiCompany} />
         ) : (
           <Loader key={tab} fail={params.get('erreur') === '1'}>
             {tab === 'travaux' && <WorkLinesTab />}

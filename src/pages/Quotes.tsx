@@ -14,14 +14,15 @@ import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, QUOTES, REPS, SOURCES, TODAY, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { internalNote, marginPct, shortDate } from '../data/quote-builder'
 import { LEAD_SOURCES, STATUS_DEFS } from '../data/settings'
-import { scopeReps } from '../data/reps'
-import { removeQuotes, request, setFollowUpPaused, useStore, type QuoteStatusRecord } from '../data/store'
+import { companyReps, scopeReps } from '../data/reps'
+import { isLegacyQuote, removeQuotes, request, setFollowUpPaused, useStore, type QuoteStatusRecord } from '../data/store'
 import { t } from '../i18n'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { PICKABLE_STATUSES } from '../api/mappers'
-import { deleteQuotes } from '../data/actions'
-import { companyUuid, roleIn } from '../data/api-sync'
+import { deleteQuotes, updateQuote } from '../data/actions'
+import { cacheQuote, companyUuid, roleIn } from '../data/api-sync'
+import * as api from '../api/endpoints'
 import { isOldMigrated, statusTotals, summaryPending, usePipelineSummary } from '../data/pipeline-summary'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
@@ -55,6 +56,11 @@ const clientName = (q: Q) => {
   return c ? (c.company ?? fullName(c)) : '—'
 }
 
+function followUpCell(q: Q) {
+  const f = followUpState(q)
+  return !API_MODE || f.kind === 'stopped' || f.kind === 'draft' ? f.label : ''
+}
+
 /** CSV download of the given quotes (cost columns only with `quotes.costs`). */
 function exportCsv(rows: Q[], withCosts: boolean) {
   const head = [t('No'), t('Date'), t('Client'), t('Compagnie'), t('Représentant'), t('Statut'), t('Montant'), ...(withCosts ? [t('Coûtant'), t('Marge')] : []), t('Source'), t('Ville'), t('Suivi'), t('Raison du refus')]
@@ -74,7 +80,9 @@ function exportCsv(rows: Q[], withCosts: boolean) {
       ...(withCosts ? (Number.isNaN(marginPct(q)) ? ['', ''] : [q.cost, Math.round(marginPct(q) * 10) / 10]) : []),
       t(q.source),
       q.city,
-      followUpState(q).label,
+      // API mode: the list row only says whether the sequence was stopped (or not sent yet); the planned steps would
+      // need one call per quote, so the cell is left empty otherwise.
+      followUpCell(q),
       q.refusalReason ? t(q.refusalReason) : '',
     ]
       .map(cell)
@@ -244,9 +252,55 @@ export default function Quotes() {
       return next
     })
   const selectedQuotes = scoped.filter((q) => selected.has(q.id))
-  const pauseSelected = () => {
-    selectedQuotes.forEach((q) => followUpState(q).kind === 'next' && setFollowUpPaused(q.id, true))
-    toast(t('Relances en pause pour {n} soumissions', { n: selectedQuotes.length }))
+  const pauseSelected = async () => {
+    if (!API_MODE) {
+      selectedQuotes.forEach((q) => followUpState(q).kind === 'next' && setFollowUpPaused(q.id, true))
+      toast(t('Relances en pause pour {n} soumissions', { n: selectedQuotes.length }))
+      return
+    }
+    // No pause on the server: POST /quotes/:id/follow-ups/stop ends the sequence for good. Old imported quotes are
+    // read-only, and the ones already stopped are left alone.
+    const targets = selectedQuotes.filter((q) => !q.legacy && followUpState(q).kind !== 'stopped')
+    if (!targets.length) {
+      toast(t('Aucune relance à arrêter dans la sélection'))
+      return
+    }
+    const ok = await confirmAction({
+      title: t('Arrêter les relances de {n} soumissions?', { n: targets.length }),
+      body: t('Les relances automatiques prévues ne seront pas envoyées.'),
+      confirmLabel: t('Arrêter les relances'),
+      danger: true,
+    })
+    if (!ok) return
+    const results = await Promise.allSettled(targets.map((q) => api.stopQuoteFollowUps(q.id).then(() => api.getQuote(q.id).then(cacheQuote, () => undefined))))
+    const done = results.filter((r) => r.status === 'fulfilled').length
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    toast(failed ? t('Relances arrêtées pour {n} soumissions sur {total} : {error}', { n: done, total: targets.length, error: errorMessage(failed.reason) }) : t('Relances arrêtées pour {n} soumissions', { n: done }))
+  }
+  const pauseLabel = API_MODE ? t('Arrêter les relances') : t('Pause relances')
+  // Representatives the selection can go to: in API mode, those of every selected quote's company.
+  const assignChoices = (() => {
+    const companies = [...new Set(selectedQuotes.map((q) => q.company))]
+    if (!API_MODE || !companies.length) return companies.length === 1 ? companyReps(companies[0]) : scopeReps(scope)
+    const [first, ...rest] = companies.map((c) => companyReps(c))
+    return first.filter((r) => rest.every((list) => list.some((x) => x.id === r.id)))
+  })()
+  const assignSelected = async (repId: string) => {
+    const name = assignChoices.find((r) => r.id === repId)?.name ?? ''
+    if (!API_MODE) {
+      toast(t('Assignées à {name}', { name }))
+      return
+    }
+    const targets = selectedQuotes.filter((q) => !isLegacyQuote(q.id) && q.repId !== repId)
+    if (!targets.length) {
+      toast(t('Aucune soumission à réassigner dans la sélection'))
+      return
+    }
+    const results = await Promise.allSettled(targets.map((q) => updateQuote(q.id, { assigned_user_id: repId })))
+    const done = results.filter((r) => r.status === 'fulfilled').length
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    if (failed) toast(t('{n} soumissions sur {total} assignées à {name} : {error}', { n: done, total: targets.length, name, error: errorMessage(failed.reason) }))
+    else toast(t('{n} soumissions assignées à {name}', { n: done, name }))
   }
   // API mode: deleting is for admins of the quote's company (roles are per company).
   const canDelete = canDeleteAny && (!API_MODE || selectedQuotes.every((q) => roleIn(q.company) === 'admin'))
@@ -399,9 +453,11 @@ export default function Quotes() {
                 width="w-64"
                 items={[
                   { label: t('Relancer'), icon: Workflow, onSelect: () => setCompose({ kind: 'sequence', ctx: { name: t('{n} clients', { n: selected.size }) } }) },
-                  { label: t('Pause relances'), icon: Pause, onSelect: pauseSelected },
-                  ...(viewAll ? [{ label: t('Assigner'), icon: UserCog, onSelect: () => toast(t('Assignées à {name}', { name: 'Olivier Fontaine' })) }] : []),
+                  { label: pauseLabel, icon: Pause, onSelect: () => void pauseSelected() },
                   { label: t('Exporter'), icon: Download, onSelect: () => exportCsv(selectedQuotes, costs) },
+                  ...(viewAll
+                    ? assignChoices.map((r, i) => ({ label: t('Assigner à {name}', { name: r.name }), icon: UserCog, divider: i === 0, onSelect: () => void assignSelected(r.id) }))
+                    : []),
                   ...(bulk.canChange
                     ? STATUS_DEFS.filter(({ name }) => !API_MODE || PICKABLE_STATUSES.includes(name)).map(({ name: st }, i) => ({
                         label: <StatusBadge status={st} />,
@@ -450,16 +506,29 @@ export default function Quotes() {
             )}
             <button
               className="btn btn-xs bg-white/10 hover:bg-white/20 text-white"
-              onClick={pauseSelected}
+              onClick={() => void pauseSelected()}
             >
               <Pause className="w-3.5 h-3.5" />
-              {t('Pause relances')}
+              {pauseLabel}
             </button>
             {viewAll && (
-              <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => toast(t('Assignées à {name}', { name: 'Olivier Fontaine' }))}>
-                <UserCog className="w-3.5 h-3.5" />
-                {t('Assigner')}
-              </button>
+              <MenuButton
+                label={t('Assigner')}
+                align="left"
+                width="w-56"
+                triggerClassName="btn btn-xs bg-white/10 hover:bg-white/20 text-white"
+                trigger={
+                  <>
+                    <UserCog className="w-3.5 h-3.5" />
+                    {t('Assigner')}
+                  </>
+                }
+                items={
+                  assignChoices.length
+                    ? assignChoices.map((r) => ({ label: r.name, onSelect: () => void assignSelected(r.id) }))
+                    : [{ label: t('Aucun représentant commun'), disabled: true, onSelect: () => undefined }]
+                }
+              />
             )}
             <button className="btn btn-xs bg-white/10 hover:bg-white/20 text-white" onClick={() => exportCsv(selectedQuotes, costs)}>
               <Download className="w-3.5 h-3.5" />

@@ -136,6 +136,7 @@ export function resetAgenda() {
   loadedWeeks.clear()
   inflight.clear()
   prevJobs.clear()
+  checkedQuotes.clear()
   APPOINTMENTS.splice(0, APPOINTMENTS.length)
   ABSENCES.splice(0, ABSENCES.length)
   JOBS.splice(0, JOBS.length)
@@ -190,6 +191,42 @@ export async function ensureAgenda(fromDay: number, toDay: number) {
 export async function reloadAgenda() {
   loadedWeeks.clear()
   await ensureAgenda(TODAY_DAY - 7, TODAY_DAY + 56)
+}
+
+// ── Work days of a quote (« À planifier ») ───────────────────────────────────
+/**
+ * Signed quotes whose work days fall outside the loaded weeks would look unplanned: GET /appointments?quote=…
+ * &kind=work_day (no date range needed) puts their work days in JOBS, which hides them from « À planifier ».
+ * One request per quote, once per session (a cancel / plan on this device updates JOBS directly).
+ * Value: true once checked (also after an error, so the quote can still be planned), else the running request.
+ */
+const checkedQuotes = new Map<string, true | Promise<void>>()
+/** Check the work days of these quotes (the ones « À planifier » shows); already checked ones are skipped. */
+export function ensureQuoteWorkDays(quoteIds: string[]) {
+  if (!REF.me) return
+  const gen = generation
+  for (const id of quoteIds) {
+    if (checkedQuotes.has(id)) continue
+    const p = api.listAppointments({ quote: id, kind: 'work_day' }).then(
+      (rows) => {
+        if (gen !== generation) return
+        for (const r of rows) if (r.type === 'work_day') applyRow(r)
+        checkedQuotes.set(id, true)
+        commit()
+      },
+      () => {
+        if (gen !== generation) return
+        checkedQuotes.set(id, true)
+        commit()
+      },
+    )
+    checkedQuotes.set(id, p)
+  }
+}
+/** True while the work days of a quote are being checked. */
+export const quoteWorkDaysPending = (quoteId: string) => {
+  const v = checkedQuotes.get(quoteId)
+  return v !== undefined && v !== true
 }
 
 // ── Writes ───────────────────────────────────────────────────────────────────

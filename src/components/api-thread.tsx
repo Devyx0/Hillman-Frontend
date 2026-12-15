@@ -4,13 +4,15 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Languages, LoaderCircle, MessageSquare, Send } from 'lucide-react'
-import { MessageBubble, QUICK_REPLIES, type ChatMessage } from './record'
+import { MessageBubble, type ChatMessage } from './record'
 import { ErrorState, Notice } from './states'
 import { Empty } from './ui'
-import { sendError, toChatMessage, useThread, type ContactRef, type ThreadState } from '../data/conversations-api'
+import { fillTemplate, plainText, sendError, toChatMessage, useMessageTemplates, useThread, type ContactRef, type ThreadState } from '../data/conversations-api'
+import { companyUuid, REF } from '../data/api-sync'
+import { signerName } from './messaging'
 import type { CompanyId, Thread } from '../data/mock'
 import { companyById } from '../data/mock'
-import { langName, t, tIn, type Lang } from '../i18n'
+import { langName, t, type Lang } from '../i18n'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
 
@@ -72,6 +74,16 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const co = company ? companyById(company) : undefined
   const tooLong = text.length > MAX_SMS
+  // The company's SMS templates (Paramètres › Modèles de messages), read when the menu is first opened.
+  const [wantTemplates, setWantTemplates] = useState(false)
+  const coUuid = companyUuid(company) ?? state.conversation?.company_id
+  const templates = useMessageTemplates(coUuid, 'sms', wantTemplates)
+  const conv = state.conversation
+  const merge = {
+    prénom: conv ? conv.first_name || conv.organization_name || conv.last_name || '' : name.split(' ')[0],
+    représentant: signerName(),
+    compagnie: REF.companies.find((c) => c.id === coUuid)?.name ?? co?.name,
+  }
 
   const send = async () => {
     const body = text.trim()
@@ -121,7 +133,14 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
         />
         <div className="flex items-center gap-1 px-2 pb-2 flex-wrap">
           <div className="relative">
-            <button type="button" onClick={() => setTemplatesOpen((o) => !o)} className="btn btn-xs btn-ghost">
+            <button
+              type="button"
+              onClick={() => {
+                setWantTemplates(true)
+                setTemplatesOpen((o) => !o)
+              }}
+              className="btn btn-xs btn-ghost"
+            >
               <FileText className="w-3.5 h-3.5" />
               {t('Modèles')}
             </button>
@@ -129,20 +148,31 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setTemplatesOpen(false)} />
                 <div className="absolute bottom-full mb-1 left-0 z-50 w-72 bg-white rounded-lg border border-hairline shadow-xl py-1 menu-in">
-                  {QUICK_REPLIES.map((qr) => (
-                    <button
-                      key={qr.name}
-                      type="button"
-                      onClick={() => {
-                        setText(tIn(lang, qr.text))
-                        setTemplatesOpen(false)
-                      }}
-                      className="w-full text-left px-3 py-2 hover:bg-sand"
-                    >
-                      <span className="block text-sm font-medium text-ink">{t(qr.name)}</span>
-                      <span className="block text-2xs text-ink-mute truncate">{tIn(lang, qr.text)}</span>
-                    </button>
-                  ))}
+                  {templates.items === undefined ? (
+                    <div className="flex justify-center py-3 text-ink-mute">
+                      <LoaderCircle className="w-4 h-4 animate-spin" />
+                    </div>
+                  ) : templates.items.length === 0 ? (
+                    <p className="px-3 py-2 text-xs text-ink-mute">{templates.error ?? t('Aucun modèle de texto. Ajoutez-en dans Paramètres › Modèles de messages.')}</p>
+                  ) : (
+                    templates.items.map((tpl) => {
+                      const body = fillTemplate(plainText(tpl.body), merge)
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setText(body)
+                            setTemplatesOpen(false)
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-sand"
+                        >
+                          <span className="block text-sm font-medium text-ink">{tpl.name}</span>
+                          <span className="block text-2xs text-ink-mute truncate">{body}</span>
+                        </button>
+                      )
+                    })
+                  )}
                 </div>
               </>
             )}

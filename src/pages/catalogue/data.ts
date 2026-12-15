@@ -7,6 +7,7 @@
  */
 import type { CompanyId, ScopeSection } from '../../data/mock'
 import { commit } from '../../data/store'
+import { API_MODE } from '../../api/config'
 import { ROOF_DEFAULT_SCOPE, ROOF_SCOPE_SECTIONS } from '../../data/roofing-clauses'
 
 /**
@@ -315,9 +316,9 @@ export const tierCatalogueVideo = (tier: string): string | undefined => allCostI
  * Video per catalogue SECTION (general category → category), e.g. a "how we install" video for
  * Toitures → Bardeaux. Key: `${general}::${category}`. Items can still have their own video.
  */
-export const CATEGORY_VIDEOS: Record<string, string> = {
-  'Gouttières::Gouttières': 'https://www.youtube.com/watch?v=Zc3pN6vRk1U',
-}
+export const CATEGORY_VIDEOS: Record<string, string> = API_MODE
+  ? {} // API mode: no section videos on the server; only the ones added on this device (no demo link).
+  : { 'Gouttières::Gouttières': 'https://www.youtube.com/watch?v=Zc3pN6vRk1U' }
 export const categoryVideo = (general: string, category: string): string | undefined => CATEGORY_VIDEOS[`${general}::${category}`]
 export function setCategoryVideo(general: string, category: string, url?: string) {
   const key = `${general}::${category}`

@@ -98,9 +98,13 @@ export default function Agenda() {
   const fromQuote = params.get('nouveau')
   useEffect(() => {
     if (!fromQuote) return
-    const q = quoteById(fromQuote) ?? quoteByNo(fromQuote)
-    // Only from a quote the user may open (a rep: their own).
-    if (q && access.quote(q)) {
+    const q = fromQuote === 'vide' ? undefined : (quoteById(fromQuote) ?? quoteByNo(fromQuote))
+    // `?nouveau=vide` (top bar « Nouveau › Rendez-vous »): an empty booking form.
+    if (fromQuote === 'vide') {
+      setForm({ prefill: null, editing: null })
+      setFormKey((k) => k + 1)
+    } else if (q && access.quote(q)) {
+      // Only from a quote the user may open (a rep: their own).
       const repId = allReps || q.repId === user?.repId ? q.repId : (user?.repId ?? q.repId)
       setForm({ prefill: prefillFromQuote(q, repId), editing: null })
       setFormKey((k) => k + 1)

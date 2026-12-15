@@ -12,8 +12,8 @@ import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, Tabs } from '../co
 import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, leadById, leadStage, threadForLead } from '../data/leads'
 import { ME, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { addAppointment, quoteById, updateLead, useStore } from '../data/store'
-import { locale, t, tIn } from '../i18n'
-import { TODAY_DAY, dayDate } from '../data/calendar'
+import { getLang, locale, t, tIn } from '../i18n'
+import { AGENDA_TZ, TODAY_DAY, agendaClock, dayDate } from '../data/calendar'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
@@ -22,9 +22,9 @@ import { ApiNotes } from '../components/ApiNotes'
 import * as api from '../api/endpoints'
 import { errorMessage } from '../api/http'
 import { formatPhone, isValidPhone } from '../api/mappers'
-import type { ApiLeadDetail } from '../api/types'
+import type { ApiAppointment, ApiLeadDetail } from '../api/types'
 import { deleteLead, updateLead as apiUpdateLead, type LeadPatch } from '../data/actions'
-import { cacheLead, roleIn } from '../data/api-sync'
+import { agoLabel, cacheLead, roleIn } from '../data/api-sync'
 import { ScheduleConflictError, conflictLabel, saveVisit } from '../data/agenda-api'
 import { companyReps } from '../data/reps'
 import { activeSources } from '../data/settings'
@@ -67,6 +67,18 @@ function upcomingSlots(): { day: string; index: number; times: string[] }[] {
 
 type Tab = 'conversation' | 'activite' | 'notes'
 
+/** « Jeu. 22 oct. · 9 h 00 » (« Thu, Oct 22 · 9:00 a.m. ») for an appointment's start, at the agenda's time zone. */
+function visitLabel(iso: string, lang: 'fr' | 'en' = getLang()) {
+  const d = new Date(iso)
+  const day = d.toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { timeZone: AGENDA_TZ, weekday: 'short', day: 'numeric', month: 'short' })
+  const c = agendaClock(d)
+  const time = lang === 'en' ? d.toLocaleTimeString('en-CA', { timeZone: AGENDA_TZ, hour: 'numeric', minute: '2-digit' }) : `${c.h} h ${String(c.min).padStart(2, '0')}`
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${time}`
+}
+
+/** Visit types shown on a lead (absences and work days are not). */
+const VISIT_FR: Partial<Record<ApiAppointment['type'], string>> = { estimation: 'Estimation', inspection: 'Inspection', signature: 'Signature', client_revisit: 'Revoir le client' }
+
 /** Lead record (mockup: `z3`). */
 export default function LeadDetail() {
   useStore()
@@ -86,6 +98,20 @@ export default function LeadDetail() {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(API_MODE ? 'loading' : 'ready')
   const [editing, setEditing] = useState(false)
   const [compose, setCompose] = useState<MessageKind | null>(null)
+  // API mode: the lead's visits (GET /appointments?lead=), for the booked estimate and the activity.
+  const [visits, setVisits] = useState<ApiAppointment[] | null>(null)
+  const [visitsKey, setVisitsKey] = useState(0)
+  useEffect(() => {
+    if (!API_MODE || !id) return
+    let live = true
+    api.listAppointments({ lead: id }).then(
+      (list) => live && setVisits(list.filter((a) => VISIT_FR[a.type]).sort((a, b) => a.starts_at.localeCompare(b.starts_at))),
+      (e) => console.warn('Loading the lead appointments failed', e),
+    )
+    return () => {
+      live = false
+    }
+  }, [id, visitsKey])
   useEffect(() => {
     if (!API_MODE || !id) return
     let live = true
@@ -143,6 +169,14 @@ export default function LeadDetail() {
   const lang = clientLang(client)
   const ctx: MessageCtx = { name: lead.name, first: lead.name.split(' ')[0], company: company.name, rep: rep.first, lang, contact: smsContact({ leadId: lead.id }) }
   const aiLead = !!profile // seeded mockup leads carry the AI-agent demo
+  // The coming visit: from the agenda (API mode), or the slot booked on this device (demo).
+  const nextVisit = API_MODE ? (visits ?? []).find((a) => new Date(a.ends_at).getTime() > Date.now()) : undefined
+  const booked = API_MODE ? (nextVisit ? visitLabel(nextVisit.starts_at) : undefined) : lead.booked && t(lead.booked)
+  const bookedKind = nextVisit ? t(VISIT_FR[nextVisit.type] ?? 'Estimation') : t('Estimation')
+  const bookedRep = API_MODE ? (nextVisit?.rep?.first_name ?? '') : rep.first
+  const reminderDate = API_MODE ? (nextVisit ? visitLabel(nextVisit.starts_at, lang) : undefined) : lead.booked && tIn(lang, lead.booked)
+  /** API mode: the quote made from the lead (its date stands for the conversion: the lead has no timestamp for it). */
+  const firstQuote = API_MODE ? [...(detail?.quotes ?? [])].sort((a, b) => a.quote_date.localeCompare(b.quote_date))[0] : undefined
 
   const activity: TimelineItem[] = [
     { icon: channel.icon, title: t('Demande reçue · {channel}', { channel: t(lead.channel) }), at: t(lead.ago) },
@@ -160,9 +194,27 @@ export default function LeadDetail() {
           },
         ]
       : []),
-    ...(lead.booked ? [{ icon: CalendarCheck, title: t('Estimation réservée'), at: t(lead.ago), meta: `${t(lead.booked)} · ${rep.first}`, tone: 'primary' as const }] : []),
-    { icon: UserRound, title: t('Assigné à {name}', { name: rep.name }), at: t(lead.ago) },
-    ...(quote ? [{ icon: FilePenLine, title: t('Converti en soumission {no}', { no: quote.no }), at: t("Aujourd'hui"), tone: 'primary' as const }] : []),
+    ...(API_MODE
+      ? // Each visit booked on the lead, when it was booked (cancelled ones are not listed by the server).
+        (visits ?? []).map((a) => ({
+          icon: CalendarCheck,
+          title: a.type === 'estimation' ? t('Estimation réservée') : t('{type} réservée', { type: t(VISIT_FR[a.type] ?? 'Estimation') }),
+          at: agoLabel(a.created_at),
+          meta: [visitLabel(a.starts_at), a.rep?.first_name].filter(Boolean).join(' · '),
+          tone: 'primary' as const,
+        }))
+      : lead.booked
+        ? [{ icon: CalendarCheck, title: t('Estimation réservée'), at: t(lead.ago), meta: `${t(lead.booked)} · ${rep.first}`, tone: 'primary' as const }]
+        : []),
+    // Demo only: the lead has no assignment or conversion timestamp on the server.
+    ...(API_MODE ? [] : [{ icon: UserRound, title: t('Assigné à {name}', { name: rep.name }), at: t(lead.ago) }]),
+    ...(API_MODE
+      ? firstQuote
+        ? [{ icon: FilePenLine, title: t('Converti en soumission {no}', { no: firstQuote.display_number }), at: new Date(`${firstQuote.quote_date}T12:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }), tone: 'primary' as const }]
+        : []
+      : quote
+        ? [{ icon: FilePenLine, title: t('Converti en soumission {no}', { no: quote.no }), at: t("Aujourd'hui"), tone: 'primary' as const }]
+        : []),
   ]
 
   /** API mode: save on the server, then show the result (or the server's refusal). */
@@ -237,7 +289,7 @@ export default function LeadDetail() {
             if (!ok) throw null
             return visit(true)
           })
-          updateLead(lead.id, { booked: key })
+          setVisitsKey((k) => k + 1)
           toast(`${t('Estimation réservée')} · ${t(key)}`)
         } catch (e) {
           if (e !== null) toast(errorMessage(e))
@@ -250,6 +302,7 @@ export default function LeadDetail() {
     toast(`${t('Estimation réservée')} · ${t(key)}`)
   }
 
+  const aiSummary = (detail?.ai_summary ?? lead.aiSummary ?? '').trim()
   const address = profile ? t(profile.address) : [lead.address, lead.city].filter(Boolean).join(', ')
   const ownerChoices = API_MODE ? companyReps(lead.company) : REPS.filter((r) => r.company === lead.company)
   /** Quotes made from this lead: every one the server lists (API), or the demo's single link. */
@@ -272,16 +325,16 @@ export default function LeadDetail() {
     ...(stage >= 0
       ? [
           {
-            label: quote ? t('Ajouter une visite') : lead.booked ? t('Réserver une autre estimation') : t('Réserver une estimation'),
+            label: quote ? t('Ajouter une visite') : booked ? t('Réserver une autre estimation') : t('Réserver une estimation'),
             icon: quote ? CalendarPlus : CalendarCheck,
-            hint: lead.booked ? `${t('Estimation')} · ${t(lead.booked)}` : undefined,
+            hint: booked ? `${bookedKind} · ${booked}` : undefined,
             divider: true,
             onSelect: () => addVisit(),
           },
         ]
       : []),
-    ...(lead.booked ? [{ label: t('Envoyer le rappel'), icon: CalendarClock, onSelect: () => setCompose('reminder') }] : []),
-    ...(client && access.client(client) ? [{ label: t('Fiche client : {name}', { name: fullName(client) }), icon: UserRound, divider: !lead.booked && stage < 0, onSelect: () => navigate(`/clients/${client.id}`) }] : []),
+    ...(booked ? [{ label: t('Envoyer le rappel'), icon: CalendarClock, onSelect: () => setCompose('reminder') }] : []),
+    ...(client && access.client(client) ? [{ label: t('Fiche client : {name}', { name: fullName(client) }), icon: UserRound, divider: !booked && stage < 0, onSelect: () => navigate(`/clients/${client.id}`) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, divider: true, onSelect: () => setEditing(true) }] : []),
     ...(API_MODE && can('delete') && roleIn(lead.company) === 'admin' ? [{ label: t('Supprimer le lead'), icon: Trash2, danger: true, divider: !API_MODE, onSelect: () => void removeLead() }] : []),
   ]
@@ -291,7 +344,7 @@ export default function LeadDetail() {
     if (i === stage) return
     if (i < 0) return void markLost()
     if (i === 4) return createQuote()
-    if (i === 3 && !lead.booked) return addVisit()
+    if (i === 3 && !booked) return addVisit()
     setStatus(LEAD_STATUS[i], stage < 0 ? t('Lead réactivé · {stage}', { stage: t(LEAD_STAGES[i]) }) : t('Étape : {stage}', { stage: t(LEAD_STAGES[i]) }))
   }
   const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
@@ -304,7 +357,7 @@ export default function LeadDetail() {
       (s, i): MenuItem => ({
         label: i === 4 ? (converted ? t('Converti') : t(s)) : t(s),
         icon: STAGE_ICONS[i],
-        hint: i === 3 && !lead.booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : t(STAGE_HINTS[i]),
+        hint: i === 3 && !booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : t(STAGE_HINTS[i]),
         active: i === stage,
         // Converted: the quote now carries the status; only its link stays.
         disabled: converted && i !== 4,
@@ -372,7 +425,7 @@ export default function LeadDetail() {
               ]}
             />
             <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
-            <ComposeDrawer kind={compose} ctx={compose === 'reminder' && lead.booked ? { ...ctx, date: tIn(lang, lead.booked) } : ctx} onClose={() => setCompose(null)} />
+            <ComposeDrawer kind={compose} ctx={compose === 'reminder' && reminderDate ? { ...ctx, date: reminderDate } : ctx} onClose={() => setCompose(null)} />
           </>
         }
       />
@@ -450,12 +503,19 @@ export default function LeadDetail() {
               {
                 title: t('Demande'),
                 rows: [
-                  ...(lead.booked ? [{ icon: CalendarCheck, label: t('Estimation'), value: `${t(lead.booked)}${rep.first ? ` · ${rep.first}` : ''}` }] : []),
+                  ...(booked ? [{ icon: CalendarCheck, label: bookedKind, value: `${booked}${bookedRep ? ` · ${bookedRep}` : ''}` }] : []),
                   { icon: Wrench, label: t('Travaux'), value: profile ? t(profile.work) : lead.message || '—' },
-                  { icon: Flame, label: t('Urgence'), value: profile ? t(profile.urgency) : '—' },
-                  { icon: Wallet, label: t('Budget'), value: profile ? t(profile.budget) : '—' },
-                  { icon: CalendarClock, label: t('Échéance'), value: profile ? t(profile.timeline) : '—' },
-                  { icon: House, label: t('Propriété'), value: profile ? t(profile.property) : '—' },
+                  // API mode: the lead's AI summary (GET /leads/:id); the qualification fields have no API.
+                  ...(API_MODE
+                    ? aiSummary
+                      ? [{ icon: Sparkles, label: t('Résumé IA'), value: <span className="whitespace-pre-line">{aiSummary}</span> }]
+                      : []
+                    : [
+                        { icon: Flame, label: t('Urgence'), value: profile ? t(profile.urgency) : '—' },
+                        { icon: Wallet, label: t('Budget'), value: profile ? t(profile.budget) : '—' },
+                        { icon: CalendarClock, label: t('Échéance'), value: profile ? t(profile.timeline) : '—' },
+                        { icon: House, label: t('Propriété'), value: profile ? t(profile.property) : '—' },
+                      ]),
                 ],
               },
               {
@@ -473,19 +533,23 @@ export default function LeadDetail() {
                       </span>
                     ),
                   },
-                  {
-                    icon: Tag,
-                    label: t('Étiquettes'),
-                    value: (
-                      <span className="flex flex-wrap gap-1 pt-0.5">
-                        {(profile?.tags ?? []).map((tag) => (
-                          <span key={tag} className="badge bg-sand text-ink-secondary">
-                            {t(tag)}
-                          </span>
-                        ))}
-                      </span>
-                    ),
-                  },
+                  ...(API_MODE
+                    ? []
+                    : [
+                        {
+                          icon: Tag,
+                          label: t('Étiquettes'),
+                          value: (
+                            <span className="flex flex-wrap gap-1 pt-0.5">
+                              {(profile?.tags ?? []).map((tag) => (
+                                <span key={tag} className="badge bg-sand text-ink-secondary">
+                                  {t(tag)}
+                                </span>
+                              ))}
+                            </span>
+                          ),
+                        },
+                      ]),
                 ],
               },
             ]}

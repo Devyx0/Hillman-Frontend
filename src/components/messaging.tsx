@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { BellRing, ChevronDown, Languages, LoaderCircle, Mail, MessageSquare, Repeat, Send, Sparkles, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BellRing, ChevronDown, Languages, LoaderCircle, Mail, MessageSquare, Repeat, Send, Zap } from 'lucide-react'
 import { inLang, langName, t, type Lang } from '../i18n'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
@@ -7,7 +7,10 @@ import { Drawer, Field, type Icon } from './ui'
 import { Dropdown } from './dropdown'
 import { API_MODE } from '../api/config'
 import * as api from '../api/endpoints'
-import { sendError, type ContactRef } from '../data/conversations-api'
+import { fillTemplate, plainText, sendError, useMessageTemplates, type ContactRef, type MergeValues } from '../data/conversations-api'
+import { companyUuid, REF } from '../data/api-sync'
+import { ME, repById } from '../data/mock'
+import type { ApiMessageTemplate, MessagePurpose, Uuid } from '../api/types'
 
 export type MessageKind = 'sms' | 'email' | 'sequence' | 'reminder'
 
@@ -29,6 +32,64 @@ export interface MessageCtx {
    * POST /conversations/:id/messages); the other kinds have no API yet.
    */
   contact?: ContactRef
+  /**
+   * API mode: the company the message is sent for (slug or uuid), to read its message templates. When absent it is
+   * found from `company` (its name) or the user's only company.
+   */
+  companyId?: string
+}
+
+/**
+ * Name a draft is signed with: the assigned rep's full name, else the signed-in user's (API mode), else the demo user.
+ */
+export function signerName(repId?: string | null): string | undefined {
+  const r = repId ? repById(repId) : undefined
+  if (r?.name && r.name !== '—') return r.name
+  if (API_MODE) {
+    const me = REF.me?.user
+    return me ? `${me.first_name ?? ''} ${me.last_name ?? ''}`.trim() || undefined : undefined
+  }
+  return ME.name
+}
+
+/** The company uuid of a compose context (API mode), to read its templates and consents. */
+function companyOf(c: MessageCtx): Uuid | undefined {
+  if (c.companyId) return companyUuid(c.companyId) ?? (REF.slugByUuid.has(c.companyId) ? c.companyId : undefined)
+  const byName = c.company ? (REF.companies.find((x) => x.name === c.company)?.id ?? REF.me?.memberships.find((m) => m.company_name === c.company)?.company_id) : undefined
+  if (byName) return byName
+  const ms = REF.me?.memberships ?? []
+  return ms.length === 1 ? ms[0].company_id : undefined
+}
+
+/** The template a kind opens with: the one made for that purpose, else the first. */
+const PREFERRED_PURPOSE: Record<Exclude<MessageKind, 'sequence'>, (c: MessageCtx) => MessagePurpose> = {
+  sms: (c) => (c.quoteNo ? 'follow_up' : 'general'),
+  reminder: () => 'appointment_reminder',
+  email: () => 'quote_delivery',
+}
+
+/** Merge-field values of a compose context ({prénom} {représentant} {compagnie} {no} {date}). */
+const mergeOf = (c: MessageCtx): MergeValues => ({ prénom: c.first, représentant: c.rep, compagnie: c.company, no: c.quoteNo, date: c.date })
+
+/**
+ * SMS consent of a client for a company (GET /clients/:id/consents): true / false once read; undefined while loading,
+ * when no client is known or when it could not be read.
+ */
+function useSmsConsent(clientId: Uuid | undefined, companyId: Uuid | undefined): boolean | undefined {
+  const [state, setState] = useState<{ key: string; ok: boolean } | null>(null)
+  const key = clientId ? `${clientId}:${companyId ?? ''}` : ''
+  useEffect(() => {
+    if (!clientId) return
+    let live = true
+    api.listConsents(clientId).then(
+      (r) => live && setState({ key, ok: r.current.some((c) => c.channel === 'sms' && c.is_current && (!companyId || c.company_id === companyId)) }),
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [clientId, companyId, key])
+  return state && state.key === key && key ? state.ok : undefined
 }
 
 /** The SMS contact of a client / lead id (API mode only; undefined otherwise). */
@@ -46,20 +107,20 @@ export const MESSAGE_KINDS: Record<MessageKind, { label: string; icon: Icon; hin
   reminder: { label: 'Rappel de rendez-vous', icon: BellRing, hint: 'Texto la veille du rendez-vous' },
 }
 
-const signature = (c: MessageCtx) => `${c.rep ?? 'Jean-Pierre'}\n${c.company ?? 'Toitures Hillman'}`
+const signature = (c: MessageCtx) => [c.rep, c.company].filter(Boolean).join('\n')
 
 /** Template variables (call-time only: `date` default goes through `t()`, so call inside `inLang`). */
 const vars = (c: MessageCtx) => ({
   first: c.first ?? '',
-  rep: c.rep ?? 'Jean-Pierre',
-  company: c.company ?? 'Toitures Hillman',
+  rep: c.rep ?? '',
+  company: c.company ?? '',
   quoteNo: c.quoteNo ?? '',
   date: c.date ?? t('demain à 10 h'),
   signature: signature(c),
 })
 
 /**
- * Mockup: `fd`. `name` is shown in the rep's UI language; `text` and `subject` are drafts, written in
+ * Demo mode only (API mode reads the company's templates). Mockup: `fd`. `name` is shown in the rep's UI language; `text` and `subject` are drafts, written in
  * the client's language (`ctx.lang`) — use `draftText()` / `draftSubject()`.
  */
 export const TEMPLATES: { id: string; name: string; kinds: MessageKind[]; text: (c: MessageCtx) => string; subject?: (c: MessageCtx) => string }[] = [
@@ -75,15 +136,6 @@ export const draftText = (tpl: (typeof TEMPLATES)[number] | undefined, c: Messag
 /** A template's email subject, in the client's language. */
 export const draftSubject = (tpl: (typeof TEMPLATES)[number] | undefined, c: MessageCtx) => (tpl?.subject ? inLang(draftLang(c), () => tpl.subject!(c)) : '')
 
-/** Stand-in for the AI rewrite the backend will provide (mockup: `N3`). Rewrites in the client's language. */
-const improveWithAI = (text: string, lang: Lang) =>
-  inLang(lang, () =>
-    text
-      .replace(t('Avez-vous bien reçu'), t("Je voulais m'assurer que vous avez bien reçu"))
-      .replace(t('Je reste disponible pour vos questions.'), t("Si vous avez des questions sur les matériaux ou l'échéancier, je peux passer vous voir cette semaine."))
-      .replace(t('Nous sommes très heureux'), t('Merci encore, nous sommes très heureux')),
-  )
-
 /** Matches the default sequence in `FOLLOW_UP_SEQUENCES` (client decision: J+6, J+12, J+20 by email and text). */
 const SEQUENCE_STEPS: { d: string; icon: Icon; t: string; s: string }[] = [
   { d: 'J+6', icon: Mail, t: 'Courriel et texto de suivi', s: 'Modèles « Suivi de soumission », avec le lien pour accepter' },
@@ -97,11 +149,21 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
   const [subject, setSubject] = useState('')
   const [templateId, setTemplateId] = useState('')
   const lang = draftLang(ctx)
-  const [improving, setImproving] = useState(false)
   const [sending, setSending] = useState(false)
   const meta = kind ? MESSAGE_KINDS[kind] : null
+  /** Texto and rappel go out as an SMS. */
+  const smsKind = kind === 'sms' || kind === 'reminder'
   /** A real SMS (API mode, contact known). */
-  const realSms = kind === 'sms' && !!ctx.contact
+  const realSms = smsKind && !!ctx.contact
+  /** API mode with no client or lead to text: nothing can be sent. */
+  const noContact = API_MODE && smsKind && !ctx.contact
+  const useApiTemplates = API_MODE && !!kind && kind !== 'sequence'
+  const coUuid = API_MODE && kind ? companyOf(ctx) : undefined
+  const apiTemplates = useMessageTemplates(coUuid, kind === 'email' ? 'email' : 'sms', useApiTemplates)
+  const clientId = ctx.contact && 'client_id' in ctx.contact ? ctx.contact.client_id : undefined
+  const consent = useSmsConsent(API_MODE && smsKind ? clientId : undefined, coUuid)
+  /** API mode: pick the default template once the list for this opening has arrived. */
+  const pickDefault = useRef(false)
 
   const sendSms = async () => {
     if (!ctx.contact || !text.trim() || sending) return
@@ -118,9 +180,22 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
     }
   }
   const templates = TEMPLATES.filter((t) => kind && t.kinds.includes(kind))
+  const applyApi = (tpl: ApiMessageTemplate) => {
+    const v = mergeOf(ctx)
+    setTemplateId(tpl.id)
+    setText(fillTemplate(plainText(tpl.body), v))
+    setSubject(tpl.subject ? fillTemplate(plainText(tpl.subject), v) : '')
+  }
 
   useEffect(() => {
     if (!kind || kind === 'sequence') return
+    if (API_MODE) {
+      setTemplateId('')
+      setText('')
+      setSubject('')
+      pickDefault.current = true
+      return
+    }
     const first = TEMPLATES.find((t) => t.kinds.includes(kind))
     setTemplateId(first?.id ?? '')
     setText(draftText(first, ctx))
@@ -128,17 +203,20 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind])
 
+  useEffect(() => {
+    const items = apiTemplates.items
+    if (!API_MODE || !kind || kind === 'sequence' || !items || !pickDefault.current) return
+    pickDefault.current = false
+    const purpose = PREFERRED_PURPOSE[kind](ctx)
+    const first = items.find((x) => x.purpose === purpose) ?? items[0]
+    if (first) applyApi(first)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiTemplates.items, kind])
+
   const close = () => {
     setText('')
     setSubject('')
     onClose()
-  }
-  const improve = () => {
-    setImproving(true)
-    window.setTimeout(() => {
-      setText((prev) => improveWithAI(prev, lang))
-      setImproving(false)
-    }, 600)
   }
 
   return (
@@ -189,29 +267,50 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             <>
               <div className="flex items-end gap-2 flex-wrap">
                 <Field label={t('Modèle')} className="flex-1 min-w-[12rem]">
-                  <Dropdown
-                    value={templateId}
-                    onChange={(e) => {
-                      setTemplateId(e.target.value)
-                      const tpl = TEMPLATES.find((x) => x.id === e.target.value)
-                      if (tpl) {
-                        setText(draftText(tpl, ctx))
-                        setSubject(draftSubject(tpl, ctx))
+                  {useApiTemplates ? (
+                    <Dropdown
+                      value={templateId}
+                      onChange={(e) => {
+                        const tpl = apiTemplates.items?.find((x) => x.id === e.target.value)
+                        if (tpl) applyApi(tpl)
+                      }}
+                      disabled={!apiTemplates.items?.length}
+                      placeholder={
+                        apiTemplates.items === undefined
+                          ? t('Chargement…')
+                          : apiTemplates.items.length === 0
+                            ? (apiTemplates.error ?? (kind === 'email' ? t('Aucun modèle de courriel. Ajoutez-en dans Paramètres › Modèles de messages.') : t('Aucun modèle de texto. Ajoutez-en dans Paramètres › Modèles de messages.')))
+                            : t('Choisir un modèle')
                       }
-                    }}
-                    className="form-input"
-                  >
-                    {templates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {t(tpl.name)}
-                      </option>
-                    ))}
-                  </Dropdown>
+                      className="form-input"
+                    >
+                      {(apiTemplates.items ?? []).map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.name}
+                        </option>
+                      ))}
+                    </Dropdown>
+                  ) : (
+                    <Dropdown
+                      value={templateId}
+                      onChange={(e) => {
+                        setTemplateId(e.target.value)
+                        const tpl = TEMPLATES.find((x) => x.id === e.target.value)
+                        if (tpl) {
+                          setText(draftText(tpl, ctx))
+                          setSubject(draftSubject(tpl, ctx))
+                        }
+                      }}
+                      className="form-input"
+                    >
+                      {templates.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {t(tpl.name)}
+                        </option>
+                      ))}
+                    </Dropdown>
+                  )}
                 </Field>
-                <button onClick={improve} disabled={improving} className="btn btn-sm btn-quiet">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {t("Améliorer avec l'IA")}
-                </button>
               </div>
               {kind === 'email' && (
                 <Field label={t('Objet')}>
@@ -221,15 +320,19 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
               <Field label={t('Message')}>
                 <div className="relative">
                   <textarea value={text} onChange={(e) => setText(e.target.value)} lang={lang === 'en' ? 'en-CA' : 'fr-CA'} rows={kind === 'email' ? 10 : 5} className="form-input h-auto py-2.5 leading-relaxed" />
-                  {improving && (
-                    <div className="absolute inset-0 bg-white/70 rounded-md flex items-center justify-center gap-2 text-sm text-ink-mute">
-                      <LoaderCircle className="w-4 h-4 animate-spin" />
-                      {t('Amélioration…')}
-                    </div>
-                  )}
                 </div>
               </Field>
-              {kind !== 'email' && <p className="text-2xs text-ink-mute tnum">{realSms ? t('{n} / 1600 caractères · envoyé du numéro de la compagnie', { n: text.length }) : t('{n} caractères · consentement texto ✓', { n: text.length })}</p>}
+              {kind !== 'email' &&
+                (API_MODE ? (
+                  <p className="text-2xs text-ink-mute tnum">
+                    {realSms ? t('{n} / 1600 caractères · envoyé du numéro de la compagnie', { n: text.length }) : t('{n} caractères', { n: text.length })}
+                    {consent === true && ` · ${t('consentement texto ✓')}`}
+                    {consent === false && <span className="text-tone-critical-ink font-semibold">{` · ${t('aucun consentement texto')}`}</span>}
+                  </p>
+                ) : (
+                  <p className="text-2xs text-ink-mute tnum">{t('{n} caractères · consentement texto ✓', { n: text.length })}</p>
+                ))}
+              {noContact && <p className="text-2xs text-tone-critical-ink">{t('Aucun client ou lead lié : ouvrez sa fiche pour lui envoyer un texto.')}</p>}
             </>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
@@ -249,7 +352,8 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             )}
             <button
               className="btn btn-sm btn-primary"
-              disabled={sending || (realSms && (!text.trim() || text.length > 1600))}
+              disabled={sending || noContact || (realSms && (!text.trim() || text.length > 1600))}
+              title={noContact ? t('Aucun client ou lead lié : ouvrez sa fiche pour lui envoyer un texto.') : undefined}
               onClick={() => {
                 if (realSms) return void sendSms()
                 toast(kind === 'sequence' ? t('Relance automatique démarrée') : t('Envoyé'))

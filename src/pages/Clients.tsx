@@ -14,7 +14,7 @@ import { CLIENTS, COMPANIES, TODAY, clientLang, fullName, type CompanyId, ALL_CO
 import { request, useStore } from '../data/store'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
-import { cn, normalize } from '../lib/utils'
+import { cn, normalize, num } from '../lib/utils'
 import { locale, t } from '../i18n'
 import { API_MODE } from '../api/config'
 import { REF, searchClients } from '../data/api-sync'
@@ -26,6 +26,43 @@ const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
 const createdOf = (c: { createdAt?: string; since?: string }) => c.createdAt ?? (c.since ? `${c.since}-01-01` : '')
 const createdLabel = (c: { createdAt?: string; since?: string }) =>
   c.createdAt ? new Date(c.createdAt.slice(0, 10) + 'T12:00').toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : (c.since ?? '')
+
+/** CSV download of the given clients (the rows already loaded on this device; same format as the quotes export). */
+function exportCsv(rows: { c: (typeof CLIENTS)[number]; served: CompanyId[] }[]) {
+  const head = [t('Client'), t('Organisation'), t('Type'), t('Téléphone'), t('Cellulaire'), t('Courriel'), t('Adresse'), t('Ville'), t('Code postal'), t('Langue'), t('Compagnies'), t('Soumissions'), t('Créé le'), t('Dernière activité')]
+  const cell = (v: string | number | undefined) => {
+    const s = String(v ?? '')
+    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const lines = rows.map(({ c, served }) =>
+    [
+      fullName(c),
+      c.company ?? '',
+      t(c.type),
+      c.phone,
+      c.mobile ?? '',
+      c.email,
+      [c.no, c.street].filter(Boolean).join(' '),
+      c.city,
+      c.postal,
+      clientLang(c) === 'en' ? t('Anglais') : t('Français'),
+      served.map((id) => ALL_COMPANIES.find((x) => x.id === id)?.name ?? id).join(', '),
+      c.quotes,
+      createdOf(c).slice(0, 10),
+      c.lastActivity ?? '',
+    ]
+      .map(cell)
+      .join(','),
+  )
+  const blob = new Blob(['\ufeff' + [head.map(cell).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `clients-${TODAY}.csv`
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  toast(t('Export CSV de {n} clients', { n: num(rows.length) }))
+}
 
 type SortKey = 'name' | 'phone' | 'email' | 'address' | 'companies' | 'created' | 'activity'
 type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null
@@ -159,7 +196,7 @@ export default function Clients() {
         actions={
           <>
             {can('clients.export') && (
-              <button onClick={() => toast(t('Export CSV lancé'))} className="btn btn-sm btn-secondary">
+              <button onClick={() => exportCsv(rows)} disabled={!rows.length} className="btn btn-sm btn-secondary">
                 <Download className="w-4 h-4" />
                 {t('Exporter')}
               </button>
@@ -214,7 +251,7 @@ export default function Clients() {
               {t('Relancer')}
             </button>
             {can('clients.export') && (
-              <button onClick={() => toast(t('Export de la sélection'))} className="btn btn-xs bg-white/15 text-white hover:bg-white/25">
+              <button onClick={() => exportCsv(visible.filter((c) => selected.has(c.id)).map((c) => ({ c, served: companiesServing(c) })))} className="btn btn-xs bg-white/15 text-white hover:bg-white/25">
                 <Download className="w-3.5 h-3.5" />
                 {t('Exporter')}
               </button>

@@ -5,6 +5,7 @@ import { AuthProvider } from './auth/AuthContext'
 import { RequireAuth, RequirePermission } from './auth/guards'
 import { LanguageProvider } from './i18n/LanguageProvider'
 import { SplashScreen } from './components/states'
+import { API_MODE } from './api/config'
 import Login from './pages/account/Login'
 import AppLayout from './layout/AppLayout'
 import Today from './pages/Today'
@@ -56,7 +57,8 @@ export default function App() {
           <Route path="/portail/:no/annulation" element={<PortalCancellation />} />
           {/* Account (no app chrome) */}
           <Route path="/connexion" element={<Login />} />
-          <Route path="/invitation/:token" element={<Invitation />} />
+          {/* With the backend, invitations are Supabase e-mail links that land on « choose your password ». */}
+          <Route path="/invitation/:token" element={API_MODE ? <Navigate to="/mot-de-passe?nouveau=invitation" replace /> : <Invitation />} />
           <Route path="/mot-de-passe" element={<ResetPassword />} />
           {/* Everything else needs a signed-in user */}
           <Route

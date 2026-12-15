@@ -198,6 +198,8 @@ export interface ApiClientQuote {
   quote_prefix: string | null
   company_name: string
   display_number: string
+  /** Imported from the old system (Logicia). */
+  is_migrated?: boolean
 }
 
 export interface ApiClientDetail extends ApiClient {
