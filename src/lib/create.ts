@@ -5,7 +5,7 @@
  *   openCreate('quote', { clientId, leadId })
  *   openCreate('client')
  *   openCreate('lead', { company: 'sg' })
- *   openCreate('appointment')   // booking form; once saved, opens the calendar on that day
+ *   openCreate('appointment', { quoteId })   // booking form (prefilled from the quote); once saved, opens the calendar on that day
  */
 import type { CompanyId } from '../data/mock'
 
@@ -15,6 +15,8 @@ export interface CreatePrefill {
   company?: CompanyId
   clientId?: string
   leadId?: string
+  /** Appointment: the quote the booking form is prefilled from. */
+  quoteId?: string
   /** For a new client created from a lead or the quote flow. */
   name?: string
   phone?: string

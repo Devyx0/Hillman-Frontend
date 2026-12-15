@@ -4,7 +4,8 @@ import { useAccess } from '../../auth/access'
 import { useAuth } from '../../auth/AuthContext'
 import { inScope, useApp } from '../../context/AppContext'
 import { agendaReps } from '../../pages/agenda/calendar'
-import { AppointmentForm } from '../../pages/agenda/drawers'
+import { AppointmentForm, prefillFromQuote } from '../../pages/agenda/drawers'
+import { quoteById } from '../../data/store'
 import { leadById } from '../../data/leads'
 import { onCreate, type CreateKind, type CreatePrefill } from '../../lib/create'
 import { t } from '../../i18n'
@@ -41,12 +42,16 @@ export default function CreateHost() {
   // The booking form is its own drawer (the same one as on the Calendar), opened over the current page.
   if (state?.kind === 'appointment') {
     // Same reps as the Calendar: all of the scope's reps, or only my own column.
-    const reps = can('calendar.allReps') ? agendaReps().filter((r) => r.company === 'all' || inScope(scope, r.company)) : agendaReps().filter((r) => r.id === user?.repId)
+    const allReps = can('calendar.allReps')
+    const reps = allReps ? agendaReps().filter((r) => r.company === 'all' || inScope(scope, r.company)) : agendaReps().filter((r) => r.id === user?.repId)
+    // From a quote the user may open (a client's open quote): prefilled like the Calendar's « ?nouveau=<quote> ».
+    const q = state.prefill.quoteId ? quoteById(state.prefill.quoteId) : undefined
+    const prefill = q && access.quote(q) ? prefillFromQuote(q, allReps || q.repId === user?.repId ? q.repId : (user?.repId ?? q.repId)) : null
     return (
       <AppointmentForm
         key={state.key}
         open
-        prefill={null}
+        prefill={prefill}
         reps={reps}
         onClose={close}
         onSaved={(a) => navigate(`/agenda?jour=${a.day}`)}
