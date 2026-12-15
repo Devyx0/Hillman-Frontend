@@ -5,6 +5,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { LoaderCircle, ShieldCheck, TriangleAlert, UserPlus } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
+import { useApp } from '../../context/AppContext'
 import { registerClientCompany } from '../../data/clients'
 import { COMPANIES, companyById, type Client, type CompanyId } from '../../data/mock'
 import { PRIVACY, activeSources } from '../../data/settings'
@@ -50,7 +51,10 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
   const { companies, user } = useAuth()
   const sources = activeSources()
   const name = splitName(prefill.name)
-  const [company, setCompany] = useState<CompanyId>(fixedCompany ?? (prefill.company && companies.includes(prefill.company) ? prefill.company : undefined) ?? companies[0] ?? 'toit')
+  const { scope } = useApp()
+  // A company chosen top-left is the client's company: no field then.
+  const scoped = scope !== 'all' && companies.includes(scope) ? scope : undefined
+  const [company, setCompany] = useState<CompanyId>(fixedCompany ?? scoped ?? (prefill.company && companies.includes(prefill.company) ? prefill.company : undefined) ?? companies[0] ?? 'toit')
   const [f, setF] = useState({
     first: name.first,
     last: name.last,
@@ -176,7 +180,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
   return (
     <form onSubmit={submit} noValidate className="flex flex-col min-h-full">
       <div className="p-5 space-y-5 flex-1">
-        {!fixedCompany && companies.length > 1 && (
+        {!fixedCompany && !scoped && companies.length > 1 && (
           <Field label={t('Compagnie')}>
             <Dropdown className="form-input" value={company} onChange={(e) => setCompany(e.target.value as CompanyId)}>
               {COMPANIES.filter((c) => companies.includes(c.id)).map((c) => (

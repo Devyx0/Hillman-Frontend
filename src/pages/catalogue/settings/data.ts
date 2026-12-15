@@ -59,6 +59,7 @@ export const PHONE_FORWARDING: Record<CompanyId, PhoneForwarding> = {
 }
 export function savePhoneForwarding(company: CompanyId, v: PhoneForwarding) {
   PHONE_FORWARDING[company] = v
+  persistIntake()
   commit()
 }
 
@@ -69,6 +70,7 @@ export const GOOGLE_BUSINESS: Record<CompanyId, { profile: string; state: Connec
 }
 export function saveGoogleBusiness(company: CompanyId, v: { profile: string; state: ConnectionState }) {
   GOOGLE_BUSINESS[company] = v
+  persistIntake()
   commit()
 }
 
@@ -80,8 +82,35 @@ export const INTAKE_MAPPING: Record<CompanyId, { websiteSource: string; googleSo
 }
 export function saveIntakeMapping(company: CompanyId, v: (typeof INTAKE_MAPPING)[CompanyId]) {
   INTAKE_MAPPING[company] = v
+  persistIntake()
   commit()
 }
+
+/**
+ * Phone forwarding, Google Business and the intake mapping have no backend: they run as a demo, kept in this
+ * browser (localStorage) so a reload does not undo them. Read once when the module loads.
+ */
+const INTAKE_KEY = 'hc.lead-intake-demo.v1'
+function persistIntake() {
+  try {
+    localStorage.setItem(INTAKE_KEY, JSON.stringify({ phone: PHONE_FORWARDING, google: GOOGLE_BUSINESS, mapping: INTAKE_MAPPING }))
+  } catch {
+    /* storage unavailable: kept for this session only */
+  }
+}
+;(() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(INTAKE_KEY) ?? 'null')
+    if (!v) return
+    for (const id of Object.keys(PHONE_FORWARDING) as CompanyId[]) {
+      if (v.phone?.[id]) PHONE_FORWARDING[id] = { ...PHONE_FORWARDING[id], ...v.phone[id] }
+      if (v.google?.[id]) GOOGLE_BUSINESS[id] = { ...GOOGLE_BUSINESS[id], ...v.google[id] }
+      if (v.mapping?.[id]) INTAKE_MAPPING[id] = { ...INTAKE_MAPPING[id], ...v.mapping[id] }
+    }
+  } catch {
+    /* unreadable: the defaults */
+  }
+})()
 
 // ── Change log ──────────────────────────────────────────────────────────────
 export type ChangeArea = 'soumissions' | 'agenda' | 'parametres' | 'utilisateurs' | 'catalogue'

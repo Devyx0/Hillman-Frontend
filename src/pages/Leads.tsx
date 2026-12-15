@@ -23,6 +23,7 @@ import { ComposeDrawer, signerName, smsContact, type MessageCtx } from '../compo
 import { MenuButton, type MenuItem } from '../components/menu'
 import { toast } from '../lib/toast'
 import { cn, normalize } from '../lib/utils'
+import { leadStageKey, styleColor, styleLabel, tintStyle } from '../data/status-style'
 import { SortMenu } from '../components/sort-menu'
 
 type Filter = 'all' | LeadBucket
@@ -383,11 +384,14 @@ const STAGE_PILL = ['bg-tone-warn-soft text-tone-warn-ink', 'bg-primary-wash tex
 function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   const stage = leadStage(lead)
   const converted = stage === 4
-  const name = stage < 0 ? t('Non qualifié') : converted ? t('Converti') : t(LEAD_STAGES[stage])
-  const pill = stage < 0 ? 'bg-sand text-ink-secondary' : STAGE_PILL[stage]
+  const key = leadStageKey(stage)
+  const name = styleLabel('lead', key)
+  const custom = styleColor('lead', key)
+  const pill = custom ? '' : stage < 0 ? 'bg-sand text-ink-secondary' : STAGE_PILL[stage]
+  const pillStyle = custom ? tintStyle(custom) : undefined
   const set = async (status: string) => {
     if (status === lead.status) return
-    const message = t('Étape : {stage}', { stage: t(status) })
+    const message = t('Étape : {stage}', { stage: styleLabel('lead', status) })
     if (!API_MODE) {
       updateLocalLead(lead.id, { status })
       return toast(message)
@@ -402,7 +406,7 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   const items: MenuItem[] = [
     ...LEAD_STAGES.map(
       (s, i): MenuItem => ({
-        label: t(s),
+        label: i < 4 ? styleLabel('lead', leadStageKey(i)) : t(s),
         icon: STAGE_ICONS[i],
         hint: i === 3 && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : undefined,
         active: i === stage,
@@ -410,11 +414,11 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
         onSelect: () => (i >= 3 ? onOpen() : void set(['Nouveau', 'Contacté', 'Qualifié'][i])),
       }),
     ),
-    { label: t('Non qualifié'), icon: Ban, divider: true, active: stage < 0, end: stage < 0 ? <Check className="w-4 h-4 text-primary-press" /> : undefined, onSelect: () => void set(LEAD_LOST) },
+    { label: styleLabel('lead', LEAD_LOST), icon: Ban, divider: true, active: stage < 0, end: stage < 0 ? <Check className="w-4 h-4 text-primary-press" /> : undefined, onSelect: () => void set(LEAD_LOST) },
   ]
   if (converted)
     return (
-      <span className={cn('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap', pill)}>{name}</span>
+      <span className={cn('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap', pill)} style={pillStyle}>{name}</span>
     )
   return (
     <MenuButton
@@ -429,6 +433,7 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
         </>
       }
       triggerClassName={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', pill)}
+      triggerStyle={pillStyle}
     />
   )
 }

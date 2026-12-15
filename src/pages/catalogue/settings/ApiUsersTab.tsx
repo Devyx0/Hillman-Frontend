@@ -20,6 +20,7 @@ import { toast } from '../../../lib/toast'
 import { normalize } from '../../../lib/utils'
 import { Dropdown } from '../../../components/dropdown'
 import { Pagination, usePagination } from '../../../components/pagination'
+import { useLockedCompany } from './shared'
 
 const ROLES: [MembershipRole, string][] = [
   ['representative', 'Représentant'],
@@ -33,7 +34,10 @@ export function ApiUsersTab() {
   const { user } = useAuth()
   // Only the companies where the signed-in user is admin can be managed.
   const adminCompanies = COMPANIES.filter((c) => REF.me?.memberships.some((m) => m.slug === c.id && m.role === 'admin'))
-  const [company, setCompany] = useState<CompanyId | undefined>(adminCompanies[0]?.id)
+  const locked = useLockedCompany()
+  const [picked, setCompany] = useState<CompanyId | undefined>(adminCompanies[0]?.id)
+  // A company chosen top-left: that company only (if the user is its admin).
+  const company = locked ? adminCompanies.find((c) => c.id === locked)?.id : picked
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; users: ApiCompanyUser[]; error?: string }>({ status: 'loading', users: [] })
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
@@ -105,7 +109,7 @@ export function ApiUsersTab() {
         }
       >
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-hairline">
-          {adminCompanies.length > 1 && (
+          {adminCompanies.length > 1 && !locked && (
             <Dropdown className="form-input h-8 text-xs w-auto" value={company} onChange={(e) => setCompany(e.target.value as CompanyId)} aria-label={t('Compagnie')}>
               {adminCompanies.map((c) => (
                 <option key={c.id} value={c.id}>

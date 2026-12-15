@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { Ban, Check, CircleDollarSign, Clock, Mail, MessageSquare, Pause, PenLine, Play, Workflow } from 'lucide-react'
+import { Ban, Check, CircleDollarSign, Clock, Mail, MessageSquare, PenLine, Workflow } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge, Field } from '../../components/ui'
 import { BuilderSection, StatusPicker } from '../../components/quote-shared'
 import { followUpState } from '../../components/quote-status'
 import { TODAY } from '../../data/mock'
 import { FOLLOW_UP_SEQUENCES, isOptedOut } from '../../data/settings'
-import { recordPayment, setFollowUpPaused, type QuoteStatusRecord } from '../../data/store'
+import { recordPayment, type QuoteStatusRecord } from '../../data/store'
 import { locale, t } from '../../i18n'
 import { toast } from '../../lib/toast'
 import { cn, money } from '../../lib/utils'
@@ -82,7 +82,6 @@ function Decision({ b, onStatusChange }: { b: Builder; onStatusChange?: () => vo
 
 /** Automatic follow-up of this quote: the company sequence, sent / next steps, pause / resume, stop state. */
 function FollowUps({ b }: { b: Builder }) {
-  const { can } = useAuth()
   const q = b.quote
   const info = followUpState(q)
   const seq = FOLLOW_UP_SEQUENCES[q.company]
@@ -99,18 +98,7 @@ function FollowUps({ b }: { b: Builder }) {
           {t('Relance auto')}
         </p>
         <Badge tone={tone}>{info.label}</Badge>
-        {info.pausable && can('quotes.edit') && (
-          <button
-            className="btn btn-xs btn-secondary"
-            onClick={() => {
-              setFollowUpPaused(q.id, info.kind !== 'paused')
-              toast(info.kind === 'paused' ? t('Relances reprises') : t('Relances en pause pour {no}', { no: q.no }))
-            }}
-          >
-            {info.kind === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            {info.kind === 'paused' ? t('Reprendre') : t('Pause')}
-          </button>
-        )}
+        {/* Read-only: follow-ups are set for the whole company in Paramètres → Suivis automatiques. */}
       </div>
       <ol className="space-y-1.5">
         {steps.map((s) => {

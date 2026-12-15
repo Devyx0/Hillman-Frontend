@@ -13,7 +13,8 @@ import type { QuoteStatusRecord, StatusChange } from '../data/store'
 import { t } from '../i18n'
 import { cn } from '../lib/utils'
 import { HoverTip, QuoteStatusBadge, statusDetail, useChangeStatus } from './quote-status'
-import { Field, StatusBadge, statusToneClass } from './ui'
+import { Field, StatusBadge, statusToneClass, statusToneStyle } from './ui'
+import { styleLabel } from '../data/status-style'
 
 /**
  * Status dropdown for list rows and the builder header (mockup: `r4`).
@@ -55,11 +56,12 @@ export function StatusPicker({
           <button
             onClick={() => setOpen((o) => !o)}
             className={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', statusToneClass(q.status))}
+            style={statusToneStyle(q.status)}
             aria-label={t('Changer le statut')}
             aria-haspopup="menu"
             aria-expanded={open}
           >
-            <span className="truncate">{t(q.status)}</span>
+            <span className="truncate">{styleLabel('quote', q.status)}</span>
             <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
           </button>
         ) : (

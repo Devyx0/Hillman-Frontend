@@ -5,10 +5,11 @@
  *   openCreate('quote', { clientId, leadId })
  *   openCreate('client')
  *   openCreate('lead', { company: 'sg' })
+ *   openCreate('appointment')   // booking form; once saved, opens the calendar on that day
  */
 import type { CompanyId } from '../data/mock'
 
-export type CreateKind = 'quote' | 'client' | 'lead'
+export type CreateKind = 'quote' | 'client' | 'lead' | 'appointment'
 
 export interface CreatePrefill {
   company?: CompanyId

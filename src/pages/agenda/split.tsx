@@ -3,13 +3,14 @@
  * - Estimates: a list of appointments (the hour-grid views live in ./calendar).
  * - Jobs (work days of signed quotes): week, month and list views, separate from the estimates' grid.
  */
+import { useNavigate } from 'react-router-dom'
 import { CalendarCheck2, ChevronLeft, ChevronRight, HardHat, MapPin } from 'lucide-react'
 import { Empty, RepAvatar } from '../../components/ui'
 import { companyById, repById } from '../../data/mock'
 import { dayDate, dayFromIso, type JobRecord } from '../../data/calendar'
 import { cn, formatHour, money } from '../../lib/utils'
 import { locale, t } from '../../i18n'
-import { DAY_ABBR, TODAY_INDEX, capitalize, personOf, useScopedJobs, type CalEvent } from './calendar'
+import { DAY_ABBR, TODAY_INDEX, addressOf, capitalize, jobAddress, personOf, useScopedJobs, type CalEvent } from './calendar'
 
 const dayTitle = (d: number) => capitalize(dayDate(d).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }))
 
@@ -48,11 +49,13 @@ export function AppointmentsList({ evts, from, to, onOpen }: { evts: CalEvent[];
                           {a.title && personOf(a) && a.title !== a.type ? ` · ${t(a.title)}` : ''}
                           {a.quoteNo ? ` · ${a.quoteNo}` : ''}
                         </span>
+                        {/* Phone: the address goes under the name (beside it from sm up). */}
+                        {addressOf(a) && <span className="block sm:hidden text-xs text-ink-mute truncate">{addressOf(a)}</span>}
                       </span>
-                      {a.city && (
-                        <span className="hidden sm:inline-flex items-center gap-1 text-xs text-ink-mute shrink-0">
-                          <MapPin className="w-3.5 h-3.5" />
-                          {a.city}
+                      {addressOf(a) && (
+                        <span className="hidden sm:inline-flex items-center gap-1 text-xs text-ink-mute min-w-0 max-w-[45%]" title={addressOf(a)}>
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{addressOf(a)}</span>
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1.5 shrink-0 text-xs text-ink-secondary">
@@ -75,24 +78,47 @@ export function AppointmentsList({ evts, from, to, onOpen }: { evts: CalEvent[];
 type JobFilter = (j: JobRecord) => boolean
 
 function JobBar({ j, onOpen, cutLeft, cutRight, tall }: { j: JobRecord; onOpen: (j: JobRecord) => void; cutLeft?: boolean; cutRight?: boolean; tall?: boolean }) {
+  const navigate = useNavigate()
   const company = companyById(j.company)
+  const address = jobAddress(j)
+  // The client's name opens their page (the lead's when there is no client yet); the rest of the card opens the job.
+  const personLink = j.clientId ? `/clients/${j.clientId}` : j.leadId ? `/leads/${j.leadId}` : undefined
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(j)}
-      className={cn('w-full h-full rounded-md px-2 text-left border flex flex-col justify-center min-w-0 hover:shadow-elevated', company.tone)}
-      title={`${t(company.short)} · ${j.client} · ${j.quoteNo} · ${t(j.work)}`}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+        e.preventDefault()
+        onOpen(j)
+      }}
+      className={cn('w-full h-full rounded-md px-2 text-left border flex flex-col justify-center min-w-0 cursor-pointer hover:shadow-elevated', company.tone)}
+      title={[t(company.short), j.client, address, j.quoteNo, t(j.work)].filter(Boolean).join(' · ')}
     >
-      <span className="flex items-center gap-1 text-xs font-semibold truncate">
+      <span className="flex items-center gap-1 text-xs font-semibold min-w-0">
         {cutLeft && <ChevronLeft className="w-3 h-3 shrink-0 -ml-1" />}
-        <span className="truncate flex-1">{j.client}</span>
+        <span className="truncate flex-1 min-w-0">
+          {personLink ? (
+            <button
+              type="button"
+              className="max-w-full truncate align-bottom hover:underline"
+              onClick={(e) => {
+                e.stopPropagation()
+                navigate(personLink)
+              }}
+              title={j.clientId ? t('Ouvrir la fiche du client') : t('Ouvrir le lead')}
+            >
+              {j.client}
+            </button>
+          ) : (
+            j.client
+          )}
+        </span>
         {cutRight && <ChevronRight className="w-3 h-3 shrink-0 -mr-1" />}
       </span>
-      {tall && (
-        <span className="text-2xs opacity-80 truncate">
-          <span className="tnum">{j.quoteNo}</span> · {t(j.work)}
-        </span>
-      )}
-    </button>
+      {tall && <span className="text-2xs opacity-80 truncate">{address || t(j.work)}</span>}
+    </div>
   )
 }
 
@@ -154,10 +180,11 @@ export function JobsWeekView({ days, onOpenJob, filter }: { days: number[]; onOp
 }
 
 /** The current month: up to three jobs per day, « +n » for the rest. Clicking a day opens that day. */
-export function JobsMonthView({ onPickDay, onOpenJob, filter }: { onPickDay: (day: number) => void; onOpenJob: (j: JobRecord) => void; filter: JobFilter }) {
+export function JobsMonthView({ onPickDay, onOpenJob, filter, offset = 0 }: { onPickDay: (day: number) => void; onOpenJob: (j: JobRecord) => void; filter: JobFilter; offset?: number }) {
   const today = dayDate(TODAY_INDEX)
-  const y = today.getFullYear()
-  const m = today.getMonth()
+  const shown = new Date(today.getFullYear(), today.getMonth() + offset, 1, 12)
+  const y = shown.getFullYear()
+  const m = shown.getMonth()
   const daysInMonth = new Date(y, m + 1, 0).getDate()
   const lead = new Date(y, m, 1, 12).getDay()
   const cellCount = Math.ceil((lead + daysInMonth) / 7) * 7
@@ -165,8 +192,8 @@ export function JobsMonthView({ onPickDay, onOpenJob, filter }: { onPickDay: (da
   const indexOf = (d: number) => dayFromIso(`${y}-${pad2(m + 1)}-${pad2(d)}`)
   const jobs = useScopedJobs(indexOf(1), indexOf(daysInMonth)).filter(filter)
   return (
-    <div className="p-4">
-      <div className="grid grid-cols-7 gap-px bg-hairline rounded-lg overflow-hidden">
+    <div className="p-4 lg:h-full">
+      <div className="grid grid-cols-7 lg:grid-rows-[auto] lg:auto-rows-fr lg:h-full gap-px bg-hairline rounded-lg overflow-hidden">
         {DAY_ABBR.map((d) => (
           <div key={d} className="bg-sand label-caps text-center py-2">
             {t(d)}
@@ -225,10 +252,11 @@ export function JobsListView({ from, to, onOpenJob, filter }: { from: number; to
                 <span className="block text-xs text-ink-mute truncate">
                   <span className="tnum">{j.quoteNo}</span> · {t(j.work)}
                 </span>
+                {jobAddress(j) && <span className="block sm:hidden text-xs text-ink-mute truncate">{jobAddress(j)}</span>}
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 text-xs text-ink-mute shrink-0">
-                <MapPin className="w-3.5 h-3.5" />
-                {j.city}
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs text-ink-mute min-w-0 max-w-[40%]" title={jobAddress(j)}>
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{jobAddress(j)}</span>
               </span>
               <span className="hidden md:inline text-xs font-semibold text-ink-secondary shrink-0">{t(j.stage)}</span>
               <span className="text-sm font-semibold text-ink tnum shrink-0 w-24 text-right">{money(j.amount, false)}</span>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone, Plus, Search, X } from 'lucide-react'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
 import { ComposeDrawer, type MessageCtx, type MessageKind, signerName, smsContact } from '../components/messaging'
@@ -91,7 +91,10 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   // Counts and totals from GET /pipeline/summary: final at once, instead of counting the lists while they download.
   // It filters by company and rep only; with the amount or time-in-stage filter on, the cards are counted instead.
   const summaryCompany = filters.company || (scope !== 'all' ? scope : undefined)
-  const summaryWanted = API_MODE && !filters.amount && !filters.age
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  // While searching, the columns count the matching cards (the server summary counts everything).
+  const summaryWanted = API_MODE && !filters.amount && !filters.age && !q
   const summary = usePipelineSummary(summaryWanted ? { company: summaryCompany ? companyUuid(summaryCompany) : undefined, rep: filters.rep || undefined } : null)
   /** « … » in the counts and totals until the summary arrives (the cards are still downloading). */
   const waiting = summaryPending(summaryWanted, summary)
@@ -109,15 +112,25 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
           matchesAmount(d.amount, (filters.amount || 'all') as AmountRange) &&
           (!filters.company || d.company === filters.company) &&
           (!filters.kind || (filters.kind === 'quote' ? !!d.quoteId : !d.quoteId)) &&
-          (!filters.age || d.days > Number(filters.age)),
+          (!filters.age || d.days > Number(filters.age)) &&
+          (!q || matchesQuery(d, q)),
       ),
-    [deals, scope, access, filters, cutoff],
+    [deals, scope, access, filters, cutoff, q], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => a.days - b.days || b.amount - a.amount)
   // Old imported quotes stay in their column (view and download only).
   const canDrag = (d: { quoteId?: string }) => !d.quoteId || (status.canChange && !quoteById(d.quoteId)?.legacy)
   /** The client's (quote) or the lead's phone, for the card's call button. */
   const phoneOf = (d: { id: string; quoteId?: string }) => (d.quoteId ? clientById(quoteById(d.quoteId)?.clientId)?.phone : findLead(d.id)?.phone) || ''
+  /** Search: name, quote number, work, phone (digits) and city / address. */
+  function matchesQuery(d: (typeof deals)[number], needle: string) {
+    const quote = d.quoteId ? quoteById(d.quoteId) : undefined
+    const lead = d.quoteId ? undefined : findLead(d.id)
+    const text = [d.name, d.no, d.work, quote?.city, lead?.city, lead?.email].filter(Boolean).join(' ').toLowerCase()
+    if (text.includes(needle)) return true
+    const digits = needle.replace(/\D/g, '')
+    return digits.length >= 3 && phoneOf(d).replace(/\D/g, '').includes(digits)
+  }
 
   const move = async (id: string, col: ColumnId) => {
     const deal = deals.find((d) => d.id === id)
@@ -197,7 +210,18 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
         }
       />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <label className="relative flex-1 sm:flex-none sm:w-72">
+            <Search className="w-4 h-4 text-ink-mute absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher…')} className="form-input pl-9 pr-8" aria-label={t('Rechercher dans le pipeline')} />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-ink-mute hover:text-ink" aria-label={t('Effacer la recherche')}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </label>
+          <FilterPopover fields={filterFields} value={filters} onChange={setFilters} />
+        </div>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
           <div>
             <p className="label-caps">{t('Pipeline ouvert')}</p>

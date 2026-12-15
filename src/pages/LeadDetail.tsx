@@ -17,6 +17,7 @@ import { AGENDA_TZ, TODAY_DAY, agendaClock, dayDate } from '../data/calendar'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
+import { leadStageKey, styleColor, styleLabel } from '../data/status-style'
 import { API_MODE } from '../api/config'
 import { ApiNotes } from '../components/ApiNotes'
 import * as api from '../api/endpoints'
@@ -319,8 +320,8 @@ export default function LeadDetail() {
   }
   const actionItems: MenuItem[] = [
     ...(lead.phone ? [{ label: t('Appeler'), icon: Phone, hint: formatPhone(lead.phone), onSelect: () => void (window.location.href = telHref(lead.phone)) }] : []),
-    { label: t('Texto'), icon: MessageSquare, hint: lead.phone ? formatPhone(lead.phone) : undefined, onSelect: () => setCompose('sms') },
-    { label: t('Courriel'), icon: Mail, hint: lead.email || undefined, onSelect: () => setCompose('email') },
+    // E-mail opens the user's own mail app (free, outside the app); texting is in the Conversation tab.
+    { label: t('Courriel'), icon: Mail, hint: lead.email || t('Aucun courriel'), disabled: !lead.email, onSelect: () => void (window.location.href = `mailto:${lead.email}`) },
     // Booking an estimate (or another visit once quoted) and the booked visit's reminder.
     ...(stage >= 0
       ? [
@@ -350,12 +351,13 @@ export default function LeadDetail() {
   const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
   const STAGE_HINTS = ['Demande reçue, pas encore contacté', 'Premier contact fait', 'Projet et budget confirmés', 'Estimation au calendrier', 'Une soumission est créée']
   const stageDot = stage < 0 ? 'bg-tone-neutral' : stage === 0 ? 'bg-tone-warn' : stage >= 3 ? 'bg-tone-good' : 'bg-primary'
-  const stageName = stage < 0 ? t('Non qualifié') : stage === 4 ? t('Converti') : t(LEAD_STAGES[stage])
+  const stageName = styleLabel('lead', leadStageKey(stage))
+  const stageColor = styleColor('lead', leadStageKey(stage))
   const converted = stage === 4
   const stageItems: MenuItem[] = [
     ...LEAD_STAGES.map(
       (s, i): MenuItem => ({
-        label: i === 4 ? (converted ? t('Converti') : t(s)) : t(s),
+        label: i === 4 ? (converted ? styleLabel('lead', 'Converti') : t(s)) : styleLabel('lead', leadStageKey(i)),
         icon: STAGE_ICONS[i],
         hint: i === 3 && !booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : t(STAGE_HINTS[i]),
         active: i === stage,
@@ -394,7 +396,7 @@ export default function LeadDetail() {
             <MenuButton
               label={
                 <span className="inline-flex items-center gap-2">
-                  <span className={cn('w-2 h-2 rounded-full', stageDot)} />
+                  <span className={cn('w-2 h-2 rounded-full', !stageColor && stageDot)} style={stageColor ? { backgroundColor: stageColor } : undefined} />
                   <span className="text-ink-mute font-normal">{t('Étape')}</span>
                   {stageName}
                 </span>
@@ -442,17 +444,20 @@ export default function LeadDetail() {
                     icon: UserRound,
                     label: t('Responsable'),
                     value: can('leads.assign') ? (
-                      <Dropdown className="form-input h-8 text-sm mt-0.5" value={lead.repId ?? ''} onChange={(e) => {
-                        const id = e.target.value
-                        setRep(id, repById(id)?.name ?? '')
-                      }} aria-label={t('Responsable')}>
-                        {(API_MODE || !lead.repId) && <option value="">{t('Non assigné')}</option>}
-                        {ownerChoices.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </Dropdown>
+                      <span className="flex items-center gap-2 mt-0.5">
+                        {lead.repId && repById(lead.repId) && <RepAvatar id={lead.repId} size="md" />}
+                        <Dropdown className="form-input h-8 text-sm min-w-0 flex-1" value={lead.repId ?? ''} onChange={(e) => {
+                          const id = e.target.value
+                          setRep(id, repById(id)?.name ?? '')
+                        }} aria-label={t('Responsable')}>
+                          {(API_MODE || !lead.repId) && <option value="">{t('Non assigné')}</option>}
+                          {ownerChoices.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </Dropdown>
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-2">
                         <RepAvatar id={rep.id} size="xs" />
@@ -562,8 +567,8 @@ export default function LeadDetail() {
               onChange={setTab}
               tabs={[
                 { value: 'conversation', label: t('Conversation'), icon: MessageSquare },
-                { value: 'activite', label: t('Activité'), icon: History },
                 { value: 'notes', label: t('Notes'), icon: StickyNote },
+                { value: 'activite', label: t('Activité'), icon: History },
               ]}
             />
             {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ lead_id: lead.id }} name={lead.name} company={lead.company} lang={lang} fill /> : <ThreadPanel thread={thread} phone={lead.phone} lang={lang} />)}

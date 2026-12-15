@@ -86,7 +86,13 @@ export function usePortalQuote(no?: string) {
   const retry = useCallback(() => setAttempt((a) => a + 1), [])
   const quote = state === 'ready' ? quoteByNo(no) : undefined
   const client = quote ? clientById(quote.clientId) : undefined
-  return { state, quote, client, retry, detail: quote && detail?.id === quote.id ? detail : undefined }
+  /** API mode: re-reads the quote from the server (after the client picks a protection plan). */
+  const reload = useCallback(async () => {
+    if (!quote) return
+    const r = await refreshQuote(quote.id)
+    setDetail(r.quote)
+  }, [quote])
+  return { state, quote, client, retry, reload, detail: quote && detail?.id === quote.id ? detail : undefined }
 }
 
 // ── Company settings (API mode) ──────────────────────────────────────────────

@@ -11,6 +11,7 @@ import { COMPANIES, type CompanyId } from '../../../data/mock'
 import { t } from '../../../i18n'
 import { AuditList } from '../../quote-builder/api/media'
 import { Dropdown } from '../../../components/dropdown'
+import { useLockedCompany } from './shared'
 
 const TABLES: [AuditTable | 'all', string][] = [
   ['all', 'Toutes les données'],
@@ -31,7 +32,10 @@ const ACTIONS: [AuditAction | 'all', string][] = [
 export function ApiAuditLog() {
   // Only the companies where the user is admin have a journal they may read.
   const adminCompanies = COMPANIES.filter((c) => REF.me?.memberships.some((m) => m.slug === c.id && m.role === 'admin'))
-  const [company, setCompany] = useState<CompanyId | 'all'>('all')
+  const locked = useLockedCompany()
+  const [picked, setCompany] = useState<CompanyId | 'all'>('all')
+  // A company chosen top-left: that company's journal only.
+  const company: CompanyId | 'all' = locked ?? picked
   const [table, setTable] = useState<AuditTable | 'all'>('all')
   const [action, setAction] = useState<AuditAction | 'all'>('all')
   const [from, setFrom] = useState('')
@@ -80,7 +84,7 @@ export function ApiAuditLog() {
   return (
     <Card title={t('Journal des modifications')} icon={FileClock} pad={false}>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-hairline">
-        {adminCompanies.length > 1 && (
+        {adminCompanies.length > 1 && !locked && (
           <Dropdown className="form-input h-8 text-xs w-auto" value={company} onChange={(e) => setCompany(e.target.value as CompanyId | 'all')} aria-label={t('Compagnie')}>
             <option value="all">{t('Toutes les compagnies')}</option>
             {adminCompanies.map((c) => (

@@ -37,6 +37,8 @@ export interface MessageCtx {
    * found from `company` (its name) or the user's only company.
    */
   companyId?: string
+  /** The recipient's e-mail: « Courriel » opens the user's own mail app on it (mailto:). */
+  email?: string
 }
 
 /**
@@ -371,7 +373,7 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
 }
 
 /** "Actions" dropdown that opens the compose drawer (mockup: `A3`). */
-export function ActionsMenu({ ctx, kinds = ['sms', 'email', 'sequence'], label, variant = 'secondary', className }: { ctx: MessageCtx; kinds?: MessageKind[]; label?: string; variant?: 'primary' | 'quiet' | 'secondary'; className?: string }) {
+export function ActionsMenu({ ctx, kinds = ['sms', 'email'], label, variant = 'secondary', className }: { ctx: MessageCtx; kinds?: MessageKind[]; label?: string; variant?: 'primary' | 'quiet' | 'secondary'; className?: string }) {
   const [open, setOpen] = useState(false)
   const [kind, setKind] = useState<MessageKind | null>(null)
   return (
@@ -390,11 +392,14 @@ export function ActionsMenu({ ctx, kinds = ['sms', 'email', 'sequence'], label, 
               return (
                 <button
                   key={k}
+                  // E-mail goes through the user's own mail app (free, outside the app).
+                  disabled={k === 'email' && !ctx.email}
                   onClick={() => {
                     setOpen(false)
-                    setKind(k)
+                    if (k === 'email') window.location.href = `mailto:${ctx.email}`
+                    else setKind(k)
                   }}
-                  className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-sand"
+                  className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-sand disabled:opacity-50 disabled:hover:bg-transparent"
                 >
                   <m.icon className="w-4 h-4 text-ink-mute mt-0.5 shrink-0" />
                   <span className="min-w-0">

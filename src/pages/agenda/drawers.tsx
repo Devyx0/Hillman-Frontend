@@ -45,6 +45,8 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
   // backend an appointment never shows a client it isn't linked to.
   const guess = !API_MODE && !isAiLead && !isNew && !lead ? (CLIENTS.find((c) => c.city === a.city) ?? CLIENTS[(a.id.charCodeAt(1) * 7) % CLIENTS.length]) : undefined
   const client = a.clientId ? clientById(a.clientId) : quote ? clientById(quote.clientId) : guess
+  // Only a real link (never the demo's guessed client).
+  const profileLink = a.clientId ? `/clients/${a.clientId}` : quote ? `/clients/${quote.clientId}` : a.leadId ? `/leads/${a.leadId}` : undefined
   const name = client ? fullName(client) : lead ? lead.name : isAiLead ? 'Catherine Drolet' : (a.notes?.split('\n')[0] ?? '—')
   const phone = client ? [client.phone, client.mobile].filter(Boolean).join(' · ') : (lead?.phone ?? '')
   const address = client ? [`${client.no} ${client.street}`.trim(), client.city, client.postal].filter(Boolean).join(', ') : lead ? [lead.address, lead.city].filter(Boolean).join(', ') : a.city ? `${a.city}, QC` : ''
@@ -118,7 +120,14 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
           </div>
           <div>
             <p className="label-caps mb-1">{t('Client')}</p>
-            <p className="font-semibold text-ink truncate">{name}</p>
+            {/* Opens the client's (or the lead's) page. */}
+            {profileLink ? (
+              <Link to={profileLink} onClick={onClose} className="block font-semibold text-primary-press hover:underline truncate">
+                {name}
+              </Link>
+            ) : (
+              <p className="font-semibold text-ink truncate">{name}</p>
+            )}
           </div>
           {address && (
             <div className="col-span-2">

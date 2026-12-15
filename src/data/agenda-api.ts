@@ -55,6 +55,7 @@ function toVisit(r: ApiAppointment): Appointment {
     // The subject is « Ville, Type » by default: the agenda shows the city and the title side by side.
     title: r.city && r.subject.startsWith(`${r.city},`) ? r.subject.slice(r.city.length + 1).trim() : r.subject,
     city: r.city ?? '',
+    address: r.address ?? undefined,
     type: TYPE_FR[r.type] ?? 'Estimation',
     quoteNo: r.quote?.display_number,
     clientId: r.client_id ?? undefined,
@@ -93,7 +94,10 @@ function toJob(r: ApiAppointment, prev?: JobRecord): JobRecord {
     quoteId: r.quote_id ?? undefined,
     quoteNo: r.quote?.display_number ?? '—',
     client: personName(r.client) || personName(r.lead) || '—',
+    clientId: r.client_id ?? undefined,
+    leadId: r.client_id ? undefined : (r.lead_id ?? undefined),
     city: r.city ?? '',
+    address: r.address ?? undefined,
     company: companySlug(r.company_id) ?? 'toit',
     startDay: s.day,
     days: Math.max(1, lastDay - s.day + 1),

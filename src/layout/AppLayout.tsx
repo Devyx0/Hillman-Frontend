@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarOff, CalendarPlus, Check, ChevronDown, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
 import { inScope, useApp, type Scope } from '../context/AppContext'
 import { useAuth } from '../auth/AuthContext'
@@ -28,6 +28,8 @@ interface NavEntry {
   count?: number
   /** Shown when the user has at least one of these permissions. */
   perm?: Permission[]
+  /** Sub-items, listed under the item only while its section is open. */
+  children?: NavEntry[]
 }
 
 const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
@@ -41,7 +43,7 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
       { name: 'Conversations', href: '/conversations', icon: MessagesSquare },
     ],
   },
-  { label: 'Opérations', items: [{ name: 'Agenda', href: '/agenda', icon: CalendarDays }] },
+  { label: 'Opérations', items: [{ name: 'Agenda', href: '/agenda', icon: CalendarDays, children: [{ name: 'Absences', href: '/agenda/absences', icon: CalendarOff }] }] },
 ]
 
 const ADMIN_NAV: NavEntry[] = [
@@ -49,7 +51,7 @@ const ADMIN_NAV: NavEntry[] = [
   { name: 'Paramètres', href: '/catalogue?tab=parametres', icon: Settings, perm: ['settings.manage', 'users.manage', 'audit.view'] },
 ]
 
-function NavItem({ item }: { item: NavEntry }) {
+function NavItem({ item, sub }: { item: NavEntry; sub?: boolean }) {
   const location = useLocation()
   const { scope } = useApp()
   const access = useAccess()
@@ -70,8 +72,9 @@ function NavItem({ item }: { item: NavEntry }) {
   return (
     <NavLink
       to={item.href}
-      end={item.href === '/'}
-      className={({ isActive }) => cn('group flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors', resolve(isActive) ? 'bg-primary text-white' : 'text-ink-mute hover:text-ink hover:bg-sand')}
+      // A parent with sub-items is active only on its own page (its sub-page highlights the sub-item).
+      end={item.href === '/' || !!item.children}
+      className={({ isActive }) => cn('group flex items-center gap-2.5 px-3 rounded-md text-sm font-medium transition-colors', sub ? 'py-1.5' : 'py-2', resolve(isActive) ? 'bg-primary text-white' : 'text-ink-mute hover:text-ink hover:bg-sand')}
     >
       {({ isActive }) => {
         const active = resolve(isActive)
@@ -109,6 +112,8 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
     setScope(s)
     setOpen(false)
     onPick?.()
+    // A company switch always lands on that company's Today page.
+    navigate('/')
     toast(s === 'all' ? t('Vue Groupe Hillman — toutes les compagnies') : t('Compte : {name}', { name: ALL_COMPANIES.find((c) => c.id === s)!.name }))
   }
   const openQuotes = (id: CompanyId) => QUOTES.filter((q) => q.company === id && access.quote(q) && ['En soumission', 'À rappeler', 'Rappel courriel envoyé'].includes(q.status)).length
@@ -145,7 +150,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
                 </button>
               ))}
             </div>
-            {(group || manage) && <div className="border-t border-hairline p-2">
+            {group && <div className="border-t border-hairline p-2">
               {group && <button role="option" aria-selected={scope === 'all'} onClick={() => choose('all')} className={cn('w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors', scope === 'all' ? 'bg-primary-wash ring-1 ring-primary/30' : 'hover:bg-sand')}>
                 <span className="w-24 h-10 rounded-md bg-sand flex items-center justify-center shrink-0">
                   <Layers className="w-4 h-4 text-ink-mute" />
@@ -155,17 +160,6 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
                   <span className="block text-2xs text-ink-mute">{manage ? t("Vue d'ensemble des compagnies · admin") : t("Vue d'ensemble des compagnies")}</span>
                 </span>
                 {scope === 'all' && <Check className="w-4 h-4 text-primary-press shrink-0" />}
-              </button>}
-              {manage && <button
-                onClick={() => {
-                  setOpen(false)
-                  onPick?.()
-                  navigate('/catalogue?tab=parametres')
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 mt-1 rounded-md text-xs font-semibold text-ink-mute hover:text-ink hover:bg-sand"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                {t('Gérer les compagnies')}
               </button>}
             </div>}
           </div>
@@ -177,12 +171,11 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
 
 function NewMenu() {
   const [open, setOpen] = useState(false)
-  const navigate = useNavigate()
   const items: { label: string; icon: Icon; go: () => void }[] = [
     { label: t('Soumission'), icon: FileText, go: () => openCreate('quote') },
     { label: t('Client'), icon: UserPlus, go: () => openCreate('client') },
     { label: t('Lead'), icon: Inbox, go: () => openCreate('lead') },
-    { label: t('Rendez-vous'), icon: CalendarPlus, go: () => navigate('/agenda?nouveau=vide') },
+    { label: t('Rendez-vous'), icon: CalendarPlus, go: () => openCreate('appointment') },
   ]
   return (
     <div className="relative">
@@ -315,21 +308,15 @@ function useViewAs() {
   }
 }
 
-/** Sidebar footer: signed-in user, profile, "view as" (admins) and sign-out. */
+/** Sidebar footer: signed-in user, profile and sign-out (« Revenir à » only if an older « voir comme » session is still on). */
 function UserMenu({ onNavigate }: { onNavigate: () => void }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const viewAs = useViewAs()
   const [open, setOpen] = useState(false)
-  const [asOpen, setAsOpen] = useState(false)
   if (!user) return null
   const rep = repById(user.repId)
-  const canViewAs = user.role === 'admin' && !viewAs.active
-  const targets = ACCOUNTS.filter((a) => a.id !== user.id && a.status === 'actif' && a.role !== 'admin')
-  const close = () => {
-    setOpen(false)
-    setAsOpen(false)
-  }
+  const close = () => setOpen(false)
   const go = (to: string) => {
     close()
     onNavigate()
@@ -368,37 +355,6 @@ function UserMenu({ onNavigate }: { onNavigate: () => void }) {
               <UserRound className="w-4 h-4 text-ink-mute" />
               {t('Mon profil')}
             </button>
-            {canViewAs && (
-              <>
-                <button role="menuitem" aria-expanded={asOpen} onClick={() => setAsOpen((o) => !o)} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-ink-secondary hover:bg-sand">
-                  <Eye className="w-4 h-4 text-ink-mute" />
-                  <span className="flex-1 text-left">{t('Voir comme…')}</span>
-                  <ChevronRight className={cn('w-3.5 h-3.5 text-ink-faint transition-transform', asOpen && 'rotate-90')} />
-                </button>
-                {asOpen && (
-                  <div className="max-h-60 overflow-y-auto py-1 bg-sand/50">
-                    {targets.map((a) => (
-                      <button
-                        key={a.id}
-                        role="menuitem"
-                        onClick={() => {
-                          close()
-                          onNavigate()
-                          viewAs.start(a.id)
-                        }}
-                        className="w-full flex items-center gap-2.5 pl-5 pr-3 py-1.5 text-left hover:bg-sand"
-                      >
-                        <Avatar name={a.name} size="sm" color={repById(a.repId)?.color} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-semibold text-ink truncate">{a.name}</span>
-                          <span className="block text-2xs text-ink-mute truncate">{accessLine(a)}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
             {viewAs.active && viewAs.origin && (
               <button
                 role="menuitem"
@@ -504,7 +460,16 @@ export default function AppLayout() {
           <div key={g.label} className="space-y-0.5">
             <p className="label-caps px-3 pb-1.5">{t(g.label)}</p>
             {g.items.map((it) => (
-              <NavItem key={it.href} item={it} />
+              <div key={it.href} className="space-y-0.5">
+                <NavItem item={it} />
+                {it.children && location.pathname.startsWith(it.href) && (
+                  <div className="ml-5 pl-2 border-l border-hairline space-y-0.5">
+                    {it.children.map((c) => (
+                      <NavItem key={c.href} item={c} sub />
+                    ))}
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         ))}

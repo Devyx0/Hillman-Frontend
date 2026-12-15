@@ -142,4 +142,5 @@ export const portalFlowEn: Record<string, string> = {
     'We received your cancellation form for contract {no} on {date} at {time}. No fees or penalties apply.',
   'Une confirmation a été envoyée à {email}.': 'A confirmation was sent to {email}.',
   'Tout montant versé vous sera remboursé dans les 15 jours.': 'Any amount paid will be refunded to you within 15 days.',
+  'Aucune protection': 'No protection',
 }

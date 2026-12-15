@@ -186,6 +186,8 @@ export function ApiDocumentsSection({ s }: { s: S }) {
   const [busy, setBusy] = useState<string | null>(null)
   /** The stored copy shown in the print preview (html null while it loads). */
   const [preview, setPreview] = useState<{ doc: ApiDocument; html: string | null } | null>(null)
+  /** « Créer et enregistrer » in progress or just done: shown in the same preview (no blank browser tab while the PDF is made). */
+  const [making, setMaking] = useState<{ kind: 'client_quote' | 'quantity_list'; html: string | null; saved?: { doc: ApiDocument; url: string } } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -215,22 +217,26 @@ export function ApiDocumentsSection({ s }: { s: S }) {
     }
   }
 
-  /** Makes the PDF here, stores it on the quote (with the server's HTML copy), then opens the stored file. */
+  /**
+   * Makes the PDF here and stores it on the quote (with the server's HTML copy). The preview opens at once (spinner),
+   * shows the page as soon as the server renders it, and offers the stored PDF (Télécharger) once it is saved.
+   */
   const save = async (kind: 'client_quote' | 'quantity_list') => {
     if (busy) return
     setBusy(`save:${kind}`)
-    // Open the tab during the click (pop-up blockers), then point it at the stored PDF.
-    const win = window.open('', '_blank')
+    setMaking({ kind, html: null })
     try {
       const o = optionsFor(kind)
-      const pdf = await htmlToPdf(await api.documentHtml(quote.id, o))
+      const html = await api.documentHtml(quote.id, o)
+      setMaking((m) => (m?.kind === kind ? { ...m, html } : m))
+      const pdf = await htmlToPdf(html)
       const r = await api.uploadDocument(quote.id, o, pdf)
-      if (win) win.location.href = r.url
+      setMaking((m) => (m?.kind === kind ? { ...m, html, saved: { doc: r.document, url: r.url } } : m))
       setDocs((d) => ({ status: 'ready', rows: [r.document, ...d.rows] }))
       documentsChanged(quote.id)
       toast(t('PDF enregistré sur la soumission'))
     } catch (e) {
-      win?.close()
+      setMaking(null)
       toast(errorMessage(e))
     } finally {
       setBusy(null)
@@ -338,6 +344,26 @@ export function ApiDocumentsSection({ s }: { s: S }) {
         onClose={() => setPreview(null)}
         onPrint={preview?.html ? () => printHtml(preview.html!) : undefined}
         onDownload={preview ? () => openDocument(preview.doc.id) : undefined}
+      />
+      <PrintPreview
+        open={!!making}
+        html={making?.html ?? null}
+        title={making ? `${t(KIND_LABEL[making.kind])} ${quote.display_number}` : ''}
+        subtitle={
+          making &&
+          (making.saved ? (
+            <span className="text-tone-good-ink">{t('PDF enregistré sur la soumission')}</span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <LoaderCircle className="w-3.5 h-3.5 animate-spin" />
+              {t('Création du PDF…')}
+            </span>
+          ))
+        }
+        onClose={() => setMaking(null)}
+        onPrint={making?.html ? () => printHtml(making.html!) : undefined}
+        // The stored PDF, opened during the click (its signed URL is already known: no blank tab).
+        onDownload={making?.saved ? () => void window.open(making.saved!.url, '_blank', 'noopener') : undefined}
       />
     </BuilderSection>
   )
@@ -471,8 +497,9 @@ export function AuditList({ items, showRecord }: { items: ApiAuditEntry[]; showR
   const days: { day: string; entries: ApiAuditEntry[] }[] = []
   for (const e of items) {
     const day = dayLabel(e.occurred_at)
-    const last = days.at(-1)
-    if (last && last.day === day) last.entries.push(e)
+    // One section per day, even when a day's rows are not next to each other (pages loaded later).
+    const same = days.find((d) => d.day === day)
+    if (same) same.entries.push(e)
     else days.push({ day, entries: [e] })
   }
   return (

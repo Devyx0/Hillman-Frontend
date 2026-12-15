@@ -73,7 +73,7 @@ const toDraft = (m: ApiMessageTemplate): Draft => ({ id: m.id, name: m.name, cha
 
 export function ApiMessageTemplatesTab() {
   const companies = COMPANIES.filter((c) => roleIn(c.id))
-  const [scope, setScope] = useScopeCompany(companies[0]?.id ?? 'toit')
+  const [scope, setScope, locked] = useScopeCompany(companies[0]?.id ?? 'toit')
   const company: CompanyId | undefined = companies.some((c) => c.id === scope) ? scope : companies[0]?.id
   const [state, setState] = useState<{ key: string; status: 'ready' | 'error'; items: ApiMessageTemplate[]; error?: string }>({ key: '', status: 'ready', items: [] })
   const [attempt, setAttempt] = useState(0)
@@ -234,7 +234,7 @@ export function ApiMessageTemplatesTab() {
           )
         }
       >
-        {companies.length > 1 && (
+        {companies.length > 1 && !locked && (
           <div className="p-2 border-b border-hairline">
             <Dropdown className="form-input h-8 text-xs" value={company} onChange={(e) => void switchTo(e.target.value as CompanyId)} aria-label={t('Compagnie')}>
               {companies.map((c) => (

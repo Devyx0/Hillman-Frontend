@@ -7,7 +7,8 @@
  * - Réception des leads: intake keys (GET/POST/PATCH /intake-keys). A key is shown once, at creation; it is sent as
  *   the X-Intake-Key header of POST /intake/leads. Company key: admin of that company; group key (company_id null):
  *   admin of every company. Keys are deactivated, never deleted.
- * - The website form, Google and phone forwarding cards have no API: they are the unchanged mock-mode cards.
+ * - The website form card shows the real form code (with an intake key). Its page address, Google and phone
+ *   forwarding have no API: they run as a demo, saved on this device only (LeadSourcesTab).
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowUp, Check, KeyRound, LoaderCircle, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
@@ -40,7 +41,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: '
 type Load<T> = { status: 'loading' | 'ready' | 'error'; rows: T[]; error?: string }
 
 export function ApiLeadSourcesTab() {
-  const [company, setCompany] = useScopeCompany()
+  const [company, setCompany, locked] = useScopeCompany()
   const [sources, setSources] = useState<Load<ApiLeadSource>>({ status: 'loading', rows: [] })
   const [attempt, setAttempt] = useState(0)
   // Bumped after each source write so the keys card re-reads the source names.
@@ -83,17 +84,18 @@ export function ApiLeadSourcesTab() {
       />
       <div className="flex flex-wrap items-center gap-3 pt-2">
         <h3 className="text-md font-semibold text-ink">{t('Réception des leads')}</h3>
-        <div className="flex gap-1 p-1 bg-white rounded-lg shadow-card" role="tablist" aria-label={t('Compagnie')}>
+        {!locked && <div className="flex gap-1 p-1 bg-white rounded-lg shadow-card" role="tablist" aria-label={t('Compagnie')}>
           {COMPANIES.map((c) => (
             <button key={c.id} role="tab" aria-selected={company === c.id} onClick={() => setCompany(c.id)} className={cn('px-3 h-8 rounded-md text-sm font-semibold whitespace-nowrap', company === c.id ? 'bg-ink text-white' : 'text-ink-mute hover:text-ink hover:bg-sand')}>
               {t(c.short)}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
       <Intro>{t('Chaque lead reçu par ces canaux arrive dans la liste des leads, avec la compagnie et la source déjà remplies.')}</Intro>
       <div className="grid lg:grid-cols-2 gap-4 items-start" key={company}>
         <ApiIntakeKeysCard company={company} sources={sources.rows.filter((s) => s.is_active)} groupAdmin={groupAdmin} version={version} />
+        {/* Google, phone forwarding and the form page address have no backend: they run as a demo on this device. */}
         <WebsiteFormCard company={company} />
         <GoogleCard company={company} />
         <PhoneCard company={company} />

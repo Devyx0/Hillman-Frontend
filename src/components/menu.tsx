@@ -2,7 +2,7 @@
  * Button that opens a small menu under it (« Actions ▾ », « Soumissions ▾ »). Closes on a pick, an outside click
  * or Escape; arrow keys move between the items.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Icon } from './ui'
 import { cn } from '../lib/utils'
@@ -35,6 +35,7 @@ export function MenuButton({
   badge,
   trigger,
   triggerClassName,
+  triggerStyle,
   className,
 }: {
   label: ReactNode
@@ -53,6 +54,8 @@ export function MenuButton({
    */
   trigger?: ReactNode
   triggerClassName?: string
+  /** Inline style of the trigger (a custom colour). */
+  triggerStyle?: CSSProperties
   className?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -130,7 +133,7 @@ export function MenuButton({
   return (
     <div ref={root} className={cn('relative', className)}>
       {trigger ? (
-        <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={typeof label === 'string' ? label : undefined} onClick={toggle} className={triggerClassName}>
+        <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={typeof label === 'string' ? label : undefined} onClick={toggle} className={triggerClassName} style={triggerStyle}>
           {trigger}
         </button>
       ) : (

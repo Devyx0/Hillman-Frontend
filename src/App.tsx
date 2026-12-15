@@ -12,6 +12,7 @@ import Today from './pages/Today'
 
 /** Pages load on demand so the first screen downloads only what it needs. */
 const Agenda = lazy(() => import('./pages/Agenda'))
+const TimeOff = lazy(() => import('./pages/agenda/TimeOff'))
 const Catalogue = lazy(() => import('./pages/Catalogue'))
 const ClientDetail = lazy(() => import('./pages/ClientDetail'))
 const Clients = lazy(() => import('./pages/Clients'))
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="clients/:id" element={<ClientDetail />} />
             <Route path="conversations" element={<Conversations />} />
             <Route path="agenda" element={<Agenda />} />
+            <Route path="agenda/absences" element={<TimeOff />} />
             <Route path="catalogue" element={<CatalogueRoute />} />
             <Route path="profil" element={<Profile />} />
             <Route path="*" element={<Today />} />

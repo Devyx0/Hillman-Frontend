@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, LoaderCircle, Mail, MapPin, Phone, Search, UserPlus, Users, Workflow, X } from 'lucide-react'
+import { Download, LoaderCircle, Mail, MapPin, Phone, Search, UserPlus, Users, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
@@ -240,16 +240,6 @@ export default function Clients() {
             {selected.size > 1 ? t('{n} sélectionnés', { n: selected.size }) : t('{n} sélectionné', { n: selected.size })}
           </span>
           <div className="flex flex-wrap gap-2 ml-auto">
-            <button
-              onClick={() => {
-                toast(t('Relance démarrée'))
-                setSelected(new Set())
-              }}
-              className="btn btn-xs bg-white text-ink hover:bg-sand"
-            >
-              <Workflow className="w-3.5 h-3.5" />
-              {t('Relancer')}
-            </button>
             {can('clients.export') && (
               <button onClick={() => exportCsv(visible.filter((c) => selected.has(c.id)).map((c) => ({ c, served: companiesServing(c) })))} className="btn btn-xs bg-white/15 text-white hover:bg-white/25">
                 <Download className="w-3.5 h-3.5" />

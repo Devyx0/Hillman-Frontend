@@ -832,7 +832,7 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
 }
 
 // ── Prix (base price, discount, "=", add-ons, totals) ────────────────────────
-export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
+export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: ReactNode; addons?: boolean }) {
   const { quote, catalogue, costView, run } = s
   const toForm = (q: ApiQuote) => ({ base: editable(q.base_price), discount: toNum(q.discount_amount) ? editable(q.discount_amount) : '', comments: q.price_comments ?? '' })
   const price = useSynced(toForm(quote))
@@ -934,7 +934,8 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
         </dl>
       </div>
 
-      {/* Add-ons */}
+      {/* Add-ons (not for Signature Gouttières: its offers are the protection plans). */}
+      {addons && (
       <div className="mt-6">
         <p className="label-caps mb-2">{t('Ajouts')}</p>
         {plain.length === 0 && <p className="text-sm text-ink-mute mb-2">{t('Aucun ajout.')}</p>}
@@ -1000,22 +1001,34 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
           </div>
         </div>
       </div>
+      )}
       {extra}
     </BuilderSection>
   )
 }
 
 /**
- * « Options de protection » from the quote's add-ons that have an option_group: one radio group per option_group.
- * Choosing one sends is_included: true (the server un-includes the others of its group); « Aucune » un-includes it.
- * Renders nothing when the quote has no grouped add-on.
+ * « Plans de protection »: the company's protection plans, i.e. the catalogue's add-on presets that have an
+ * option_group (one radio group per group), merged with the quote's add-ons of those groups. A plan already on the
+ * quote is its add-on (price editable, removable); a plan not on it yet is shown at its catalogue price and is added
+ * when picked (POST /addons with is_included: true). Picking one includes it in the price (the server un-includes the
+ * others of its group); « Aucune » un-includes it. With `always`, the section shows even when there is no plan.
  */
-export function ApiTierOptions({ s }: { s: S }) {
-  const { quote, run } = s
+export function ApiTierOptions({ s, always }: { s: S; always?: boolean }) {
+  const { quote, run, catalogue } = s
   const [draft, setDraft] = useState<Record<string, string>>({})
-  const grouped = quote.addons.filter((a) => a.option_group)
-  if (!grouped.length) return null
-  const groups = [...new Set(grouped.map((a) => a.option_group as string))]
+  const added = quote.addons.filter((a) => a.option_group)
+  const presets = (catalogue?.addon_presets ?? []).filter((p) => p.option_group && p.is_active)
+  type Row = { key: string; group: string; addon?: (typeof quote.addons)[number]; presetId?: string; description: string; amount: string; warranty: string | null; video: string | null; selectable: boolean; sort: number }
+  const sortOf = (presetId?: string | null) => presets.find((p) => p.id === presetId)?.sort_order ?? 999
+  const rows: Row[] = [
+    ...added.map((a) => ({ key: a.id, group: a.option_group as string, addon: a, description: a.description, amount: a.amount, warranty: a.warranty_text, video: a.video_url, selectable: a.is_client_selectable, sort: sortOf(a.addon_preset_id) })),
+    ...presets
+      .filter((p) => !added.some((a) => a.addon_preset_id === p.id))
+      .map((p) => ({ key: p.id, group: p.option_group as string, presetId: p.id, description: p.description, amount: p.default_amount, warranty: p.warranty_text, video: p.video_url, selectable: p.is_client_selectable, sort: p.sort_order })),
+  ].sort((a, b) => a.sort - b.sort || a.description.localeCompare(b.description))
+  if (!rows.length && !always) return null
+  const groups = [...new Set(rows.map((r) => r.group))]
   const busy = s.pending > 0
   const saveAmount = (id: string) => {
     const v = draft[id]
@@ -1030,75 +1043,90 @@ export function ApiTierOptions({ s }: { s: S }) {
     if (amount === undefined || amount === null) return toast(t('Montant invalide (ex. 1250,00).'))
     if (amount !== toNum(a.amount).toFixed(2)) void run(() => api.editAddon(quote.id, id, { amount }))
   }
+  const pick = (r: Row) =>
+    void run(() => (r.addon ? api.editAddon(quote.id, r.addon.id, { is_included: true }) : api.addAddon(quote.id, { addon_preset_id: r.presetId!, is_included: true })))
   return (
     <div>
-      <p className="label-caps mb-1.5">{t('Options de protection')}</p>
-      <div className="space-y-3">
-        {groups.map((g) => {
-          const rows = grouped.filter((a) => a.option_group === g)
-          const chosen = rows.find((a) => a.is_included)
-          return (
-            <div key={g}>
-              {groups.length > 1 && <p className="text-2xs font-semibold text-ink-mute mb-1">{g}</p>}
-              <div className="rounded-lg border border-hairline divide-y divide-hairline" role="radiogroup" aria-label={groups.length > 1 ? g : t('Options de protection')}>
-                {rows.map((a) => {
-                  const on = a.is_included
-                  return (
-                    <div key={a.id} className={cn('flex items-start gap-3 px-3 py-2', on && 'bg-primary-wash')}>
-                      <input
-                        type="radio"
-                        name={`option-${quote.id}-${g}`}
-                        checked={on}
-                        disabled={busy}
-                        onChange={() => void run(() => api.editAddon(quote.id, a.id, { is_included: true }))}
-                        className="mt-0.5 w-4 h-4 accent-[var(--color-primary)]"
-                        aria-label={a.description}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-ink">{a.description}</p>
-                        {a.warranty_text && <p className="text-2xs text-ink-mute truncate" title={a.warranty_text}>{a.warranty_text}</p>}
-                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {a.video_url && (
-                            <a href={a.video_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-2xs text-primary-press hover:underline">
-                              <PlayCircle className="w-3.5 h-3.5 shrink-0" />
-                              {t('Vidéo')}
-                            </a>
-                          )}
-                          {a.is_client_selectable && <span className="badge bg-primary-wash text-primary-press !text-2xs">{t('Au choix du client')}</span>}
-                        </span>
+      <p className="label-caps mb-1.5">{t('Plans de protection')}</p>
+      {!rows.length ? (
+        <p className="text-sm text-ink-mute rounded-lg border border-dashed border-hairline-strong px-3 py-3">
+          {catalogue ? t('Aucun plan de protection dans le catalogue (ajouts avec un groupe d’options).') : t('Chargement…')}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {groups.map((g) => {
+            const list = rows.filter((r) => r.group === g)
+            const chosen = list.find((r) => r.addon?.is_included)?.addon
+            return (
+              <div key={g}>
+                {groups.length > 1 && <p className="text-2xs font-semibold text-ink-mute mb-1">{g}</p>}
+                <div className="rounded-lg border border-hairline divide-y divide-hairline" role="radiogroup" aria-label={groups.length > 1 ? g : t('Plans de protection')}>
+                  {list.map((r) => {
+                    const on = !!r.addon?.is_included
+                    return (
+                      <div key={r.key} className={cn('flex items-start gap-3 px-3 py-2', on && 'bg-primary-wash')}>
+                        <input
+                          type="radio"
+                          name={`option-${quote.id}-${g}`}
+                          checked={on}
+                          disabled={busy}
+                          onChange={() => pick(r)}
+                          className="mt-0.5 w-4 h-4 accent-[var(--color-primary)]"
+                          aria-label={r.description}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink">{r.description}</p>
+                          {r.warranty && <p className="text-2xs text-ink-mute truncate" title={r.warranty}>{r.warranty}</p>}
+                          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {r.video && (
+                              <a href={r.video} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-2xs text-primary-press hover:underline">
+                                <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                                {t('Vidéo')}
+                              </a>
+                            )}
+                            {r.selectable && <span className="badge bg-primary-wash text-primary-press !text-2xs">{t('Au choix du client')}</span>}
+                            {!r.addon && <span className="badge bg-sand text-ink-mute !text-2xs">{t('Pas encore sur la soumission')}</span>}
+                          </span>
+                        </div>
+                        {r.addon ? (
+                          <>
+                            <NumberInput
+                              inputMode="decimal"
+                              suffix="$"
+                              value={draft[r.addon.id] ?? editable(r.addon.amount)}
+                              onChange={(e) => setDraft((x) => ({ ...x, [r.addon!.id]: e.target.value }))}
+                              onBlur={() => saveAmount(r.addon!.id)}
+                              className="w-28 h-8 pl-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary"
+                              aria-label={t('Prix {desc}', { desc: r.description })}
+                            />
+                            <IconBtn label={t('Retirer')} disabled={busy} onClick={() => void run(() => api.removeAddon(quote.id, r.addon!.id))}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </IconBtn>
+                          </>
+                        ) : (
+                          <span className="w-28 h-8 inline-flex items-center justify-end text-sm tnum text-ink-secondary pr-1">{money(toNum(r.amount))}</span>
+                        )}
                       </div>
-                      <NumberInput
-                        inputMode="decimal"
-                        suffix="$"
-                        value={draft[a.id] ?? editable(a.amount)}
-                        onChange={(e) => setDraft((x) => ({ ...x, [a.id]: e.target.value }))}
-                        onBlur={() => saveAmount(a.id)}
-                        className="w-28 h-8 pl-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary"
-                        aria-label={t('Prix {desc}', { desc: a.description })}
-                      />
-                      <IconBtn label={t('Retirer')} disabled={busy} onClick={() => void run(() => api.removeAddon(quote.id, a.id))}>
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </IconBtn>
-                    </div>
-                  )
-                })}
-                <label className={cn('flex items-center gap-3 px-3 py-2 text-sm text-ink-secondary', !chosen && 'bg-primary-wash')}>
-                  <input
-                    type="radio"
-                    name={`option-${quote.id}-${g}`}
-                    checked={!chosen}
-                    disabled={busy}
-                    onChange={() => chosen && void run(() => api.editAddon(quote.id, chosen.id, { is_included: false }))}
-                    className="w-4 h-4 accent-[var(--color-primary)]"
-                  />
-                  {t('Aucune de ces options')}
-                </label>
+                    )
+                  })}
+                  <label className={cn('flex items-center gap-3 px-3 py-2 text-sm text-ink-secondary', !chosen && 'bg-primary-wash')}>
+                    <input
+                      type="radio"
+                      name={`option-${quote.id}-${g}`}
+                      checked={!chosen}
+                      disabled={busy}
+                      onChange={() => chosen && void run(() => api.editAddon(quote.id, chosen.id, { is_included: false }))}
+                      className="w-4 h-4 accent-[var(--color-primary)]"
+                    />
+                    {t('Aucune de ces options')}
+                  </label>
+                </div>
               </div>
-            </div>
-          )
-        })}
-      </div>
-      <p className="text-2xs text-ink-mute mt-1">{t('L’option cochée est comptée dans le prix; les autres sont offertes au client.')}</p>
+            )
+          })}
+        </div>
+      )}
+      <p className="text-2xs text-ink-mute mt-1">{t('Le plan coché est compté dans le prix; les autres sont offerts au client.')}</p>
     </div>
   )
 }

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Bot, ChevronLeft, ChevronRight, ExternalLink, Mail, MessageSquare, Phone, StickyNote, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { COMPANY_NAMES, STATUS_TONE, companyById, repById, type CompanyId, type Tone } from '../data/mock'
 import { getLang, locale, t } from '../i18n'
 import { cn } from '../lib/utils'
 import { LOGOS } from '../assets/logos'
+import { styleColor, styleLabel, tintStyle } from '../data/status-style'
 
 export type Icon = ComponentType<{ className?: string }>
 
@@ -72,11 +73,11 @@ export function PageHeader({ title, subtitle, eyebrow, actions }: { title: strin
 }
 
 /** Mockup: `ut`. */
-export function Card({ children, className, title, icon: IconC, actions, pad = true }: { children?: ReactNode; className?: string; title?: ReactNode; icon?: Icon; actions?: ReactNode; pad?: boolean }) {
+export function Card({ children, className, title, icon: IconC, actions, pad = true, ref, style }: { children?: ReactNode; className?: string; title?: ReactNode; icon?: Icon; actions?: ReactNode; pad?: boolean; ref?: Ref<HTMLElement>; style?: CSSProperties }) {
   return (
     // A column: the body takes the card's full height when the card is stretched (a grid row), so a scroll area in it
     // can reach the bottom edge.
-    <section className={cn('bg-white rounded-xl shadow-card overflow-hidden flex flex-col', className)}>
+    <section ref={ref} style={style} className={cn('bg-white rounded-xl shadow-card overflow-hidden flex flex-col', className)}>
       {title && (
         <header className="px-5 py-3.5 border-b border-hairline flex items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-ink flex items-center gap-2 min-w-0">
@@ -155,23 +156,24 @@ const TONE_DOT: Record<Tone, string> = {
 }
 
 /** Mockup: `sa`. */
-export function Badge({ tone = 'neutral', children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
+export function Badge({ tone = 'neutral', children, dot, className, color }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string; color?: string }) {
+  // A custom colour (Paramètres → Statuts) replaces the tone.
   return (
-    <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap', TONE_CLASS[tone], className)}>
-      {dot && <span className={cn('w-1.5 h-1.5 rounded-full', TONE_DOT[tone])} />}
+    <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap', !color && TONE_CLASS[tone], className)} style={color ? tintStyle(color) : undefined}>
+      {dot && <span className={cn('w-1.5 h-1.5 rounded-full', !color && TONE_DOT[tone])} style={color ? { backgroundColor: color } : undefined} />}
       {children}
     </span>
   )
 }
 
-/** « Ancienne »: a quote imported from the old system (is_migrated), view and download only. */
+/** « Logicia »: a quote imported from the old system (is_migrated), view and download only. Same word in both languages. */
 export function OldBadge({ className }: { className?: string }) {
   return (
     <span
       className={cn('inline-flex items-center px-1.5 py-px rounded text-2xs font-bold uppercase tracking-wide whitespace-nowrap bg-tone-neutral-soft text-tone-neutral-ink align-middle', className)}
       title={t('Ancienne soumission importée : consultation et téléchargement seulement.')}
     >
-      {t('Ancienne')}
+      Logicia
     </span>
   )
 }
@@ -179,14 +181,19 @@ export function OldBadge({ className }: { className?: string }) {
 /** Quote status pill (mockup: `Os`). */
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
   return (
-    <Badge tone={STATUS_TONE[status]} dot className={className}>
-      {t(status)}
+    <Badge tone={STATUS_TONE[status]} color={styleColor('quote', status)} dot className={className}>
+      {styleLabel('quote', status)}
     </Badge>
   )
 }
 
 /** The status's tint (background and text), for pills drawn outside Badge (the quotes table's status menu). */
-export const statusToneClass = (status: string) => TONE_CLASS[STATUS_TONE[status] ?? 'neutral']
+export const statusToneClass = (status: string) => (styleColor('quote', status) ? '' : TONE_CLASS[STATUS_TONE[status] ?? 'neutral'])
+/** Inline tint when the status has a custom colour. */
+export const statusToneStyle = (status: string) => {
+  const c = styleColor('quote', status)
+  return c ? tintStyle(c) : undefined
+}
 
 /** Mockup: `ql`. */
 export function CompanyBadge({ id, full, className }: { id: string; full?: boolean; className?: string }) {

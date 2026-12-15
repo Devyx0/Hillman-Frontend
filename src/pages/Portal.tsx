@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowRight, BadgePercent, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
+import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
 import { Notice } from '../components/states'
 import { fullName, repById, type Client } from '../data/mock'
@@ -8,13 +8,15 @@ import { REFUSAL_REASONS } from '../data/settings'
 import { setQuoteStatus, signQuote, updateQuote, type QuoteRecord, type QuoteStatusRecord } from '../data/store'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
-import { REFUSAL_CHOICES } from '../api/mappers'
+import { REFUSAL_CHOICES, toNum } from '../api/mappers'
+import * as api from '../api/endpoints'
 import type { ApiCompanySettings, ApiQuote } from '../api/types'
 import { changeStatus } from '../data/actions'
 import { toast } from '../lib/toast'
 import { cn, money } from '../lib/utils'
 import { locale, t } from '../i18n'
 import { PortalSection, SignaturePad, TermsAccordion } from './portal/parts'
+import { htmlToPdf } from '../lib/quote-pdf'
 import { CAA_LABEL, tierVideo } from '../data/quote-builder'
 import {
   SIGNED_STATUSES,
@@ -26,6 +28,7 @@ import {
   paymentSchedule,
   choicesOf,
   portalPricing,
+  apiPortalPricing,
   portalScope,
   renoBudget,
   renoDescription,
@@ -61,15 +64,15 @@ export default function Portal() {
   const { no } = useParams()
   const [params] = useSearchParams()
   const tablet = params.get('mode') === 'tablette'
-  const { state, quote, client, retry, detail } = usePortalQuote(no)
+  const { state, quote, client, retry, detail, reload } = usePortalQuote(no)
   const settings = usePortalCompany(quote?.company)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!quote || !client) return <PortalNotFound no={no} />
-  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet} detail={detail} settings={settings} />
+  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet} detail={detail} settings={settings} reload={reload} />
 }
 
-function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null }) {
+function PortalQuote({ q, client, tablet, detail, settings, reload }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null; reload: () => Promise<void> }) {
   const rep = repById(q.repId)
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
@@ -87,11 +90,37 @@ function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; 
 
   const isSigned = SIGNED_STATUSES.includes(q.status)
   const isClosed = q.status === 'Refusé'
-  const pricing = portalPricing(q)
+  // API mode, Signature Gouttières: prices and protection plans from the quote on the server (not this device's draft).
+  const apiPlans = API_MODE && q.company === 'sg' && detail ? detail.addons.filter((a) => a.option_group) : null
+  const pricing = apiPlans && detail ? apiPortalPricing(detail, q.workType, !!choices.caa) : portalPricing(q)
   const { included, exclusions } = portalScope(q)
   const company = companyInfo(q.company, settings)
   const companyPhone = company.phone
   const rbq = company.rbq
+
+  // Not signed yet: the quote's PDF as the server renders it (the same page as the quote's « Envoi » tab), saved as a
+  // file. Demo mode (no server): the browser's print dialog. A signed quote has its own signed copy (copie-signee).
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const downloadPdf = async () => {
+    if (!API_MODE || !detail) return window.print()
+    if (pdfBusy) return
+    setPdfBusy(true)
+    try {
+      const pdf = await htmlToPdf(await api.documentHtml(detail.id, { kind: 'client_quote' }))
+      const url = URL.createObjectURL(pdf)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${t('Soumission')} ${q.no}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setPdfBusy(false)
+    }
+  }
 
   const goTo = (next: Step, anchor?: string) => {
     setStep(next)
@@ -206,11 +235,14 @@ function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; 
             <PriceTable pricing={pricing} big={big} />
           </PortalSection>
 
-          {pricing.tiers && (
+          {(pricing.tiers || (apiPlans && apiPlans.length > 0)) && (
             <PortalSection title={t('Choisissez votre protection')} kicker={t('Options')}>
               <p className="text-sm text-ink-mute -mt-2 mb-4">{t('Le prix total se met à jour selon votre choix.')}</p>
+              {apiPlans && detail ? (
+                <ApiPlanChoices quoteId={detail.id} plans={apiPlans} big={big} locked={isSigned || isClosed} reload={reload} />
+              ) : (
               <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t('Protection des gouttières')}>
-                {pricing.tiers.map((tier) => {
+                {(pricing.tiers ?? []).map((tier) => {
                   const on = pricing.tier?.id === tier.id
                   return (
                     <div key={tier.id} className={cn('rounded-xl border transition-colors flex flex-col', on ? 'border-primary bg-primary-wash ring-1 ring-primary' : 'border-hairline-strong bg-white hover:bg-sand')}>
@@ -227,6 +259,7 @@ function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; 
                   )
                 })}
               </div>
+              )}
               <div className="mt-5 rounded-xl border border-hairline p-4">
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input type="checkbox" checked={!!choices.caa} onChange={(e) => setChoice(q, { caa: e.target.checked })} className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0" />
@@ -428,8 +461,8 @@ function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; 
                   {t('Accepter et signer')}
                 </button>
               )}
-              <button onClick={() => window.print()} className="btn btn-sm btn-ghost w-full mt-2">
-                <Download className="w-4 h-4" />
+              <button onClick={() => void downloadPdf()} disabled={pdfBusy} className="btn btn-sm btn-ghost w-full mt-2">
+                {pdfBusy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 {t('Télécharger le PDF')}
               </button>
               <button onClick={() => goTo('refuse', 'refuser')} className="w-full mt-1 text-xs text-ink-mute hover:text-ink underline underline-offset-2">
@@ -753,3 +786,49 @@ function ClosedPanel({ q, justRefused, phone }: { q: QuoteRecord; justRefused: b
     </section>
   )
 }
+
+/**
+ * API mode: the quote's protection plans (add-ons with an option group). Picking one includes it in the price on the
+ * server (PATCH /addons/:id is_included: true; the server takes the others of its group out), « Aucune » takes it
+ * out; then the quote is read again so the price and total follow. Locked once the quote is signed or refused.
+ */
+function ApiPlanChoices({ quoteId, plans, big, locked, reload }: { quoteId: string; plans: ApiQuote['addons']; big: boolean; locked: boolean; reload: () => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const chosen = plans.find((a) => a.is_included)
+  const pick = async (id: string | null) => {
+    if (locked || busy) return
+    const target = id ?? chosen?.id
+    if (!target || (id && id === chosen?.id)) return
+    setBusy(id ?? 'none')
+    try {
+      await api.editAddon(quoteId, target, { is_included: !!id })
+      await reload()
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const card = (key: string, on: boolean, title: string, detail: string | null, price: string, video?: string | null) => (
+    <div key={key} className={cn('rounded-xl border transition-colors flex flex-col', on ? 'border-primary bg-primary-wash ring-1 ring-primary' : 'border-hairline-strong bg-white hover:bg-sand', locked && !on && 'opacity-60')}>
+      <button role="radio" aria-checked={on} disabled={locked || !!busy} onClick={() => void pick(key === 'none' ? null : key)} className="text-left p-3.5 pb-2 flex-1 disabled:cursor-default">
+        <span className="flex items-start justify-between gap-2">
+          <span className={cn('font-semibold', big ? 'text-md' : 'text-sm')}>{title}</span>
+          <span className={cn('w-5 h-5 rounded-full border flex items-center justify-center shrink-0', on ? 'bg-primary border-primary text-white' : 'border-hairline-strong')}>
+            {busy === key ? <LoaderCircle className="w-3 h-3 animate-spin text-primary" /> : on && <Check className="w-3 h-3" />}
+          </span>
+        </span>
+        {detail && <span className="block text-xs text-ink-mute mt-1">{detail}</span>}
+        <span className="block text-sm font-semibold tnum mt-2">{price}</span>
+      </button>
+      {video && <VideoLink url={video} title={title} className="px-3.5 pb-3" />}
+    </div>
+  )
+  return (
+    <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t('Protection des gouttières')}>
+      {plans.map((a) => card(a.id, a.is_included, a.description, a.warranty_text, toNum(a.amount) ? `+ ${money(toNum(a.amount))}` : t('Inclus'), a.video_url))}
+      {card('none', !chosen, t('Aucune protection'), null, t('Inclus'))}
+    </div>
+  )
+}
+

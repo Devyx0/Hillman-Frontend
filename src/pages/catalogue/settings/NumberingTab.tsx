@@ -90,7 +90,7 @@ const cloneList = (c: CompanyId) => PAYMENT_SCHEDULE_OPTIONS[c].map((x) => ({ ..
 export function PaymentSchedulesTab() {
   useStore()
   const { user, can } = useAuth()
-  const [company, setCompany] = useScopeCompany()
+  const [company, setCompany, locked] = useScopeCompany()
   const [list, setList] = useState<PaymentSchedule[]>(() => cloneList(company))
   const [defaultId, setDefaultId] = useState(DEFAULT_PAYMENT_SCHEDULE[company])
   const [selId, setSelId] = useState(DEFAULT_PAYMENT_SCHEDULE[company])
@@ -141,9 +141,11 @@ export function PaymentSchedulesTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <Field label={t('Compagnie')}>
-          <CompanySelect value={company} onChange={switchTo} />
-        </Field>
+        {!locked && (
+          <Field label={t('Compagnie')}>
+            <CompanySelect value={company} onChange={switchTo} />
+          </Field>
+        )}
         <Intro>{t('Calendriers offerts sur les soumissions de la compagnie. Celui par défaut s’applique aux nouvelles soumissions; le représentant peut en choisir un autre sur la soumission (onglet Prix).')}</Intro>
       </div>
       <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t('Calendriers de paiement')}>

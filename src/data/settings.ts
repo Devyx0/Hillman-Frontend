@@ -49,8 +49,23 @@ export interface StatusDef {
 const TONES: Record<string, StatusDef['tone']> = { 'En soumission': 'info', 'En cours': 'accent', 'À rappeler': 'warn', 'Rappel courriel envoyé': 'warn', Signé: 'good', Terminé: 'good', Payé: 'good', Refusé: 'critical', 'Erreur du rappel courriel': 'critical' }
 export const STATUS_DEFS: StatusDef[] = QUOTE_STATUSES.map((name) => ({ name, tone: TONES[name] ?? 'neutral', stopsFollowUps: ['Signé', 'Refusé', 'Terminé', 'Payé'].includes(name), system: true }))
 
+// Order, follow-up switch and custom statuses are kept in this browser (the backend has no setting for them).
+const STATUS_KEY = 'hc.status-defs.v1'
+try {
+  const saved = JSON.parse(localStorage.getItem(STATUS_KEY) ?? 'null') as StatusDef[] | null
+  // Built-in statuses missing from an older save are added back at the end.
+  if (Array.isArray(saved) && saved.length) STATUS_DEFS.splice(0, STATUS_DEFS.length, ...saved.filter((s) => !s.system || (QUOTE_STATUSES as readonly string[]).includes(s.name)), ...STATUS_DEFS.filter((d) => !saved.some((s) => s.name === d.name)))
+} catch {
+  /* no saved order */
+}
+
 export function saveStatuses(list: StatusDef[]) {
   STATUS_DEFS.splice(0, STATUS_DEFS.length, ...list)
+  try {
+    localStorage.setItem(STATUS_KEY, JSON.stringify(list))
+  } catch {
+    /* private mode */
+  }
   commit()
 }
 
@@ -282,8 +297,24 @@ export const CONNECTIONS: Record<CompanyId, CompanyConnections> = {
 }
 export function saveConnections(company: CompanyId, c: CompanyConnections) {
   CONNECTIONS[company] = c
+  try {
+    localStorage.setItem(CONNECTIONS_KEY, JSON.stringify(CONNECTIONS))
+  } catch {
+    /* storage unavailable: kept for this session only */
+  }
   commit()
 }
+/** No backend for these (website form page, Google…): a demo kept in this browser so a reload does not undo it. */
+const CONNECTIONS_KEY = 'hc.connections-demo.v1'
+;(() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CONNECTIONS_KEY) ?? 'null')
+    if (!v) return
+    for (const id of Object.keys(CONNECTIONS) as CompanyId[]) if (v[id]) CONNECTIONS[id] = { ...CONNECTIONS[id], ...v[id] }
+  } catch {
+    /* unreadable: the defaults */
+  }
+})()
 
 // ── Loi 25 ──────────────────────────────────────────────────────────────────
 export const PRIVACY = {

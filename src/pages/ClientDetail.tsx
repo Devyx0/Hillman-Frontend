@@ -357,10 +357,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
   const callNumber = client.mobile || client.phone
   const actionItems: MenuItem[] = [
     ...(callNumber ? [{ label: t('Appeler'), icon: Phone, hint: callNumber, onSelect: () => void (window.location.href = telHref(callNumber)) }] : []),
-    optedOut
-      ? { label: t('Texto'), icon: Ban, hint: t('Désabonné (STOP)'), disabled: true, onSelect: () => {} }
-      : { label: t('Texto'), icon: MessageSquare, hint: textPhone || undefined, onSelect: () => setCompose('sms') },
-    { label: t('Courriel'), icon: Mail, hint: client.email || undefined, onSelect: () => setCompose('email') },
+    // E-mail opens the user's own mail app (free, outside the app); texting is in the Conversation tab.
+    { label: t('Courriel'), icon: Mail, hint: client.email || t('Aucun courriel'), disabled: !client.email, onSelect: () => void (window.location.href = `mailto:${client.email}`) },
     { label: t('Planifier un rendez-vous'), icon: CalendarDays, divider: true, onSelect: () => navigate(API_MODE && !open[0] ? '/agenda' : `/agenda?nouveau=${open[0]?.id ?? 'q64320'}`) },
     ...(API_MODE ? [{ label: t('Enregistrer un consentement'), icon: ShieldCheck, divider: true, onSelect: () => setAddingConsent(true) }] : []),
     ...(API_MODE ? [{ label: t('Modifier'), icon: Pencil, onSelect: () => setEditing(true) }] : []),
@@ -606,12 +604,12 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
               onChange={setTab}
               tabs={[
                 { value: 'conversation', label: t('Conversation'), icon: MessageSquare },
-                { value: 'activite', label: t('Activité'), icon: Activity },
                 { value: 'soumissions', label: t('Soumissions'), count: quotes.length, icon: FileText },
                 // Imported Logicia quotes come with GET /clients/:id (Soumissions, « Ancienne »): the archive tab is demo only.
                 ...(API_MODE ? [] : [{ value: 'logicia' as const, label: t('Historique Logicia'), icon: History }]),
                 { value: 'notes', label: t('Notes'), icon: StickyNote },
                 { value: 'fichiers', label: t('Fichiers'), icon: FolderOpen },
+                { value: 'activite', label: t('Activité'), icon: Activity },
               ]}
             />
             {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
