@@ -21,8 +21,8 @@ import { PANEL_HEIGHT } from '../lib/panel'
 
 /** A message plus its delivery state (outgoing texts and emails can fail). */
 export type ChatMessage = Message & {
-  /** `sending` while the provider has not confirmed; `failed` when it refused. */
-  state?: 'sending' | 'failed'
+  /** `sending` while the provider has not confirmed; `sent` when it accepted but has not reported delivery; `failed` when it refused. */
+  state?: 'sending' | 'sent' | 'failed'
   /** Provider error shown under a failed message (French, translated at display). */
   error?: string
   /** A sent e-mail read from its stored HTML (API mode): shown as an e-mail card instead of plain text. */
@@ -71,7 +71,7 @@ const AI_SUGGESTIONS: Record<string, string> = {
   t4: "Bonjour, voici notre attestation RBQ (5648-0858-01) et notre certificat d'assurance responsabilité de 2 M$. N'hésitez pas si le CA a d'autres questions avant jeudi.",
 }
 
-/** Quick reply templates in the composer (mockup: `M3`). */
+/** Quick reply templates of the demo composer (mockup: `M3`). Demo mode only: in API mode the SMS composer (api-thread) uses the company's SMS templates. */
 export const QUICK_REPLIES = [
   { name: 'Confirmation de rendez-vous', text: 'Bonjour, je vous confirme notre rendez-vous. Je vous texterai en route. Merci!' },
   { name: 'Soumission envoyée', text: 'Bonjour, votre soumission vient de vous être envoyée par courriel. Vous pouvez la signer en ligne en quelques minutes.' },
@@ -79,7 +79,7 @@ export const QUICK_REPLIES = [
   { name: 'Soumission acceptée — merci', text: 'Merci pour votre confiance! Nous vous appelons sous peu pour planifier les travaux.' },
 ]
 
-/** Delivery line under an outgoing message: sending / failed + retry / delivered. */
+/** Delivery line under an outgoing message: sending / sent / failed + retry / delivered. */
 function DeliveryState({ m, onRetry }: { m: ChatMessage; onRetry?: (m: ChatMessage) => void }) {
   if (m.state === 'sending')
     return (
@@ -102,6 +102,7 @@ function DeliveryState({ m, onRetry }: { m: ChatMessage; onRetry?: (m: ChatMessa
         )}
       </span>
     )
+  if (m.state === 'sent') return <>{t('Envoyé')}</>
   return <>{t('Livré')}</>
 }
 

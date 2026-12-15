@@ -8,7 +8,7 @@ import { locale, t } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { SignaturePad } from './parts'
 import { CANCELLATION_DAYS, cancellationDeadline, canCancel } from './pricing'
-import { PortalError, PortalFooter, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, usePortalQuote } from './shell'
+import { PortalError, PortalFooter, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, usePortalCompany, usePortalQuote } from './shell'
 
 /** Reason recorded on the quote when the consumer cancels. */
 const CANCEL_REASON = 'Résolution (art. 58 LPC)'
@@ -48,7 +48,7 @@ export default function Cancellation() {
 }
 
 function Form({ q, defaultName, defaultAddress }: { q: QuoteRecord; defaultName: string; defaultAddress: string }) {
-  const co = companyInfo(q.company)
+  const co = companyInfo(q.company, usePortalCompany(q.company))
   const signedOn = longDate(q.signature!.at)
   const [name, setName] = useState(defaultName)
   const [address, setAddress] = useState(defaultAddress)

@@ -3,9 +3,14 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BadgePercent, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
 import { Notice } from '../components/states'
-import { companyById, fullName, repById, type Client } from '../data/mock'
+import { fullName, repById, type Client } from '../data/mock'
 import { REFUSAL_REASONS } from '../data/settings'
 import { setQuoteStatus, signQuote, updateQuote, type QuoteRecord, type QuoteStatusRecord } from '../data/store'
+import { API_MODE } from '../api/config'
+import { errorMessage } from '../api/http'
+import { REFUSAL_CHOICES } from '../api/mappers'
+import type { ApiCompanySettings, ApiQuote } from '../api/types'
+import { changeStatus } from '../data/actions'
 import { toast } from '../lib/toast'
 import { cn, money } from '../lib/utils'
 import { locale, t } from '../i18n'
@@ -30,14 +35,19 @@ import {
   validUntil,
   type Pricing,
 } from './portal/pricing'
-import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, formatSignedAt, usePortalQuote, useRestoreStaffLanguage } from './portal/shell'
+import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, companyInfo, formatSignedAt, usePortalCompany, usePortalQuote, useRestoreStaffLanguage } from './portal/shell'
 import { PaymentList, PriceTable, VideoLink } from './portal/blocks'
 
 type Step = 'handoff' | 'review' | 'sign' | 'refuse'
 
-/** Warranties shown to the client, per company. */
-const warranties = (q: QuoteRecord, rbq: string) =>
-  q.company === 'toit'
+/** Warranties shown to the client: the quote's own (API mode, once loaded), otherwise the company's usual ones. */
+const warranties = (q: QuoteRecord, rbq: string, detail?: ApiQuote) =>
+  detail
+    ? [
+        ...detail.warranties.map((w) => [w.group_name, w.option_label ?? w.custom_text].filter(Boolean).join(' · ')).filter(Boolean),
+        ...(rbq ? [t('Licence RBQ {rbq}', { rbq })] : []),
+      ]
+    : q.company === 'toit'
     ? [t('GAF System Plus · 50 ans'), t("Main-d'œuvre · 10 ans"), t('Licence RBQ {rbq}', { rbq })]
     : q.company === 'sg'
       ? [t("Main-d'œuvre · 15 ans"), t('Gouttières sans joint formées sur place'), t('Licence RBQ {rbq}', { rbq })]
@@ -51,14 +61,15 @@ export default function Portal() {
   const { no } = useParams()
   const [params] = useSearchParams()
   const tablet = params.get('mode') === 'tablette'
-  const { state, quote, client, retry } = usePortalQuote(no)
+  const { state, quote, client, retry, detail } = usePortalQuote(no)
+  const settings = usePortalCompany(quote?.company)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!quote || !client) return <PortalNotFound no={no} />
-  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet} />
+  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet} detail={detail} settings={settings} />
 }
 
-function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; tablet: boolean }) {
+function PortalQuote({ q, client, tablet, detail, settings }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null }) {
   const rep = repById(q.repId)
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
@@ -72,32 +83,59 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
   const [comment, setComment] = useState('')
   const [justSigned, setJustSigned] = useState(false)
   const [justRefused, setJustRefused] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const isSigned = SIGNED_STATUSES.includes(q.status)
   const isClosed = q.status === 'Refusé'
   const pricing = portalPricing(q)
   const { included, exclusions } = portalScope(q)
-  const companyPhone = companyOf(q).phone
-  const rbq = companyOf(q).rbq
+  const company = companyInfo(q.company, settings)
+  const companyPhone = company.phone
+  const rbq = company.rbq
 
   const goTo = (next: Step, anchor?: string) => {
     setStep(next)
     window.setTimeout(() => (anchor ? document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }) : window.scrollTo({ top: 0, behavior: 'smooth' })), 30)
   }
 
-  const sign = () => {
+  const sign = async () => {
     // Tier / CAA choices are already on the quote (setGutterChoice keeps quote.amount in sync).
     saveSignatureImage(q.id, image)
-    signQuote(q.id, name.trim(), tablet ? 'tablet' : 'portal')
+    if (API_MODE) {
+      // POST /quotes/:id/accept (no body). The drawn signature and the name stay on this device, for display only.
+      setBusy(true)
+      try {
+        await changeStatus(q.id, 'Signé')
+        updateQuote(q.id, { signature: { name: name.trim(), at: new Date().toISOString(), ip: '', device: tablet ? 'tablet' : 'portal' } })
+      } catch (e) {
+        toast(errorMessage(e))
+        return
+      } finally {
+        setBusy(false)
+      }
+    } else signQuote(q.id, name.trim(), tablet ? 'tablet' : 'portal')
     setJustSigned(true)
     window.scrollTo({ top: 0 })
   }
 
-  const refuse = () => {
+  const refuse = async () => {
     if (!reason) return
-    setQuoteStatus(q.id, 'Refusé', { reason })
-    const patch: Partial<QuoteStatusRecord> = { refusalComment: comment.trim() || undefined }
-    updateQuote(q.id, patch)
+    if (API_MODE) {
+      // POST /quotes/:id/refuse { reason (backend enum), comment }.
+      setBusy(true)
+      try {
+        await changeStatus(q.id, 'Refusé', { reason, comment: comment.trim() || undefined })
+      } catch (e) {
+        toast(errorMessage(e))
+        return
+      } finally {
+        setBusy(false)
+      }
+    } else {
+      setQuoteStatus(q.id, 'Refusé', { reason })
+      const patch: Partial<QuoteStatusRecord> = { refusalComment: comment.trim() || undefined }
+      updateQuote(q.id, patch)
+    }
     setJustRefused(true)
     window.scrollTo({ top: 0 })
   }
@@ -114,7 +152,7 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
   if (isSigned)
     return (
       <Shell q={q} tablet={tablet}>
-        {tablet && justSigned ? <HandBackPanel q={q} client={client} total={pricing.total} /> : <AcceptedPanel q={q} client={client} pricing={pricing} />}
+        {tablet && justSigned ? <HandBackPanel q={q} client={client} total={pricing.total} /> : <AcceptedPanel q={q} client={client} pricing={pricing} acceptedAt={detail?.accepted_at ?? undefined} />}
       </Shell>
     )
   if (step === 'handoff')
@@ -296,7 +334,7 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
           <div className="grid md:grid-cols-2 gap-5">
             <PortalSection title={t('Garanties')}>
               <ul className="space-y-2.5 text-sm text-ink-secondary">
-                {warranties(q, rbq).map((w) => (
+                {warranties(q, rbq, detail).map((w) => (
                   <li key={w} className="flex gap-2">
                     <Check className="w-4 h-4 text-tone-good mt-0.5 shrink-0" />
                     {w}
@@ -319,7 +357,7 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
           {step === 'sign' && (
             <PortalSection id="signer" title={t('Accepter la soumission')} className="border-2 border-primary">
               <div className="space-y-4">
-                <TermsAccordion />
+                <TermsAccordion text={settings?.terms_and_conditions} />
                 <label className="flex flex-col gap-1">
                   <span className="label-caps">{t('Nom complet')}</span>
                   <input id="sign-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={fullName(client)} autoComplete="name" className={cn('form-input', big && 'h-14 text-lg')} />
@@ -332,13 +370,14 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
                   <input id="sign-agree" type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0" />
                   {t("J'accepte la soumission {no} et les termes et conditions.", { no: q.no })}
                 </label>
-                {!tablet && (
+                {/* The backend records the date and time of the acceptance, not an IP address. */}
+                {!tablet && !API_MODE && (
                   <p className="text-2xs text-ink-mute flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
                     {t('Votre nom, la date, l’heure et votre adresse IP seront enregistrés avec la signature.')}
                   </p>
                 )}
-                <button disabled={signDisabled} onClick={sign} className={cn('btn btn-lg btn-primary w-full', big && 'h-14 text-lg')}>
+                <button disabled={signDisabled || busy} onClick={() => void sign()} className={cn('btn btn-lg btn-primary w-full', big && 'h-14 text-lg')}>
                   {t('Accepter et signer')} · {money(pricing.total)}
                   <ArrowRight className="w-4 h-4" />
                 </button>
@@ -349,7 +388,7 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
           {step === 'refuse' && !tablet && (
             <PortalSection id="refuser" title={t('Refuser la soumission')}>
               <div className="flex flex-wrap gap-2">
-                {REFUSAL_REASONS.filter((r) => r !== 'Pas de réponse du client').map((r) => (
+                {(API_MODE ? REFUSAL_CHOICES : REFUSAL_REASONS.filter((r) => r !== 'Pas de réponse du client')).map((r) => (
                   <button
                     key={r}
                     onClick={() => setReason(r)}
@@ -368,7 +407,7 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
                 <button onClick={() => goTo('review')} className="btn btn-sm btn-ghost">
                   {t('Annuler')}
                 </button>
-                <button disabled={!reason} onClick={refuse} className="btn btn-sm btn-dark">
+                <button disabled={!reason || busy} onClick={() => void refuse()} className="btn btn-sm btn-dark">
                   {t('Envoyer ma réponse')}
                 </button>
               </div>
@@ -430,8 +469,6 @@ function PortalQuote({ q, client, tablet }: { q: QuoteRecord; client: Client; ta
     </Shell>
   )
 }
-
-const companyOf = (q: QuoteRecord) => companyById(q.company)
 
 /** Page frame of the portal; tablet mode hides the contact chrome. */
 function Shell({ q, tablet, padBottom, children }: { q: QuoteRecord; tablet: boolean; padBottom?: boolean; children: ReactNode }) {
@@ -522,7 +559,8 @@ function HandBackPanel({ q, client, total }: { q: QuoteRecord; client: Client; t
       <h1 className="text-4xl md:text-5xl font-semibold tracking-tight mt-6">
         {t('Merci {first}, c’est signé!', { first: client.first })}
       </h1>
-      <p className="text-lg text-ink-mute mt-3 max-w-xl mx-auto">{t('Une copie signée vous a été envoyée par courriel à {email}.', { email: client.email })}</p>
+      {/* With the backend no copy is e-mailed on acceptance: the claim is demo only. */}
+      {!API_MODE && <p className="text-lg text-ink-mute mt-3 max-w-xl mx-auto">{t('Une copie signée vous a été envoyée par courriel à {email}.', { email: client.email })}</p>}
       <div className="mt-10 rounded-2xl bg-ink text-white p-6 md:p-8 max-w-xl mx-auto">
         <p className="text-2xl font-semibold">{t('Rendre la tablette au représentant')}</p>
         <p className="text-white/70 mt-2">{t('{rep}, la soumission {no} est signée ({total}) et le suivi automatique est arrêté.', { rep: rep?.first ?? '', no: q.no, total: money(total) })}</p>
@@ -542,11 +580,12 @@ function HandBackPanel({ q, client, total }: { q: QuoteRecord; client: Client; t
 }
 
 /** Confirmation after signing, also shown when a signed quote's link is opened again (PDF item 6). */
-function AcceptedPanel({ q, client, pricing }: { q: QuoteRecord; client: Client; pricing: Pricing }) {
-  const sig = signatureOf(q, fullName(client))
+function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; client: Client; pricing: Pricing; acceptedAt?: string }) {
+  // API mode: without a signature drawn on this device, the server's acceptance time.
+  const sig = !q.signature && acceptedAt ? { ...signatureOf(q, fullName(client)), at: acceptedAt } : signatureOf(q, fullName(client))
   const at = formatSignedAt(sig.at, locale())
   const rep = repById(q.repId)
-  const coordinator = repById('hpe')
+  const coordinator = API_MODE ? undefined : repById('hpe')
   const schedule = paymentSchedule(q, pricing.total)
   const deposit = depositStep(schedule)
   const options = chosenOptions(q)
@@ -569,7 +608,8 @@ function AcceptedPanel({ q, client, pricing }: { q: QuoteRecord; client: Client;
             [t('Signé par'), sig.name],
             [t('Date'), at.date],
             [t('Heure'), at.time],
-            [t('Adresse IP'), sig.ip || '—'],
+            // No IP address is recorded with the backend.
+            ...(API_MODE ? [] : [[t('Adresse IP'), sig.ip || '—']]),
             [t('Mode de signature'), q.signature ? (sig.device === 'tablet' ? t('Tablette, en personne') : t('En ligne')) : t('Au bureau')],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 px-4 py-2.5">
@@ -606,10 +646,13 @@ function AcceptedPanel({ q, client, pricing }: { q: QuoteRecord; client: Client;
             {t('Ajouter un rappel')}
           </button>
         </div>
-        <p className="text-xs text-ink-mute mt-4 inline-flex items-center gap-1.5">
-          <Mail className="w-3.5 h-3.5" />
-          {t('Une copie signée a été envoyée automatiquement à {email}.', { email: client.email })}
-        </p>
+        {/* With the backend no copy is e-mailed on acceptance: the claim is demo only. */}
+        {!API_MODE && (
+          <p className="text-xs text-ink-mute mt-4 inline-flex items-center gap-1.5">
+            <Mail className="w-3.5 h-3.5" />
+            {t('Une copie signée a été envoyée automatiquement à {email}.', { email: client.email })}
+          </p>
+        )}
       </section>
 
       <section className="bg-white rounded-2xl shadow-card p-5 md:p-7">
@@ -627,9 +670,13 @@ function AcceptedPanel({ q, client, pricing }: { q: QuoteRecord; client: Client;
             </NextStep>
           )}
           <NextStep icon={CalendarClock} title={t('Planification des travaux')}>
-            {deposit
-              ? t('{name} communiquera avec vous dans les 2 jours ouvrables suivant la réception du dépôt pour fixer la date des travaux.', { name: coordinator?.first ?? '' })
-              : t('{name} communiquera avec vous dans les 2 jours ouvrables pour fixer la date des travaux.', { name: coordinator?.first ?? '' })}
+            {coordinator
+              ? deposit
+                ? t('{name} communiquera avec vous dans les 2 jours ouvrables suivant la réception du dépôt pour fixer la date des travaux.', { name: coordinator.first })
+                : t('{name} communiquera avec vous dans les 2 jours ouvrables pour fixer la date des travaux.', { name: coordinator.first })
+              : deposit
+                ? t('Nous communiquerons avec vous après la réception du dépôt pour fixer la date des travaux.')
+                : t('Nous communiquerons avec vous pour fixer la date des travaux.')}
           </NextStep>
           <NextStep icon={Hammer} title={t('Réalisation')}>
             {t('Les dates peuvent être déplacées en raison de la météo; nous vous avisons la veille. {rep} reste votre contact pour toute question.', { rep: rep?.first ?? '' })}

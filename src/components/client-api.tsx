@@ -41,7 +41,7 @@ const MANUAL_SOURCES: ManualConsentSource[] = ['verbal', 'written', 'web_form', 
  * is withdrawn (a STOP reply included). The backend then refuses every message on that channel, quotes included.
  * Ticking records a withdrawal; unticking records a (verbal) consent, after a confirmation.
  */
-export function DndSection({ client }: { client: Client }) {
+export function DndSection({ client, onLoaded }: { client: Client; onLoaded?: (data: ApiConsents) => void }) {
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; data?: ApiConsents }>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -56,13 +56,14 @@ export function DndSection({ client }: { client: Client }) {
         if (!live) return
         setState({ status: 'ready', data })
         setPending({})
+        onLoaded?.(data)
       },
       () => live && setState({ status: 'error' }),
     )
     return () => {
       live = false
     }
-  }, [client.id, attempt])
+  }, [client.id, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dnd = (ch: ConsentChannel) => {
     if (pending[ch] !== undefined) return pending[ch]

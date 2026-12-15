@@ -1,4 +1,4 @@
-import { Equal, LoaderCircle, PlayCircle, Plus, Sparkles, Upload } from 'lucide-react'
+import { Equal, LoaderCircle, PlayCircle, Plus, Upload } from 'lucide-react'
 import { WorkOrderNoteField } from './WorkOrderNoteField'
 import { Field } from '../../components/ui'
 import { t } from '../../i18n'
@@ -236,7 +236,7 @@ function AddonsTable({ b }: { b: Builder }) {
   )
 }
 
-/** Client-facing note with the "Rédiger avec l'IA" rewrite. */
+/** Client-facing note. */
 export function NotesSection({ b }: { b: Builder }) {
   const { note, rewriting } = b
   return (
@@ -250,10 +250,6 @@ export function NotesSection({ b }: { b: Builder }) {
           ))}
           <span className="w-px h-5 bg-hairline-strong mx-1" />
           <button className="h-7 px-2 rounded text-xs hover:bg-white">{t('• Liste')}</button>
-          <button onClick={b.rewriteNote} className="ml-auto btn btn-xs btn-secondary" disabled={rewriting || !note}>
-            {rewriting ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            {t("Rédiger avec l'IA")}
-          </button>
         </div>
         <div className="relative">
           <textarea value={note} onChange={(e) => b.setNote(e.target.value)} rows={note.length > 300 ? 11 : 5} placeholder="" className="w-full p-4 text-sm leading-relaxed text-ink-secondary focus:outline-none resize-y" aria-label={t('Notes de la soumission')} />

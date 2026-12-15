@@ -3,7 +3,7 @@
  * signed quote), rep absences, the "À planifier" and absences panels, and the Gouttières work order
  * (bon de travail).
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ban, CalendarCheck2, CalendarRange, CalendarX2, ClipboardList, CloudRain, FilePenLine, ImageIcon, MapPin, Package, Pencil, Phone, Printer, Trash2 } from 'lucide-react'
 import { Badge, Card, CompanyBadge, Drawer, Empty, Field, RepAvatar } from '../../components/ui'
@@ -41,7 +41,10 @@ import { locale, t } from '../../i18n'
 import { agendaReps, TODAY_INDEX } from './calendar'
 import { API_MODE } from '../../api/config'
 import { errorMessage } from '../../api/http'
-import { cancelAppointment, saveAbsence, saveWorkDays } from '../../data/agenda-api'
+import { cancelAppointment, ensureQuoteWorkDays, quoteWorkDaysPending, saveAbsence, saveWorkDays } from '../../data/agenda-api'
+import * as api from '../../api/endpoints'
+import type { ApiQuote, QuotePhoto as ApiPhoto } from '../../api/types'
+import type { QuotePhoto, Shape } from '../../data/quote-builder'
 
 /** "lun. 21 oct." */
 export const shortDay = (day: number) => dayDate(day).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
@@ -112,11 +115,14 @@ export function JobDrawer({ job, onClose, onSchedule, onWorkOrder }: { job: JobR
               {job.city}
             </p>
           </div>
-          <div>
-            <p className="label-caps mb-1">{t('Matériaux')}</p>
-            <Badge tone={MATERIAL_TONE[job.materials] ?? 'neutral'}>{t(job.materials)}</Badge>
-          </div>
-          {jobHasDeposit(job) && (
+          {/* No backend field for materials / deposit: in API mode these would only show defaults. */}
+          {!API_MODE && (
+            <div>
+              <p className="label-caps mb-1">{t('Matériaux')}</p>
+              <Badge tone={MATERIAL_TONE[job.materials] ?? 'neutral'}>{t(job.materials)}</Badge>
+            </div>
+          )}
+          {!API_MODE && jobHasDeposit(job) && (
             <div>
               <p className="label-caps mb-1">{t('Dépôt')}</p>
               <Badge tone={job.deposit ? 'good' : 'warn'}>{job.deposit ? t('Reçu') : t('Non reçu')}</Badge>
@@ -447,6 +453,11 @@ export function UnscheduledPanel({ onPlan }: { onPlan: (target: ScheduleTarget) 
   const [all, setAll] = useState(false)
   const items = unscheduledWork((c) => inScope(scope, c))
   const shown = all ? items : items.slice(0, 6)
+  // API mode: a signed quote may have work days outside the loaded weeks; check the shown ones (once each).
+  const shownQuoteIds = API_MODE ? shown.flatMap((i) => (i.quote ? [i.quote.id] : [])).join(',') : ''
+  useEffect(() => {
+    if (shownQuoteIds) ensureQuoteWorkDays(shownQuoteIds.split(','))
+  }, [shownQuoteIds])
   const plan = (i: UnscheduledItem) => onPlan(i.job ? { job: i.job } : { quote: quoteById(i.quote!.id) })
   return (
     <Card title={t('À planifier')} icon={CalendarCheck2} pad={false} actions={<span className="text-xs text-ink-mute tnum">{items.length}</span>}>
@@ -470,9 +481,15 @@ export function UnscheduledPanel({ onPlan }: { onPlan: (target: ScheduleTarget) 
                   {i.quote && <> · {t('Signé')}</>}
                 </p>
               </div>
-              <button className="btn btn-xs btn-secondary shrink-0" onClick={() => plan(i)}>
-                {t('Planifier')}
-              </button>
+              {i.quote && API_MODE && quoteWorkDaysPending(i.quote.id) ? (
+                <button className="btn btn-xs btn-secondary shrink-0" disabled title={t('Vérification des jours de travaux…')}>
+                  {t('Planifier')}
+                </button>
+              ) : (
+                <button className="btn btn-xs btn-secondary shrink-0" onClick={() => plan(i)}>
+                  {t('Planifier')}
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -561,15 +578,51 @@ function workOrderLines(job: JobRecord) {
   return lines
 }
 
+/** API photo → the UI photo shape of the photo frame (drawing layer stored as `{ shapes }`). */
+const apiPhoto = (p: ApiPhoto): QuotePhoto => {
+  const d = p.annotation_data as { shapes?: Shape[] } | Shape[] | null
+  const shapes = !d ? [] : Array.isArray(d) ? d : Array.isArray(d.shapes) ? d.shapes : []
+  return { id: p.id, label: p.title ?? '', src: p.url ?? undefined, shapes, main: p.is_primary } as QuotePhoto
+}
+
+/** API mode: the job's quote from the server (cost lines, photos, site note) for the work order. */
+function useWorkOrderQuote(quoteId: string | undefined) {
+  const [state, setState] = useState<{ id?: string; quote?: ApiQuote; error?: string }>({})
+  useEffect(() => {
+    if (!quoteId) return
+    let live = true
+    api.getQuote(quoteId).then(
+      (quote) => live && setState({ id: quoteId, quote }),
+      (e) => live && setState({ id: quoteId, error: errorMessage(e) }),
+    )
+    return () => {
+      live = false
+    }
+  }, [quoteId])
+  if (!quoteId) return { loading: false }
+  return state.id === quoteId ? { loading: false, quote: state.quote, error: state.error } : { loading: true }
+}
+
+const qtyFormat = (q: string) => {
+  const n = Number(q)
+  return Number.isFinite(n) ? n.toLocaleString(locale(), { maximumFractionDigits: 3 }) : q
+}
+
 export function WorkOrderDrawer({ job, onClose }: { job: JobRecord | null; onClose: () => void }) {
   useStore()
+  const remote = useWorkOrderQuote(API_MODE ? job?.quoteId : undefined)
   if (!job) return null
   const company = companyById(job.company)
   const quote = jobQuote(job)
   const client = quote ? clientById(quote.clientId) : undefined
   const rep = quote ? repById(quote.repId) : undefined
-  const lines = workOrderLines(job)
-  const draft = quote ? getDraft(quoteById(quote.id)!) : undefined
+  // API mode: the quote's real cost lines (no demo draft, no estimate from the job description).
+  const lines = API_MODE
+    ? [...(remote.quote?.cost_lines ?? [])].sort((a, b) => a.sort_order - b.sort_order).map((l) => ({ item: l.description, qty: qtyFormat(l.quantity), unit: l.unit ?? '' }))
+    : workOrderLines(job)
+  const draft = !API_MODE && quote ? getDraft(quoteById(quote.id)!) : undefined
+  const siteNote = API_MODE ? remote.quote?.site_note?.trim() : draft?.workOrderNote ? t(draft.workOrderNote) : undefined
+  const apiShots = API_MODE ? [...(remote.quote?.photos ?? [])].filter((p) => p.url).sort((a, b) => a.sort_order - b.sort_order).map(apiPhoto) : []
   return (
     <Drawer
       open
@@ -633,6 +686,10 @@ export function WorkOrderDrawer({ job, onClose }: { job: JobRecord | null; onClo
           <p className="label-caps mb-2">{t('Travaux')}</p>
           <p className="font-semibold mb-1">{t(job.work)}</p>
           {job.company === 'sg' && draft && <p className="font-semibold text-ink mb-2">{colourLine(draft.gutter, t)}</p>}
+          {API_MODE && remote.error && <Notice tone="critical">{remote.error}</Notice>}
+          {API_MODE && !remote.loading && !remote.error && lines.length === 0 && (
+            <p className="text-ink-mute mb-2">{job.quoteId ? t('Aucune ligne de coûts sur cette soumission.') : t('Aucune soumission liée à ce travail.')}</p>
+          )}
           <table className="w-full text-sm border border-hairline rounded-lg overflow-hidden">
             <thead className="bg-sand text-left">
               <tr>
@@ -643,6 +700,13 @@ export function WorkOrderDrawer({ job, onClose }: { job: JobRecord | null; onClo
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
+              {API_MODE && remote.loading && (
+                <tr>
+                  <td colSpan={4} className="px-3 py-2 text-ink-mute">
+                    {t('Chargement…')}
+                  </td>
+                </tr>
+              )}
               {lines.map((l, i) => (
                 <tr key={i}>
                   <td className="px-3 py-2">{l.item}</td>
@@ -659,11 +723,16 @@ export function WorkOrderDrawer({ job, onClose }: { job: JobRecord | null; onClo
         </section>
         <section className="grid sm:grid-cols-2 gap-4">
           <div>
-            <p className="label-caps mb-1">{t('Matériaux')}</p>
-            <p className="flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-ink-mute" />
-              {t(job.materials)}
-            </p>
+            {/* No backend field for materials: in API mode only the device default would show. */}
+            {!API_MODE && (
+              <>
+                <p className="label-caps mb-1">{t('Matériaux')}</p>
+                <p className="flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-ink-mute" />
+                  {t(job.materials)}
+                </p>
+              </>
+            )}
             {job.weather && (
               <p className="flex items-center gap-1.5 mt-1">
                 <CloudRain className="w-3.5 h-3.5 text-ink-mute" />
@@ -674,14 +743,14 @@ export function WorkOrderDrawer({ job, onClose }: { job: JobRecord | null; onClo
           <div>
             <p className="label-caps mb-1">{t('Note pour le bon de travail')}</p>
             {/* Only the quote's work order note and the office's scheduling note: internal sales notes never go on the work order. */}
-            <p className="whitespace-pre-line text-ink-secondary">{draft?.workOrderNote ? t(draft.workOrderNote) : t("Aucune note de l'estimateur pour ce chantier.")}</p>
+            <p className="whitespace-pre-line text-ink-secondary">{siteNote || t("Aucune note de l'estimateur pour ce chantier.")}</p>
             {job.notes && <p className="whitespace-pre-line text-ink-secondary mt-1.5">{t(job.notes)}</p>}
           </div>
         </section>
         <section>
           <p className="label-caps mb-2">{t('Photos annotées')}</p>
           {(() => {
-            const shots = draft ? orderPhotos(draft.photos.filter((p) => p.annotated || p.src)) : []
+            const shots = API_MODE ? apiShots : draft ? orderPhotos(draft.photos.filter((p) => p.annotated || p.src)) : []
             return shots.length ? (
               <div className="grid grid-cols-3 gap-3">
                 {shots.slice(0, 6).map((p) => (

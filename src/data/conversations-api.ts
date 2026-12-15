@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../api/endpoints'
 import { ApiError, errorMessage } from '../api/http'
-import type { ApiConversation, ApiConversationMessage, Uuid } from '../api/types'
+import type { ApiConversation, ApiConversationMessage, ApiMessageTemplate, MessageChannel, Uuid } from '../api/types'
 import type { ChatMessage, EmailView } from '../components/record'
 import { getLang, locale, t } from '../i18n'
 import { formatHour } from '../lib/utils'
@@ -109,7 +109,8 @@ export function toChatMessage(m: ApiConversationMessage): ChatMessage {
     at: messageTime(m.sent_at ?? m.created_at),
     by,
     text: m.channel === 'email' && m.subject ? `${m.subject}\n\n${body}` : body,
-    state: m.status === 'scheduled' ? 'sending' : m.status === 'failed' || m.status === 'cancelled' ? 'failed' : undefined,
+    // « Envoyé » until the provider reports delivery (status callback), « Livré » once it does.
+    state: m.status === 'scheduled' ? 'sending' : m.status === 'failed' || m.status === 'cancelled' ? 'failed' : out && m.status === 'sent' ? 'sent' : undefined,
     error: m.status === 'cancelled' ? (m.failure_reason ? `${t('Annulé')} · ${m.failure_reason}` : t('Annulé')) : (m.failure_reason ?? undefined),
   }
 }
@@ -249,4 +250,116 @@ export function useThread(target: { id: Uuid } | { contact: ContactRef } | null)
   )
 
   return { conversation, messages, hasOlder: !!cursor, loading: !ready && !error, error, sending, reload: () => void load(false), loadOlder: () => void loadOlder(), send }
+}
+
+// ── Message templates (GET /companies/:id/message-templates) ─────────────────
+
+/** Values of the template merge fields ({prénom} {représentant} {compagnie} {no} {date}); unknown ones stay as typed. */
+export interface MergeValues {
+  prénom?: string
+  représentant?: string
+  compagnie?: string
+  no?: string
+  date?: string
+}
+
+/**
+ * A template's text with the known merge fields filled, as the backend fills them: a field with no value stays visible
+ * (« {no} ») so the rep sees what is missing; a contact with no first name drops {prénom} and the space before it.
+ */
+export function fillTemplate(text: string, v: MergeValues): string {
+  const src = v.prénom ? text : text.replace(/[ \t]*\{prénom\}/g, '')
+  return src.replace(/\{([\p{Ll}_]+)\}/gu, (whole, name: string) => {
+    const value = v[name as keyof MergeValues]
+    return value ? value : whole
+  })
+}
+
+/**
+ * The active templates of a company (its own and the shared ones) for one channel. `items` is undefined while loading;
+ * an empty list when the company has none or is unknown.
+ */
+export function useMessageTemplates(companyId: Uuid | undefined, channel: MessageChannel, enabled = true) {
+  const [items, setItems] = useState<ApiMessageTemplate[] | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!enabled) {
+      setItems(undefined)
+      return
+    }
+    setError(null)
+    if (!companyId) {
+      setItems([])
+      return
+    }
+    let live = true
+    setItems(undefined)
+    api.listMessageTemplates(companyId, { channel }).then(
+      (rows) => live && setItems(rows.filter((r) => r.is_active && r.channel === channel)),
+      (e) => {
+        if (!live) return
+        setItems([])
+        setError(errorMessage(e))
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [companyId, channel, enabled])
+  return { items, error }
+}
+
+// ── Unread badge (GET /conversations?unread=true) ────────────────────────────
+
+/** How often the sidebar's unread count is re-read (besides on each route change). */
+const UNREAD_POLL_MS = 60_000
+const unread = { key: '', value: 0, at: 0, inflight: null as Promise<void> | null, subs: new Set<() => void>() }
+
+function refreshUnread(company: Uuid | undefined, force = false) {
+  const key = company ?? 'all'
+  if (unread.inflight && unread.key === key) return
+  if (!force && unread.key === key && Date.now() - unread.at < 5_000) return
+  if (unread.key !== key) unread.value = 0
+  unread.key = key
+  const p: Promise<void> = api
+    .listConversations({ company, unread: true, limit: 200 })
+    .then(
+      (page) => {
+        if (unread.key !== key) return
+        unread.value = page.items.reduce((n, c) => n + (c.unread_count || 0), 0)
+        unread.at = Date.now()
+        unread.subs.forEach((f) => f())
+      },
+      () => undefined,
+    )
+    .finally(() => {
+      if (unread.inflight === p) unread.inflight = null
+    })
+  unread.inflight = p
+}
+
+/**
+ * Unread inbound messages across the threads the user may see (one company, or all): re-read when `tick` changes
+ * (the route) and every 60 s while the page is visible. `enabled` false: always 0, nothing fetched.
+ */
+export function useUnreadConversations(company: Uuid | undefined, tick: unknown, enabled: boolean): number {
+  const [, rerender] = useState(0)
+  useEffect(() => {
+    if (!enabled) return
+    const f = () => rerender((n) => n + 1)
+    unread.subs.add(f)
+    return () => {
+      unread.subs.delete(f)
+    }
+  }, [enabled])
+  useEffect(() => {
+    if (enabled) refreshUnread(company)
+  }, [company, tick, enabled])
+  useEffect(() => {
+    if (!enabled) return
+    const run = () => document.visibilityState === 'visible' && refreshUnread(company, true)
+    const id = window.setInterval(run, UNREAD_POLL_MS)
+    return () => window.clearInterval(id)
+  }, [company, enabled])
+  return enabled && unread.key === (company ?? 'all') ? unread.value : 0
 }

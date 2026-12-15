@@ -4,7 +4,7 @@
  * Expertises, Garanties, Coûtants (cost lines), Prix (base price, discount, "=", add-ons) and Notes.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Equal, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Equal, Pencil, PlayCircle, Plus, Search, Trash2, X } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { toNum } from '../../../api/mappers'
 import type { ApiQuote, CatalogueScopeItem, ExpertiseStatus, ObligationForm } from '../../../api/types'
@@ -12,7 +12,6 @@ import { BuilderSection } from '../../../components/quote-shared'
 import { Field } from '../../../components/ui'
 import { REF, repsOf } from '../../../data/api-sync'
 import { t } from '../../../i18n'
-import { SAMPLE_AI_DESCRIPTION } from '../../../data/quote-builder'
 import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
 import { editable, htmlToText, parseMoney, parseQty, textToHtml, type ApiQuoteState } from './useApiQuote'
@@ -842,6 +841,8 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
   const [custom, setCustom] = useState({ description: '', amount: '' })
   const [addonDraft, setAddonDraft] = useState<Record<string, { description: string; amount: string }>>({})
   const included = quote.addons.filter((a) => a.is_included).reduce((n, a) => n + toNum(a.amount), 0)
+  // Add-ons with an option_group are the protection options (ApiTierOptions): not listed twice.
+  const plain = quote.addons.filter((a) => !a.option_group)
 
   const savePrice = () => {
     const base = parseMoney(price.value.base)
@@ -936,9 +937,9 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
       {/* Add-ons */}
       <div className="mt-6">
         <p className="label-caps mb-2">{t('Ajouts')}</p>
-        {quote.addons.length === 0 && <p className="text-sm text-ink-mute mb-2">{t('Aucun ajout.')}</p>}
-        <ul className="divide-y divide-hairline rounded-lg border border-hairline">
-          {quote.addons.map((a) => {
+        {plain.length === 0 && <p className="text-sm text-ink-mute mb-2">{t('Aucun ajout.')}</p>}
+        <ul className={cn('divide-y divide-hairline rounded-lg border border-hairline', !plain.length && 'hidden')}>
+          {plain.map((a) => {
             const d = addonDraft[a.id]
             return (
               <li key={a.id} className="px-3 py-2 flex flex-wrap items-center gap-2">
@@ -1004,6 +1005,104 @@ export function ApiPrixSection({ s, extra }: { s: S; extra?: ReactNode }) {
   )
 }
 
+/**
+ * « Options de protection » from the quote's add-ons that have an option_group: one radio group per option_group.
+ * Choosing one sends is_included: true (the server un-includes the others of its group); « Aucune » un-includes it.
+ * Renders nothing when the quote has no grouped add-on.
+ */
+export function ApiTierOptions({ s }: { s: S }) {
+  const { quote, run } = s
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const grouped = quote.addons.filter((a) => a.option_group)
+  if (!grouped.length) return null
+  const groups = [...new Set(grouped.map((a) => a.option_group as string))]
+  const busy = s.pending > 0
+  const saveAmount = (id: string) => {
+    const v = draft[id]
+    const a = quote.addons.find((x) => x.id === id)
+    if (v === undefined || !a) return
+    setDraft((x) => {
+      const n = { ...x }
+      delete n[id]
+      return n
+    })
+    const amount = parseMoney(v)
+    if (amount === undefined || amount === null) return toast(t('Montant invalide (ex. 1250,00).'))
+    if (amount !== toNum(a.amount).toFixed(2)) void run(() => api.editAddon(quote.id, id, { amount }))
+  }
+  return (
+    <div>
+      <p className="label-caps mb-1.5">{t('Options de protection')}</p>
+      <div className="space-y-3">
+        {groups.map((g) => {
+          const rows = grouped.filter((a) => a.option_group === g)
+          const chosen = rows.find((a) => a.is_included)
+          return (
+            <div key={g}>
+              {groups.length > 1 && <p className="text-2xs font-semibold text-ink-mute mb-1">{g}</p>}
+              <div className="rounded-lg border border-hairline divide-y divide-hairline" role="radiogroup" aria-label={groups.length > 1 ? g : t('Options de protection')}>
+                {rows.map((a) => {
+                  const on = a.is_included
+                  return (
+                    <div key={a.id} className={cn('flex items-start gap-3 px-3 py-2', on && 'bg-primary-wash')}>
+                      <input
+                        type="radio"
+                        name={`option-${quote.id}-${g}`}
+                        checked={on}
+                        disabled={busy}
+                        onChange={() => void run(() => api.editAddon(quote.id, a.id, { is_included: true }))}
+                        className="mt-0.5 w-4 h-4 accent-[var(--color-primary)]"
+                        aria-label={a.description}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-ink">{a.description}</p>
+                        {a.warranty_text && <p className="text-2xs text-ink-mute truncate" title={a.warranty_text}>{a.warranty_text}</p>}
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {a.video_url && (
+                            <a href={a.video_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-2xs text-primary-press hover:underline">
+                              <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                              {t('Vidéo')}
+                            </a>
+                          )}
+                          {a.is_client_selectable && <span className="badge bg-primary-wash text-primary-press !text-2xs">{t('Au choix du client')}</span>}
+                        </span>
+                      </div>
+                      <NumberInput
+                        inputMode="decimal"
+                        suffix="$"
+                        value={draft[a.id] ?? editable(a.amount)}
+                        onChange={(e) => setDraft((x) => ({ ...x, [a.id]: e.target.value }))}
+                        onBlur={() => saveAmount(a.id)}
+                        className="w-28 h-8 pl-2 rounded-md border border-hairline-input text-right tnum text-sm focus:outline-none focus:border-primary"
+                        aria-label={t('Prix {desc}', { desc: a.description })}
+                      />
+                      <IconBtn label={t('Retirer')} disabled={busy} onClick={() => void run(() => api.removeAddon(quote.id, a.id))}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </IconBtn>
+                    </div>
+                  )
+                })}
+                <label className={cn('flex items-center gap-3 px-3 py-2 text-sm text-ink-secondary', !chosen && 'bg-primary-wash')}>
+                  <input
+                    type="radio"
+                    name={`option-${quote.id}-${g}`}
+                    checked={!chosen}
+                    disabled={busy}
+                    onChange={() => chosen && void run(() => api.editAddon(quote.id, chosen.id, { is_included: false }))}
+                    className="w-4 h-4 accent-[var(--color-primary)]"
+                  />
+                  {t('Aucune de ces options')}
+                </label>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-2xs text-ink-mute mt-1">{t('L’option cochée est comptée dans le prix; les autres sont offertes au client.')}</p>
+    </div>
+  )
+}
+
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <div className={cn('flex justify-between gap-4', strong ? 'font-semibold text-ink' : 'text-ink-secondary')}>
@@ -1018,27 +1117,8 @@ export function ApiNotesSection({ s, extra }: { s: S; extra?: ReactNode }) {
   const { quote, run } = s
   const toForm = (q: ApiQuote) => ({ terms: q.payment_terms ?? '', notes: htmlToText(q.notes_html) })
   const form = useSynced(toForm(quote))
-  const [rewriting, setRewriting] = useState(false)
-  // « Rédiger avec l'IA » has no API yet: as before, it proposes a text here; nothing is saved until Enregistrer.
-  const rewrite = () => {
-    setRewriting(true)
-    window.setTimeout(() => {
-      form.setValue({ ...form.value, notes: t(SAMPLE_AI_DESCRIPTION) })
-      setRewriting(false)
-      toast(t("Note reformulée — relisez avant d'envoyer"))
-    }, 1300)
-  }
   return (
-    <BuilderSection
-      id="notes"
-      title={t('Notes et conditions')}
-      actions={
-        <button onClick={rewrite} className="btn btn-xs btn-secondary" disabled={rewriting || !form.value.notes.trim()}>
-          {rewriting ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-          {t("Rédiger avec l'IA")}
-        </button>
-      }
-    >
+    <BuilderSection id="notes" title={t('Notes et conditions')}>
       <div className="space-y-3">
         <Field label={t('Modalités de paiement')}>
           <textarea className="form-input py-2 min-h-28" rows={5} maxLength={2000} value={form.value.terms} onChange={(e) => form.setValue({ ...form.value, terms: e.target.value })} />

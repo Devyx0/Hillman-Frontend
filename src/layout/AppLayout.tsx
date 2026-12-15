@@ -8,7 +8,8 @@ import { useAccess } from '../auth/access'
 import { ACCOUNTS, ROLE_LABELS, type Account, type Permission } from '../auth/permissions'
 import { setViewAsOrigin, viewAsOrigin } from '../auth/session'
 import { useStore } from '../data/store'
-import { REF, retrySync } from '../data/api-sync'
+import { REF, companyUuid, retrySync } from '../data/api-sync'
+import { useUnreadConversations } from '../data/conversations-api'
 import { API_MODE } from '../api/config'
 import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId, ALL_COMPANIES } from '../data/mock'
 import { t } from '../i18n'
@@ -53,12 +54,16 @@ function NavItem({ item }: { item: NavEntry }) {
   const { scope } = useApp()
   const access = useAccess()
   const visible = (company: string) => scope === 'all' || scope === company
+  // API mode: unread messages from GET /conversations?unread=true (re-read on each route change and every 60 s).
+  const apiUnread = useUnreadConversations(scope === 'all' ? undefined : companyUuid(scope), location.pathname, API_MODE && item.href === '/conversations')
   // Badges count only what the user may open (their own leads / threads without the "all" permissions).
   const count =
     item.href === '/leads'
       ? LEADS.filter((l) => visible(l.company) && access.lead(l) && l.status !== 'Non qualifié' && l.status !== 'RDV réservé' && l.status !== 'Converti').length
       : item.href === '/conversations'
-        ? THREADS.filter((t) => visible(t.company) && access.thread(t)).reduce((n, t) => n + t.unread, 0)
+        ? API_MODE
+          ? apiUnread
+          : THREADS.filter((t) => visible(t.company) && access.thread(t)).reduce((n, t) => n + t.unread, 0)
         : item.count
   const onSettings = location.pathname === '/catalogue' && location.search.includes('tab=parametres')
   const resolve = (isActive: boolean) => (item.href.includes('?') ? onSettings : item.href === '/catalogue' ? isActive && !onSettings : isActive)
@@ -177,7 +182,7 @@ function NewMenu() {
     { label: t('Soumission'), icon: FileText, go: () => openCreate('quote') },
     { label: t('Client'), icon: UserPlus, go: () => openCreate('client') },
     { label: t('Lead'), icon: Inbox, go: () => openCreate('lead') },
-    { label: t('Rendez-vous'), icon: CalendarPlus, go: () => navigate('/agenda') },
+    { label: t('Rendez-vous'), icon: CalendarPlus, go: () => navigate('/agenda?nouveau=vide') },
   ]
   return (
     <div className="relative">

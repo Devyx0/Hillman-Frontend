@@ -12,7 +12,8 @@ import { cn } from '../../lib/utils'
 import { API_MODE } from '../../api/config'
 import { getSession } from '../../api/auth'
 import * as api from '../../api/endpoints'
-import { refreshQuote } from '../../data/api-sync'
+import { companyUuid, refreshQuote } from '../../data/api-sync'
+import type { ApiCompanySettings, ApiQuote } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 
 type LoadState = 'loading' | 'error' | 'ready'
@@ -29,6 +30,8 @@ export function usePortalQuote(no?: string) {
   const fail = params.get('demo') === 'erreur'
   const [state, setState] = useState<LoadState>('loading')
   const [attempt, setAttempt] = useState(0)
+  // API mode: the full quote as the server returns it (warranties, add-ons…), once fetched.
+  const [detail, setDetail] = useState<ApiQuote>()
   const { status } = useAuth()
 
   useEffect(() => {
@@ -60,13 +63,17 @@ export function usePortalQuote(no?: string) {
       if (known) {
         // On screen already (possibly from this device's saved copy): show it now, refresh it quietly.
         if (alive) setState('ready')
-        await refreshQuote(known.id).catch(() => undefined)
+        const r = await refreshQuote(known.id).catch(() => undefined)
+        if (alive && r) setDetail(r.quote)
         return
       }
       const digits = no.replace(/\D/g, '')
       let hit = (await api.listQuotes({ search: no, limit: 20 })).items.find((x) => x.display_number === no)
       if (!hit && digits && digits !== no) hit = (await api.listQuotes({ search: digits, limit: 20 })).items.find((x) => x.display_number === no)
-      if (hit) await refreshQuote(hit.id)
+      if (hit) {
+        const r = await refreshQuote(hit.id)
+        if (alive) setDetail(r.quote)
+      }
     })().then(
       () => alive && setState('ready'),
       () => alive && setState('error'),
@@ -79,7 +86,33 @@ export function usePortalQuote(no?: string) {
   const retry = useCallback(() => setAttempt((a) => a + 1), [])
   const quote = state === 'ready' ? quoteByNo(no) : undefined
   const client = quote ? clientById(quote.clientId) : undefined
-  return { state, quote, client, retry }
+  return { state, quote, client, retry, detail: quote && detail?.id === quote.id ? detail : undefined }
+}
+
+// ── Company settings (API mode) ──────────────────────────────────────────────
+const SETTINGS = new Map<string, Promise<ApiCompanySettings | null>>()
+
+/** API mode: GET /companies/:id/settings of the quote's company (address, e-mail, site, NEQ, terms), once per session. */
+export function usePortalCompany(company?: CompanyId): ApiCompanySettings | null {
+  const id = API_MODE ? companyUuid(company) : undefined
+  const [loaded, setLoaded] = useState<{ id: string; s: ApiCompanySettings | null }>()
+  useEffect(() => {
+    if (!id) return
+    let alive = true
+    let p = SETTINGS.get(id)
+    if (!p) {
+      p = api.getCompanySettings(id).catch(() => {
+        SETTINGS.delete(id)
+        return null
+      })
+      SETTINGS.set(id, p)
+    }
+    p.then((s) => alive && setLoaded({ id, s }))
+    return () => {
+      alive = false
+    }
+  }, [id])
+  return id && loaded?.id === id ? loaded.s : null
 }
 
 // ── Portal language ──────────────────────────────────────────────────────────
@@ -127,11 +160,26 @@ export function useRestoreStaffLanguage() {
   }
 }
 
-/** Company identity for the portal (logo, phone, RBQ, address). */
-export function companyInfo(id: CompanyId) {
+/**
+ * Company identity for the portal (logo, phone, RBQ, address). With the backend, the company's settings
+ * (`usePortalCompany`) win; the built-in profile fills only what they leave empty.
+ */
+export function companyInfo(id: CompanyId, s?: ApiCompanySettings | null) {
   const c = companyById(id)
   const p = COMPANY_PROFILES[id]
-  return { ...c, address: p.address, email: p.mail, site: p.site, neq: p.neq }
+  const street = s ? [s.civic_number, s.street].filter(Boolean).join(', ') : ''
+  const province = s?.province_code === 'QC' ? 'Québec' : s?.province_code
+  const address = s && street && s.city ? `${street}, ${s.city} (${province})${s.postal_code ? ' ' + s.postal_code : ''}` : p.address
+  return {
+    ...c,
+    name: s?.name || c.name,
+    phone: s?.phone || c.phone,
+    rbq: s?.rbq_number || c.rbq,
+    address,
+    email: s?.reply_to_email || s?.email_from || p.mail,
+    site: s?.website || p.site,
+    neq: s?.neq || p.neq,
+  }
 }
 
 export const clientName = (q: QuoteRecord) => {
@@ -167,7 +215,7 @@ export function PortalHeader({ company, bare, right }: { company?: CompanyId; ba
 }
 
 export function PortalFooter({ company }: { company: CompanyId }) {
-  const c = companyInfo(company)
+  const c = companyInfo(company, usePortalCompany(company))
   return (
     <footer className="pt-6 text-center text-2xs text-ink-mute print:hidden">
       {c.name} · {c.phone} · RBQ {c.rbq}

@@ -24,7 +24,7 @@ const fmtDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { da
 const METHODS = ['Virement Interac', 'Chèque', 'Carte de crédit', 'Comptant', 'Financement']
 
 /** Status, signature record and status history (PDF items 5 and 6 — office side). */
-function Decision({ b }: { b: Builder }) {
+function Decision({ b, onStatusChange }: { b: Builder; onStatusChange?: () => void }) {
   const q = b.quote as QuoteStatusRecord
   return (
     <div className="rounded-xl border border-hairline p-4 space-y-3">
@@ -33,7 +33,7 @@ function Decision({ b }: { b: Builder }) {
           <PenLine className="w-4 h-4" />
           {t('Décision du client')}
         </p>
-        <StatusPicker q={q} via="soumission" align="right" />
+        <StatusPicker q={q} via="soumission" align="right" onChange={onStatusChange} />
       </div>
       {q.signature ? (
         <div className="rounded-lg bg-tone-good-soft text-tone-good-ink px-3 py-2 text-xs space-y-0.5">
@@ -244,13 +244,13 @@ export function Payments({ b, bare }: { b: Builder; bare?: boolean }) {
 /**
  * Decision, follow-ups, payments and real profit — everything after the quote is sent. `payments: false` leaves the
  * payments out (the API quote screen opens them in a dialog from « Enregistrer un paiement »); `followUps` replaces the
- * follow-up card (API mode: ApiFollowUpsCard).
+ * follow-up card (API mode: ApiFollowUpsCard). `onStatusChange` runs after a status change (API mode: reload the quote).
  */
-export function SuiviSection({ b, payments = true, followUps }: { b: Builder; payments?: boolean; followUps?: ReactNode }) {
+export function SuiviSection({ b, payments = true, followUps, onStatusChange }: { b: Builder; payments?: boolean; followUps?: ReactNode; onStatusChange?: () => void }) {
   return (
     <BuilderSection id="suivi" title={payments ? t('Suivi et paiements') : t('Suivi')}>
       <div className="grid lg:grid-cols-2 gap-4 [&>*]:min-w-0">
-        <Decision b={b} />
+        <Decision b={b} onStatusChange={onStatusChange} />
         {followUps ?? <FollowUps b={b} />}
         {payments && (
           <div className="lg:col-span-2">

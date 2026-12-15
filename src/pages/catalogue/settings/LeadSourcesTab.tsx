@@ -1,6 +1,6 @@
 /** Paramètres → Sources de leads: editable list + intake connections (PDF item 3). */
 import { useState } from 'react'
-import { API_MODE } from '../../../api/config'
+import { API_MODE, API_URL } from '../../../api/config'
 import { Check, Code2, Globe, LoaderCircle, Pencil, PhoneForwarded, Plus, Search, Send, Tags, Trash2, X } from 'lucide-react'
 import { Badge, Card, Empty, Field } from '../../../components/ui'
 import { Select } from '../../../components/filters'
@@ -176,6 +176,37 @@ function SourceSelect({ value, onChange }: { value: string; onChange: (v: string
 }
 
 // ── Website form ────────────────────────────────────────────────────────────
+/**
+ * API mode: a working example for the company's site. It POSTs the IntakeLeadBody fields as JSON to /intake/leads
+ * with the intake key in X-Intake-Key (the key is shown only once, at creation: the admin pastes it in place of
+ * <VOTRE_CLÉ>). Empty inputs are left out (the server rejects an empty email); « website » is the honeypot.
+ */
+const apiSnippet = (company: CompanyId) => `<form id="hillman-soumission">
+  <input name="first_name" placeholder="Prénom">
+  <input name="last_name" placeholder="Nom">
+  <input name="phone" type="tel" placeholder="Téléphone">
+  <input name="email" type="email" placeholder="Courriel">
+  <input name="city" placeholder="Ville">
+  <textarea name="request_message" placeholder="Votre projet"></textarea>
+  <input name="website" tabindex="-1" autocomplete="off" style="display:none">
+  <button type="submit">Envoyer</button>
+</form>
+<script>
+document.getElementById('hillman-soumission').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const form = e.currentTarget
+  const body = { source_detail: location.href.slice(0, 255) }
+  for (const [k, v] of new FormData(form)) if (String(v).trim()) body[k] = String(v).trim()
+  // Clé « Tout le groupe » seulement : body.company = '${company}'
+  const res = await fetch('${API_URL}/intake/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Intake-Key': '<VOTRE_CLÉ>' },
+    body: JSON.stringify(body),
+  })
+  form.innerHTML = res.ok ? 'Merci! Nous vous contacterons sous peu.' : 'Une erreur est survenue. Réessayez ou appelez-nous.'
+})
+</script>`
+
 export function WebsiteFormCard({ company }: { company: CompanyId }) {
   useStore()
   const { user } = useAuth()
@@ -183,7 +214,7 @@ export function WebsiteFormCard({ company }: { company: CompanyId }) {
   const mapping = INTAKE_MAPPING[company]
   const [url, setUrl] = useState(conn.websiteForm.url)
   const [sending, setSending] = useState(false)
-  const snippet = `<script src="https://formulaire.hillmancentrale.ca/v1.js" data-compagnie="${company}" data-source="${mapping.websiteSource}" async></script>\n<div id="hillman-soumission"></div>`
+  const snippet = API_MODE ? apiSnippet(company) : `<script src="https://formulaire.hillmancentrale.ca/v1.js" data-compagnie="${company}" data-source="${mapping.websiteSource}" async></script>\n<div id="hillman-soumission"></div>`
 
   const save = () => {
     saveConnections(company, { ...conn, websiteForm: { url: url.trim(), state: url.trim() ? 'en_attente' : 'non_configure' } })
@@ -215,20 +246,27 @@ export function WebsiteFormCard({ company }: { company: CompanyId }) {
             </button>
           </div>
         </Field>
-        <Field label={t('Source attribuée')}>
-          <SourceSelect value={mapping.websiteSource} onChange={(v) => saveIntakeMapping(company, { ...mapping, websiteSource: v })} />
-        </Field>
+        {/* API mode: the source comes from the intake key (set when the key is created, see « Clés de réception »). */}
+        {!API_MODE && (
+          <Field label={t('Source attribuée')}>
+            <SourceSelect value={mapping.websiteSource} onChange={(v) => saveIntakeMapping(company, { ...mapping, websiteSource: v })} />
+          </Field>
+        )}
         <div>
           <p className="label-caps mb-1 flex items-center gap-1.5">
             <Code2 className="w-3.5 h-3.5" />
             {t('Code à coller dans la page')}
           </p>
           <CopyField value={snippet} label={t('Code à coller dans la page')} multiline />
+          {API_MODE && <p className="text-xs text-ink-mute mt-1">{t('Remplacez <VOTRE_CLÉ> par une clé de réception de cette compagnie (affichée une seule fois, à sa création). La source du lead est celle de la clé.')}</p>}
         </div>
-        <button className="btn btn-sm btn-secondary" disabled={sending} onClick={testSubmission}>
-          {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          {t('Envoyer une soumission test')}
-        </button>
+        {/* API mode: the key is never stored after creation, so the app cannot send a test lead itself. */}
+        {!API_MODE && (
+          <button className="btn btn-sm btn-secondary" disabled={sending} onClick={testSubmission}>
+            {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {t('Envoyer une soumission test')}
+          </button>
+        )}
       </div>
     </Card>
   )
@@ -293,9 +331,12 @@ export function GoogleCard({ company }: { company: CompanyId }) {
       <div className="space-y-3">
         {row({ what: 'ads', title: t('Formulaires de leads Google Ads'), account: conn.google.account, state: conn.google.state, hint: t('Reçoit les leads des formulaires intégrés à vos annonces.') })}
         {row({ what: 'gbp', title: t('Fiche Google Business Profile'), account: gbp.profile, state: gbp.state, hint: t('Reçoit les demandes de soumission et les messages de la fiche.') })}
-        <Field label={t('Source attribuée')}>
-          <SourceSelect value={mapping.googleSource} onChange={(v) => saveIntakeMapping(company, { ...mapping, googleSource: v })} />
-        </Field>
+        {/* API mode: the source of a received lead comes from its intake key (« Clés de réception »). */}
+        {!API_MODE && (
+          <Field label={t('Source attribuée')}>
+            <SourceSelect value={mapping.googleSource} onChange={(v) => saveIntakeMapping(company, { ...mapping, googleSource: v })} />
+          </Field>
+        )}
       </div>
     </Card>
   )

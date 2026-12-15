@@ -31,8 +31,17 @@ export const TERMS: { t: string; d: string }[] = [
   { t: 'Matériaux et garanties', d: "Les matériaux non utilisés demeurent la propriété de l'entrepreneur. Les garanties s'appliquent une fois le contrat payé en totalité." },
 ]
 
-/** Collapsible terms & conditions (mockup: `d5`). */
-export function TermsAccordion() {
+/**
+ * Terms to show: the company's own « Termes et conditions » (API mode, GET /companies/:id/settings), one block per
+ * paragraph; the built-in terms when the company has none.
+ */
+export function termsOf(text?: string | null): { t?: string; d: string }[] {
+  const blocks = (text ?? '').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean)
+  return blocks.length ? blocks.map((d) => ({ d })) : TERMS
+}
+
+/** Collapsible terms & conditions (mockup: `d5`). `text`: the company's terms, if any. */
+export function TermsAccordion({ text }: { text?: string | null } = {}) {
   const [open, setOpen] = useState(false)
   return (
     <div className="rounded-xl border border-hairline">
@@ -48,10 +57,10 @@ export function TermsAccordion() {
       </button>
       {open && (
         <div className="px-4 pb-4 space-y-3 max-h-72 overflow-y-auto">
-          {TERMS.map((s) => (
-            <div key={s.t}>
-              <p className="text-xs font-semibold text-ink">{t(s.t)}</p>
-              <p className="text-xs text-ink-secondary leading-relaxed">{t(s.d)}</p>
+          {termsOf(text).map((s, i) => (
+            <div key={i}>
+              {s.t && <p className="text-xs font-semibold text-ink">{t(s.t)}</p>}
+              <p className="text-xs text-ink-secondary leading-relaxed whitespace-pre-line">{t(s.d)}</p>
             </div>
           ))}
         </div>

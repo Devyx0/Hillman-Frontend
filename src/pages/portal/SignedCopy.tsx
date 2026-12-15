@@ -7,9 +7,10 @@ import { CONSUMER_RESOLUTION_TEXT } from '../../data/quote-builder'
 import { locale, t } from '../../i18n'
 import { money } from '../../lib/utils'
 import { PaymentList, PriceTable } from './blocks'
-import { TERMS } from './parts'
+import { termsOf } from './parts'
+import { API_MODE } from '../../api/config'
 import { SIGNED_STATUSES, canCancel, portalPricing, portalScope, signatureImage, signatureOf } from './pricing'
-import { PortalError, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, usePortalQuote } from './shell'
+import { PortalError, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress, companyInfo, formatSignedAt, usePortalCompany, usePortalQuote } from './shell'
 
 /**
  * Printable signed copy of the contract (`/portail/:no/copie-signee`, PDF item 6). "Télécharger" uses the
@@ -18,6 +19,7 @@ import { PortalError, PortalFrame, PortalNotFound, PortalSkeleton, clientAddress
 export default function SignedCopy() {
   const { no } = useParams()
   const { state, quote: q, client, retry } = usePortalQuote(no)
+  const settings = usePortalCompany(q?.company)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!q || !client) return <PortalNotFound no={no} />
@@ -36,7 +38,7 @@ export default function SignedCopy() {
       </PortalFrame>
     )
 
-  const co = companyInfo(q.company)
+  const co = companyInfo(q.company, settings)
   const rep = repById(q.repId)
   const pricing = portalPricing(q)
   const { included, exclusions } = portalScope(q)
@@ -135,9 +137,9 @@ export default function SignedCopy() {
           <section className="break-inside-avoid">
             <h2 className="text-md font-semibold mb-2">{t('Termes et conditions')}</h2>
             <div className="space-y-2">
-              {TERMS.map((s) => (
-                <p key={s.t} className="text-xs text-ink-secondary leading-relaxed">
-                  <span className="font-semibold text-ink">{t(s.t)}. </span>
+              {termsOf(settings?.terms_and_conditions).map((s, i) => (
+                <p key={i} className="text-xs text-ink-secondary leading-relaxed whitespace-pre-line">
+                  {s.t && <span className="font-semibold text-ink">{t(s.t)}. </span>}
                   {t(s.d)}
                 </p>
               ))}
@@ -150,7 +152,8 @@ export default function SignedCopy() {
               {image ? <img src={image} alt={t('Signature de {name}', { name: sig.name })} className="max-h-24 max-w-full object-contain object-left" /> : <span className="font-serif italic text-2xl text-ink pb-1">{sig.name}</span>}
             </div>
             <p className="text-xs text-ink-secondary mt-3 leading-relaxed">
-              {sig.ip
+              {/* No IP address is recorded with the backend. */}
+              {sig.ip && !API_MODE
                 ? t('Signé électroniquement par {name} le {date} à {time} · IP {ip}', { name: sig.name, date: at.date, time: at.time, ip: sig.ip })
                 : t('Signé par {name} le {date}', { name: sig.name, date: at.date })}
               {q.signature?.device === 'tablet' && <> · {t('signé en personne sur tablette')}</>}

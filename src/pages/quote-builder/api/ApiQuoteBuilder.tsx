@@ -22,15 +22,14 @@ import { toast } from '../../../lib/toast'
 import { cn, money } from '../../../lib/utils'
 import { ApiDocumentsSection, ApiHistorySection, ApiPhotosSection } from './media'
 import { ApiFollowUpsCard, ApiSendSection } from './sending'
-import { ApiCoutantsSection, ApiExpertisesSection, ApiGarantiesSection, ApiInfosSection, ApiNotesSection, ApiObligationsSection, ApiPrixSection, ApiTravauxSection } from './sections'
+import { ApiCoutantsSection, ApiExpertisesSection, ApiGarantiesSection, ApiInfosSection, ApiNotesSection, ApiObligationsSection, ApiPrixSection, ApiTierOptions, ApiTravauxSection } from './sections'
 import { useApiQuote, type ApiQuoteState } from './useApiQuote'
 import { ApiNotes } from '../../../components/ApiNotes'
 import { BuilderSection } from '../../../components/quote-shared'
 import { useQuoteBuilder, type Builder } from '../useQuoteBuilder'
 import { ActionsMenu, ComposeDrawer } from '../../../components/messaging'
-import { FormulaireSection, QuantitesSection } from '../GutterSections'
 import { ActualProfit } from '../CoutantsSection'
-import { Attachments, CaaOption, PaymentSchedule, TierOptions } from '../PrixSections'
+import { Attachments, CaaOption, PaymentSchedule } from '../PrixSections'
 import { WorkOrderNoteField } from '../WorkOrderNoteField'
 import { EnvoiSection } from '../EnvoiSection'
 import { Payments, SuiviSection } from '../SuiviSection'
@@ -99,8 +98,9 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin, readOnly } = s
-  // The original editor's state, for the parts that have no API yet (gutter form, protection options, CAA, payment
-  // schedule, real profit, work-order note, attachments, follow-up decision and payments). It works on this device's
+  // The original editor's state, for the parts that have no API yet (CAA, payment schedule, real profit, work-order
+  // note, attachments, follow-up decision and payments). The gutter form and quantities are not shown here: their
+  // data is in Obligations (PUT /obligations) and Coûtants (cost lines); protection options are the quote's add-ons. It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
   const [paying, setPaying] = useState(false)
@@ -124,6 +124,7 @@ function Editor({ s }: { s: S }) {
     )
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+  const hasOptions = quote.addons.some((a) => a.option_group)
   const counts: Partial<Record<TabId, number>> = { travaux: quote.scope_items.length, fichiers: quote.photos.length }
   // Old imported quote: every field, button and menu of the panel is disabled (view only); `open` content stays usable.
   const panel = (id: TabId, children: ReactNode, open?: ReactNode) =>
@@ -179,8 +180,6 @@ function Editor({ s }: { s: S }) {
             <>
               <ApiInfosSection s={s} />
               <ApiObligationsSection s={s} />
-              {company === 'sg' && <FormulaireSection b={b} />}
-              {company === 'sg' && <QuantitesSection b={b} />}
             </>,
           )}
           {panel(
@@ -198,10 +197,10 @@ function Editor({ s }: { s: S }) {
                 s={s}
                 extra={
                   <>
-                    {(company === 'sg' || b.tiered) && (
+                    {(company === 'sg' || hasOptions) && (
                       <div className="mt-6 grid md:grid-cols-2 gap-4">
                         {company === 'sg' && <CaaOption b={b} />}
-                        {b.tiered && <TierOptions b={b} />}
+                        <ApiTierOptions s={s} />
                       </div>
                     )}
                     <PaymentSchedule b={b} total={toNum(quote.totals.total)} />
@@ -241,10 +240,10 @@ function Editor({ s }: { s: S }) {
                 <>
                   <ApiDocumentsSection s={s} />
                   <ApiSendSection s={s} />
-                  <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at }} />
+                  <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at, acceptedAt: quote.accepted_at, acceptedVia: quote.accepted_via }} />
                 </>,
               )}
-          {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} />)}
+          {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} onStatusChange={() => void s.run(() => api.getQuote(quote.id))} />)}
           {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
         <Summary s={s} onRecordPayment={() => setPaying(true)} />

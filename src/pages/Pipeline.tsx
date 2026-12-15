@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, MessageSquare, Pause, Phone, Plus } from 'lucide-react'
 import { useAccess } from '../auth/access'
 import { FilterChips, FilterPopover, type FilterField, type FilterValues } from '../components/filter-popover'
-import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
+import { ComposeDrawer, type MessageCtx, type MessageKind, signerName, smsContact } from '../components/messaging'
 import { useChangeStatus } from '../components/quote-status'
 import { ErrorState, Loading } from '../components/states'
 import { OldBadge, Page, PageHeader, RepAvatar } from '../components/ui'
@@ -279,7 +279,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
                           <button
                             type="button"
                             draggable={false}
-                            onClick={() => setCompose({ kind: 'sms', ctx: { name: d.name, first: d.name.split(' ')[0], quoteNo: d.no === 'Lead' ? undefined : d.no, company: companyById(d.company).name, lang: clientLang(clientById(quoteByNo(d.no)?.clientId)), contact: smsContact(d.quoteId ? { clientId: quoteByNo(d.no)?.clientId } : { leadId: d.id }) } })}
+                            onClick={() => setCompose({ kind: 'sms', ctx: { name: d.name, first: d.name.split(' ')[0], quoteNo: d.no === 'Lead' ? undefined : d.no, company: companyById(d.company).name, companyId: d.company, rep: signerName(d.repId), lang: clientLang(clientById(quoteByNo(d.no)?.clientId)), contact: smsContact(d.quoteId ? { clientId: quoteByNo(d.no)?.clientId } : { leadId: d.id }) } })}
                             className="w-7 h-7 rounded-md border border-hairline flex items-center justify-center text-ink-mute hover:text-primary-press hover:border-primary"
                             aria-label={t('Texto à {name}', { name: d.name })}
                           >

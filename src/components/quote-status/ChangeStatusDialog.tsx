@@ -17,6 +17,7 @@ import { TODAY } from '../../data/mock'
 import { REFUSAL_REASONS, STATUS_DEFS } from '../../data/settings'
 import { changeQuoteStatus, quoteById, type StatusChange } from '../../data/store'
 import { API_MODE } from '../../api/config'
+import { createNote } from '../../api/endpoints'
 import { errorMessage } from '../../api/http'
 import { PICKABLE_STATUSES } from '../../api/mappers'
 import { changeStatus as apiChangeStatus } from '../../data/actions'
@@ -181,6 +182,14 @@ export function useChangeStatus({ via, silent }: { via?: StatusChange['via']; si
         try {
           await apiChangeStatus(id, status, { reason: d.reason, comment: d.comment })
           done.push(id)
+          // Accepted at the office: POST /accept takes no body, so the optional note is kept as an internal note.
+          if (status === 'Signé' && d.comment) {
+            try {
+              await createNote('quote', id, d.comment)
+            } catch (e) {
+              failures.push(`${quoteById(id)?.no ?? ''} : ${t('note non enregistrée')} · ${errorMessage(e)}`)
+            }
+          }
         } catch (e) {
           failures.push(`${quoteById(id)?.no ?? ''} : ${errorMessage(e)}`)
         }

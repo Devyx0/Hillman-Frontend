@@ -33,7 +33,8 @@ async function fetchAll(uuid: Uuid): Promise<Data> {
   return { cat, workTypes }
 }
 
-export function ApiCatalogueTabs({ tab }: { tab: ApiCatalogueTab }) {
+/** `onCompany`: the company shown (for the page's « Exporter »). */
+export function ApiCatalogueTabs({ tab, onCompany }: { tab: ApiCatalogueTab; onCompany?: (c: { slug: CompanyId; uuid: Uuid } | undefined) => void }) {
   const { scope } = useApp()
   const globalEdit = useCanEditCatalogue()
   // Companies the user is a member of (the API answers only for these).
@@ -43,6 +44,9 @@ export function ApiCatalogueTabs({ tab }: { tab: ApiCatalogueTab }) {
   // A new left-panel scope wins over the company picked here.
   const slug = picked.scope === scope ? picked.company : fromScope(scope)
   const uuid = companyUuid(slug)
+  useEffect(() => {
+    onCompany?.(slug && uuid ? { slug, uuid } : undefined)
+  }, [slug, uuid, onCompany])
 
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ key: '', status: 'loading' })
