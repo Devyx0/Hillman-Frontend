@@ -445,7 +445,7 @@ export default function Quotes() {
   )
 
   return (
-    <Page>
+    <Page className="lg:max-w-none">
       <PageHeader
         title={viewAll ? t('Soumissions') : t('Vos soumissions')}
         actions={

@@ -153,7 +153,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
   const { items: pageRows, pager } = usePagination(rows, resetKey, { scrollTop: true, remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore, total: !dq && !filters.received && !filters.city && !filters.source && !filters.company ? count(filter) : undefined } : undefined })
 
   return (
-    <Page wide>
+    <Page className="lg:max-w-none">
       <PageHeader
         title={access.seesAll.leads ? t('Leads') : t('Vos leads')}
         subtitle={access.seesAll.leads ? undefined : t('Les leads qui vous sont assignés')}

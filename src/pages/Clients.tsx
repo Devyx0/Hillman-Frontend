@@ -211,7 +211,7 @@ export default function Clients() {
     })
 
   return (
-    <Page>
+    <Page className="lg:max-w-none">
       <PageHeader
         title={all ? t('Clients') : t('Vos clients')}
         subtitle={all ? undefined : t('Les clients de vos soumissions et de vos leads')}
