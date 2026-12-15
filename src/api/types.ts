@@ -249,7 +249,8 @@ export interface ApiLead {
   work_type_id: Uuid | null
   request_message: string | null
   ai_summary: string | null
-  stage: LeadStage
+  /** A built-in stage, or one the company added (c_…, GET /companies/:id/lead-stages). */
+  stage: LeadStage | (string & {})
   assigned_user_id: Uuid | null
   created_by_user_id: Uuid | null
   created_at: string
@@ -288,7 +289,8 @@ export interface UpdateLeadBody {
   city?: string | null
   request_message?: string | null
   address?: string | null
-  stage?: ManualLeadStage
+  /** A stage set by hand: a built-in one or one the company added. */
+  stage?: ManualLeadStage | (string & {})
 }
 
 export interface IntakeLeadBody {
@@ -595,7 +597,8 @@ export interface GroupBucket {
 export interface ApiPipelineSummary {
   company: Uuid | null
   rep: Uuid | null
-  leads: Record<LeadStage, number>
+  /** Built-in stages (0 when empty), then the stages a company added that have leads. */
+  leads: Record<LeadStage, number> & Record<string, number>
   /** Count and subtotal (before tax, decimal string) per status; every status present. */
   quotes: Record<QuoteStatus, { count: number; subtotal: string }>
   excluded_old_migrated: { before: string; count: number }
@@ -956,3 +959,17 @@ export interface ApiQuoteFollowUps {
 
 /** PATCH /companies/:id/sending: only the fields sent change; null clears one. */
 export type UpdateCompanySendingBody = Partial<{ twilio_phone: string | null; email_from: string | null }>
+
+/** A company's lead stage (GET /companies/:id/lead-stages). key is what leads.stage holds; custom stages are c_…. */
+export interface ApiLeadStage {
+  id: Uuid
+  key: string
+  label: string
+  /** #rrggbb */
+  color: string
+  sort_order: number
+  /** Built-in: renamed, recoloured and moved, never deleted. */
+  is_system: boolean
+  /** Leads on the stage that the caller sees. */
+  lead_count: number
+}

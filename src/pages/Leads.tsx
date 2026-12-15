@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Ban, BadgeCheck, CalendarCheck, Check, ChevronDown, FileText, Inbox, Mail, MapPin, MessageSquare, Phone, PhoneCall, Plus, Search, Sparkles } from 'lucide-react'
+import { Ban, BadgeCheck, CalendarCheck, Check, ChevronDown, CircleDot, FileText, Inbox, Mail, MapPin, MessageSquare, Phone, PhoneCall, Plus, Search, Sparkles } from 'lucide-react'
 import { LeadFilterChips, LeadFilters } from '../components/lead-filters'
 import { EMPTY_LEAD_FILTERS, leadMatches, type LeadFilterValues } from '../lib/lead-filter'
 import { Pagination, usePagination } from '../components/pagination'
@@ -10,8 +10,11 @@ import { useAccess } from '../auth/access'
 import { useAuth } from '../auth/AuthContext'
 import { inScope, useApp } from '../context/AppContext'
 import { ALL_LEADS, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, channelStyle, leadStage } from '../data/leads'
-import { PIPELINE_COLUMNS, leadColumn, type PipelineColumnId } from '../data/pipeline'
-import { companyById, repById, type Lead } from '../data/mock'
+import { leadColumn, type PipelineColumnId } from '../data/pipeline'
+import { isCustomStageKey } from '../data/leads'
+import { leadStageStyle, stageStyleFor, useCustomStages, useLeadStageColumns } from '../data/lead-stages'
+import { roleIn } from '../data/api-sync'
+import { COMPANIES, companyById, repById, type CompanyId, type Lead } from '../data/mock'
 import { activeSources } from '../data/settings'
 import { request, updateLead as updateLocalLead, useStore } from '../data/store'
 import { locale, t } from '../i18n'
@@ -28,7 +31,7 @@ import { useRemoteList } from '../data/remote-list'
 import { companyUuid, sourceByName } from '../data/api-sync'
 import { usePipelineSummary } from '../data/pipeline-summary'
 import { ErrorState } from '../components/states'
-import { leadStageKey, styleColor, styleLabel, tintStyle } from '../data/status-style'
+import { leadStageKey, styleLabel, tintStyle } from '../data/status-style'
 import { SortMenu } from '../components/sort-menu'
 
 /** « Tous » or one lead stage (the same stages as the kanban). */
@@ -73,6 +76,8 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
     return () => window.clearTimeout(id)
   }, [query])
   const companyFilter = filters.company || (scope !== 'all' ? scope : '')
+  // The tabs are the lead stages of the companies shown (with the server: Paramètres → Statuts, stages added included).
+  const { columns } = useLeadStageColumns(companyFilter ? [companyFilter as CompanyId] : COMPANIES.filter((c) => !API_MODE || roleIn(c.id)).map((c) => c.id))
   const remote = useRemoteList(
     'leads',
     API_MODE
@@ -96,8 +101,8 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
     const c: Partial<Record<Filter, number>> = {}
     if (API_MODE) {
       if (summary) {
-        for (const col of PIPELINE_COLUMNS) c[col.id] = summary.leads[col.id] ?? 0
-        c.all = PIPELINE_COLUMNS.reduce((n, col) => n + (c[col.id] ?? 0), 0)
+        for (const col of columns) c[col.id] = summary.leads[col.id] ?? 0
+        c.all = columns.reduce((n, col) => n + (c[col.id] ?? 0), 0)
       }
       return c
     }
@@ -107,7 +112,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
       c[st] = (c[st] ?? 0) + 1
     }
     return c
-  }, [leads, summary])
+  }, [leads, summary, columns])
   const count = (f: Filter) => counts[f]
   const work = (l: (typeof leads)[number]) => (LEAD_PROFILES[l.id] ? t(LEAD_PROFILES[l.id].work) : l.message || '—')
   const rows = useMemo(() => {
@@ -170,7 +175,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
           onChange={setFilter}
           tabs={[
             { value: 'all', label: t('Tous'), count: count('all') },
-            ...PIPELINE_COLUMNS.map((c) => ({ value: c.id, label: styleLabel('lead', c.key), count: count(c.id) })),
+            ...columns.map((c) => ({ value: c.id, label: c.label ?? styleLabel('lead', c.key), count: count(c.id) })),
           ]}
         />
         {/* Phones: search first, then Filtres and Trier side by side. From md: filters then search, sorting in the headings. */}
@@ -433,37 +438,48 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   const stage = leadStage(lead)
   // From « Soumission créée » on, the stage follows the lead's quotes: shown, not picked.
   const converted = stage >= 4
-  const key = leadStageKey(stage)
-  const name = styleLabel('lead', key)
-  const custom = styleColor('lead', key)
+  // With the server: the company's name and colour (Paramètres → Statuts); a stage it added has its own.
+  const { name, color: custom } = leadStageStyle(lead)
+  const onCustom = isCustomStageKey(lead.stageKey)
+  const added = useCustomStages(API_MODE ? lead.company : undefined)
   const pill = custom ? '' : stage < 0 ? 'bg-sand text-ink-secondary' : STAGE_PILL[stage]
   const pillStyle = custom ? tintStyle(custom) : undefined
-  const set = async (status: string) => {
-    if (status === lead.status) return
-    const message = t('Étape : {stage}', { stage: styleLabel('lead', status) })
+  const builtIn = (frKey: string) => stageStyleFor(lead.company, frKey).name
+  const set = async (status: string, stageKey?: string) => {
+    if (stageKey ? stageKey === lead.stageKey : status === lead.status && !onCustom) return
+    const message = t('Étape : {stage}', { stage: stageKey ? status : builtIn(status) })
     if (!API_MODE) {
       updateLocalLead(lead.id, { status })
       return toast(message)
     }
     try {
-      await updateApiLead(lead.id, { status })
+      await updateApiLead(lead.id, stageKey ? { stageKey } : { status })
       toast(message)
     } catch (e) {
       toast(errorMessage(e))
     }
   }
+  // The stages the company added, set by hand: after « Qualifié », before booking.
+  const addedItems: MenuItem[] = added.map((s) => ({
+    label: s.label,
+    icon: CircleDot,
+    active: lead.stageKey === s.key,
+    end: lead.stageKey === s.key ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+    onSelect: () => void set(s.label, s.key),
+  }))
   const items: MenuItem[] = [
-    ...LEAD_STAGES.map(
-      (s, i): MenuItem => ({
-        label: i < 4 ? styleLabel('lead', leadStageKey(i)) : t(s),
+    ...LEAD_STAGES.flatMap((s, i): MenuItem[] => [
+      ...(i === 3 ? addedItems : []),
+      {
+        label: i < 4 ? builtIn(leadStageKey(i)) : t(s),
         icon: STAGE_ICONS[i],
         hint: i === 3 && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : undefined,
-        active: i === stage,
-        end: i === stage ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+        active: i === stage && !onCustom,
+        end: i === stage && !onCustom ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
         onSelect: () => (i >= 3 ? onOpen() : void set(['Nouveau', 'Contacté', 'Qualifié'][i])),
-      }),
-    ),
-    { label: styleLabel('lead', LEAD_LOST), icon: Ban, divider: true, active: stage < 0, end: stage < 0 ? <Check className="w-4 h-4 text-primary-press" /> : undefined, onSelect: () => void set(LEAD_LOST) },
+      },
+    ]),
+    { label: builtIn(LEAD_LOST), icon: Ban, divider: true, active: stage < 0, end: stage < 0 ? <Check className="w-4 h-4 text-primary-press" /> : undefined, onSelect: () => void set(LEAD_LOST) },
   ]
   if (converted)
     return (

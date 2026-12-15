@@ -349,6 +349,8 @@ export interface Lead {
   aiSummary: string
   score: number
   status: string
+  /** API mode: the server's stage key (new, quote_sent…, or c_… for a stage the company added). */
+  stageKey?: string
   booked?: string
   repId?: string
   /** Rep id of the user who created the lead in the app. */

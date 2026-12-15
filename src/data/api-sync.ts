@@ -7,7 +7,7 @@
  */
 import * as api from '../api/endpoints'
 import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, phoneOrText, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
-import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, MeResponse, Uuid } from '../api/types'
+import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, LeadStage, MeResponse, Uuid } from '../api/types'
 import { CLIENTS, COMPANIES, LEADS, ME, isHiddenCompany, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
 import { commit, onCommit, type QuoteRecord } from './store'
@@ -18,6 +18,7 @@ import { API_MODE, API_URL } from '../api/config'
 import { getLang, locale } from '../i18n'
 import { reloadAgenda, resetAgenda } from './agenda-api'
 import { clearLists, invalidateLists } from './remote-list'
+import { clearLeadStages } from './lead-stages'
 
 const KNOWN_SLUGS: CompanyId[] = ['toit', 'sg', 'reno']
 
@@ -237,7 +238,9 @@ export function mapLead(l: ApiLead): Lead & { clientId?: string } {
     message: l.request_message ?? '',
     aiSummary: l.ai_summary ?? '',
     score: 0,
-    status: STAGE_FR[l.stage] ?? 'Nouveau',
+    // A stage the company added keeps its key (its name comes from GET /companies/:id/lead-stages).
+    status: STAGE_FR[l.stage as LeadStage] ?? l.stage,
+    stageKey: l.stage,
     repId: l.assigned_user_id ?? undefined,
     createdBy: l.created_by_user_id ?? undefined,
     clientId: l.client_id ?? undefined,
@@ -579,6 +582,7 @@ export async function hydrate(me: MeResponse) {
   const mine = ++epoch
   touched.clear()
   clearLists()
+  clearLeadStages()
   REF.me = me
   // No backend yet for conversations: start empty rather than show demo people. The agenda (visits, absences,
   // work days) comes from GET /appointments, week by week, in the background.
@@ -670,6 +674,7 @@ export function resetData() {
   resetAgenda()
   catalogues.clear()
   clearLists()
+  clearLeadStages()
   void clearSnapshots()
   commit()
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { BadgeCheck, Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, ExternalLink, FilePenLine, FileText, Flame, History, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Sparkles, SearchX, Settings2, StickyNote, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
+import { BadgeCheck, Ban, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, CircleDot, ExternalLink, FilePenLine, FileText, Flame, History, House, Inbox, LoaderCircle, Mail, MapPin, MessageSquare, Pencil, Phone, PhoneCall, Plus, Sparkles, SearchX, Settings2, StickyNote, Tag, Trash2, UserRound, Wallet, Wrench } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useAccess } from '../auth/access'
 import { NoAccessPage } from '../auth/guards'
@@ -9,7 +9,8 @@ import { ApiContactThread } from '../components/api-thread'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
 import { ComingSoon, confirmAction } from '../components/states'
 import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, Tabs } from '../components/ui'
-import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, leadById, leadStage, threadForLead } from '../data/leads'
+import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, isCustomStageKey, leadById, leadStage, threadForLead } from '../data/leads'
+import { leadStageStyle, stageStyleFor, useCustomStages } from '../data/lead-stages'
 import { ME, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { addAppointment, quoteById, updateLead, useStore } from '../data/store'
 import { getLang, locale, t, tIn } from '../i18n'
@@ -17,7 +18,7 @@ import { AGENDA_TZ, TODAY_DAY, agendaClock, dayDate } from '../data/calendar'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
-import { leadStageKey, styleColor, styleLabel } from '../data/status-style'
+import { leadStageKey } from '../data/status-style'
 import { API_MODE } from '../api/config'
 import { ApiNotes } from '../components/ApiNotes'
 import * as api from '../api/endpoints'
@@ -132,6 +133,8 @@ export default function LeadDetail() {
   }, [id])
   // Rebuild the synthesized conversation only when the lead's identity or status changes.
   const thread = useMemo(() => (found ? threadForLead(found) : null), [found, found?.status]) // eslint-disable-line react-hooks/exhaustive-deps
+  // With the server: the stages the company added (Paramètres → Statuts), offered in the « Étape » menu.
+  const addedStages = useCustomStages(API_MODE ? found?.company : undefined)
 
   if (API_MODE && loadState === 'loading' && !found)
     return (
@@ -229,6 +232,9 @@ export default function LeadDetail() {
       return false
     }
   }
+
+  /** A stage the company added (by key). */
+  const setAddedStage = (key: string, label: string) => void saveApi({ stageKey: key }, t('Étape : {stage}', { stage: label }))
 
   const setStatus = (status: string, message?: string) => {
     if (API_MODE) {
@@ -342,7 +348,7 @@ export default function LeadDetail() {
 
   /** A stage picked in the « Étape » menu: booking and quote stages run their flow; « Non qualifié » asks first. */
   const pickStage = (i: number) => {
-    if (i === stage) return
+    if (i === stage && !onCustom) return
     if (i < 0) return void markLost()
     if (i === 4) return createQuote()
     if (i === 3 && !booked) return addVisit()
@@ -351,25 +357,37 @@ export default function LeadDetail() {
   const STAGE_ICONS = [Sparkles, PhoneCall, BadgeCheck, CalendarCheck, FileText]
   const STAGE_HINTS = ['Demande reçue, pas encore contacté', 'Premier contact fait', 'Projet et budget confirmés', 'Estimation au calendrier', 'Une soumission est créée']
   const stageDot = stage < 0 ? 'bg-tone-neutral' : stage === 8 ? 'bg-tone-critical' : stage === 0 || stage === 6 ? 'bg-tone-warn' : stage === 3 || stage === 7 ? 'bg-tone-good' : 'bg-primary'
-  const stageName = styleLabel('lead', leadStageKey(stage))
-  const stageColor = styleColor('lead', leadStageKey(stage))
   // From « Soumission créée » on, the stage follows the lead's quotes (set by the server).
   const converted = stage >= 4
+  // With the server: the company's name and colour; a stage it added has its own.
+  const { name: stageName, color: stageColor } = leadStageStyle(lead)
+  const onCustom = isCustomStageKey(lead.stageKey)
+  const builtInName = (i: number) => stageStyleFor(lead.company, leadStageKey(i)).name
+  const addedItems: MenuItem[] = addedStages.map((s) => ({
+    label: s.label,
+    icon: CircleDot,
+    hint: t('Étape de la compagnie'),
+    active: lead.stageKey === s.key,
+    disabled: converted,
+    end: lead.stageKey === s.key ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+    onSelect: () => (lead.stageKey === s.key ? undefined : setAddedStage(s.key, s.label)),
+  }))
   const stageItems: MenuItem[] = [
-    ...LEAD_STAGES.map(
-      (s, i): MenuItem => ({
-        label: i === 4 ? (converted ? stageName : t(s)) : styleLabel('lead', leadStageKey(i)),
+    ...LEAD_STAGES.flatMap((s, i): MenuItem[] => [
+      ...(i === 3 ? addedItems : []),
+      {
+        label: i === 4 ? (converted ? stageName : t(s)) : builtInName(i),
         icon: STAGE_ICONS[i],
         hint: i === 3 && !booked && stage !== 3 ? t('Ouvre la réservation') : i === 4 && !converted ? t('Crée la soumission') : i === 4 ? t('Suit les soumissions du lead') : t(STAGE_HINTS[i]),
-        active: i === Math.min(stage, 4),
+        active: i === Math.min(stage, 4) && !onCustom,
         // Converted: the quote now carries the status; only its link stays.
         disabled: converted && i !== 4,
-        end: i === Math.min(stage, 4) ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
+        end: i === Math.min(stage, 4) && !onCustom ? <Check className="w-4 h-4 text-primary-press" /> : undefined,
         onSelect: () => (converted && i === 4 ? createQuote() : pickStage(i)),
-      }),
-    ),
+      },
+    ]),
     {
-      label: t('Non qualifié'),
+      label: stageStyleFor(lead.company, 'Non qualifié').name,
       icon: Ban,
       hint: stage < 0 ? t('Hors du suivi') : t('Sort le lead de la liste de suivi'),
       active: stage < 0,

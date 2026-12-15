@@ -9,7 +9,9 @@ import { Page, PageHeader, RepAvatar } from '../components/ui'
 import { inScope, useApp } from '../context/AppContext'
 import { COMPANIES, REPS, companyById, repById } from '../data/mock'
 import { leadById } from '../data/leads'
-import { AMOUNT_RANGES, PIPELINE_COLUMNS as COLUMNS, ageTone, buildDeals, columnById, inAmountRange as matchesAmount, type AmountRange, type PipelineColumnId as ColumnId } from '../data/pipeline'
+import { AMOUNT_RANGES, ageTone, buildDeals, columnById, inAmountRange as matchesAmount, type AmountRange, type PipelineColumn, type PipelineColumnId as ColumnId } from '../data/pipeline'
+import { useLeadStageColumns } from '../data/lead-stages'
+import { roleIn } from '../data/api-sync'
 import { request, useStore } from '../data/store'
 import { styleColor, styleLabel } from '../data/status-style'
 import { t } from '../i18n'
@@ -32,7 +34,8 @@ import type { ApiPipelineSummary, QuoteStatus } from '../api/types'
  */
 
 /** One colour per stage: the column's top stripe and dot, and each card's left edge. A custom colour (Paramètres → Statuts) wins. */
-const STAGE_TONE: Record<ColumnId, { bar: string; edge: string; soft: string; ink: string }> = {
+type Tone = { bar: string; edge: string; soft: string; ink: string }
+const STAGE_TONE: Record<string, Tone> = {
   new: { bar: 'bg-tone-warn', edge: 'border-l-tone-warn', soft: 'bg-tone-warn-soft', ink: 'text-tone-warn-ink' },
   contacted: { bar: 'bg-violet-500', edge: 'border-l-violet-500', soft: 'bg-violet-50', ink: 'text-violet-700' },
   qualified: { bar: 'bg-primary', edge: 'border-l-primary', soft: 'bg-primary-wash', ink: 'text-primary-press' },
@@ -51,8 +54,30 @@ const SIGNED_STATUSES: QuoteStatus[] = ['signed', 'completed', 'paid']
 const OPEN_STATUSES: QuoteStatus[] = ['none', 'in_quote', 'in_progress', 'to_call_back', 'to_call_back_next_year', 'client_will_call_back', 'reminder_email_sent', 'reminder_email_error']
 const subtotalOf = (summary: ApiPipelineSummary, statuses: QuoteStatus[]) => statuses.reduce((n, st) => n + Number(summary.quotes[st]?.subtotal ?? 0), 0)
 const EMPTY_FILTERS: FilterValues = { rep: '', amount: '', company: '', age: '' }
+/** A stage the company added: neutral until it has its own colour (it always has one with the server). */
+const OTHER_TONE: Tone = STAGE_TONE.disqualified
 
+/**
+ * The columns are the lead stages of the companies shown (Paramètres → Statuts, with the server). The board is drawn
+ * again from the start when that list changes: each column reads its own page of leads.
+ */
 export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
+  const { scope } = useApp()
+  const companies = scope === 'all' ? COMPANIES.filter((c) => !API_MODE || roleIn(c.id)).map((c) => c.id) : [scope]
+  const { ready, columns } = useLeadStageColumns(companies)
+  if (!ready)
+    return (
+      <Page wide>
+        <PageHeader title={t('Leads')} actions={viewSwitch} />
+        <div className="bg-white rounded-xl shadow-card">
+          <Loading />
+        </div>
+      </Page>
+    )
+  return <PipelineBoard key={columns.map((c) => c.id).join()} viewSwitch={viewSwitch} columns={columns} />
+}
+
+function PipelineBoard({ viewSwitch, columns: COLUMNS }: { viewSwitch?: ReactNode; columns: PipelineColumn[] }) {
   const { scope } = useApp()
   const navigate = useNavigate()
   const version = useStore()
@@ -101,7 +126,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   // a folded column reads nothing until it is opened. Demo: every lead in memory.
   const base = { company: summaryCompany ? companyUuid(summaryCompany) : undefined, rep: filters.rep || undefined, search: dq || undefined }
   const lists = COLUMNS.map((c) =>
-    // The columns are a fixed list: the same hooks in the same order on every render.
+    // The columns are fixed while the board is shown (it is drawn again when they change): the same hooks every render.
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useRemoteList('leads', API_MODE && (!c.foldable || unfolded[c.id]) ? { ...base, stage: c.id } : null, { limit: PAGE_SIZE }),
   )
@@ -132,7 +157,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   )
   const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => a.days - b.days || b.amount - a.amount)
   /** Only leads in a stage set by hand move; a lead with a quote follows its quotes. */
-  const canDrag = (d: { col: ColumnId }) => columnById(d.col).manual
+  const canDrag = (d: { col: ColumnId }) => !!columnById(d.col, COLUMNS)?.manual
   const phoneOf = (id: string) => leadById(id)?.phone || ''
   /** Search: name, work, quote numbers, phone (digits), city and e-mail. */
   function matchesQuery(d: (typeof deals)[number], needle: string) {
@@ -146,7 +171,8 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
   const move = async (id: string, col: ColumnId) => {
     const deal = deals.find((d) => d.id === id)
     if (!deal || deal.col === col) return
-    const to = columnById(col)
+    const to = columnById(col, COLUMNS)
+    if (!to) return
     if (!to.manual) {
       toast(t('Cette étape suit les soumissions du lead : créez ou envoyez une soumission à partir du lead.'))
       return
@@ -155,14 +181,14 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
       toast(t('Ce lead a une soumission : son étape suit ses soumissions.'))
       return
     }
-    const message = `${deal.name} → ${styleLabel('lead', to.key)}`
+    const message = `${deal.name} → ${to.label ?? styleLabel('lead', to.key)}`
     if (!API_MODE) {
       updateLocalLead(id, { status: to.key })
       toast(message)
       return
     }
     try {
-      await updateLeadApi(id, { status: to.key })
+      await updateLeadApi(id, { stageKey: to.id })
       toast(message)
     } catch (e) {
       toast(errorMessage(e))
@@ -247,8 +273,8 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
             const list = listOf(col.id)
             const shownCards = API_MODE || expanded[col.id] ? items : items.slice(0, PAGE_SIZE)
             const hidden = API_MODE ? (list.hasMore ? Math.max(1, count - items.length) : 0) : items.length - shownCards.length
-            const custom = styleColor('lead', col.key)
-            const tone = STAGE_TONE[col.id]
+            const custom = col.color ?? styleColor('lead', col.key)
+            const tone = STAGE_TONE[col.id] ?? OTHER_TONE
             return (
               <div
                 key={col.id}
@@ -271,7 +297,7 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-ink flex items-center gap-2 min-w-0">
                       <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', !custom && tone.bar)} style={custom ? { backgroundColor: custom } : undefined} />
-                      <span className="truncate">{styleLabel('lead', col.key)}</span>
+                      <span className="truncate">{col.label ?? styleLabel('lead', col.key)}</span>
                       <span className={cn('text-2xs font-bold px-1.5 rounded-full tnum', tone.soft, tone.ink)}>{waiting ? '…' : count}</span>
                     </p>
                     {total > 0 && <p className="text-xs font-semibold tnum text-ink-secondary shrink-0">{shownMoney(total)}</p>}
@@ -354,9 +380,9 @@ export default function Pipeline({ viewSwitch }: { viewSwitch?: ReactNode }) {
             )
           })}
           {folded.map((col) => (
-            <button key={col.id} onClick={() => setUnfolded((m) => ({ ...m, [col.id]: true }))} className="w-12 shrink-0 self-stretch rounded-xl bg-stone/60 hover:bg-stone flex flex-col items-center py-3 gap-2 text-ink-mute" aria-label={t('Afficher {stage}', { stage: styleLabel('lead', col.key) })}>
+            <button key={col.id} onClick={() => setUnfolded((m) => ({ ...m, [col.id]: true }))} className="w-12 shrink-0 self-stretch rounded-xl bg-stone/60 hover:bg-stone flex flex-col items-center py-3 gap-2 text-ink-mute" aria-label={t('Afficher {stage}', { stage: col.label ?? styleLabel('lead', col.key) })}>
               <ChevronRight className="w-4 h-4" />
-              <span className="text-xs font-semibold [writing-mode:vertical-rl]">{styleLabel('lead', col.key)} · {waiting ? '…' : colStats(col.id).count}</span>
+              <span className="text-xs font-semibold [writing-mode:vertical-rl]">{col.label ?? styleLabel('lead', col.key)} · {waiting ? '…' : colStats(col.id).count}</span>
             </button>
           ))}
           {COLUMNS.some((c) => c.foldable && unfolded[c.id]) && (

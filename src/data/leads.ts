@@ -90,8 +90,15 @@ export const LEAD_FUNNEL = ['Nouveau', 'Contacté', 'Qualifié', 'RDV réservé'
 export const QUOTE_STAGE = 4
 export const isQuoteStage = (stage: number) => stage >= QUOTE_STAGE
 
-/** Stage index of a lead, -1 when disqualified (mockup: `Ui`). */
+/** A stage the company added (Paramètres → Statuts; key c_…): set by hand, before the quote stages. */
+export const isCustomStageKey = (key?: string) => !!key && key.startsWith('c_')
+
+/**
+ * Stage index of a lead, -1 when disqualified (mockup: `Ui`). A stage the company added counts as a worked stage set
+ * by hand (2, with « Qualifié »): its own name and column come from data/lead-stages.
+ */
 export function leadStage(lead: Lead): number {
+  if (isCustomStageKey(lead.stageKey)) return 2
   switch (lead.status) {
     case 'Nouveau':
       return 0

@@ -167,6 +167,8 @@ export interface LeadPatch {
   repId?: string
   /** French status: Nouveau, Contacté, Qualifié, RDV réservé, Non qualifié. */
   status?: string
+  /** API mode: a stage key set by hand (a built-in one or one the company added); wins over `status`. */
+  stageKey?: string
 }
 
 export async function updateLead(id: string, patch: LeadPatch): Promise<Lead> {
@@ -183,7 +185,8 @@ export async function updateLead(id: string, patch: LeadPatch): Promise<Lead> {
     body.source_id = s.id
   }
   if (patch.repId !== undefined) body.assigned_user_id = patch.repId || null
-  if (patch.status !== undefined) {
+  if (patch.stageKey !== undefined) body.stage = patch.stageKey
+  else if (patch.status !== undefined) {
     const stage = stageApi(patch.status)
     if (!stage) throw new ApiError(422, 'BUSINESS_RULE', 'Cette étape ne peut pas être choisie manuellement.')
     body.stage = stage

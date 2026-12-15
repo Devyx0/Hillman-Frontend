@@ -6,7 +6,7 @@ import { API_MODE } from '../api/config'
 const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 864e5)) : 0)
 
 /** The board's columns are the lead stages (GET /pipeline/summary counts them under the same names). */
-export type PipelineColumnId = LeadStage
+export type PipelineColumnId = LeadStage | (string & {})
 
 export interface PipelineColumn {
   id: PipelineColumnId
@@ -17,6 +17,9 @@ export interface PipelineColumn {
   manual: boolean
   /** Folded away until « Afficher » (closed leads). */
   foldable?: boolean
+  /** API mode: the company's name and colour for the stage (Paramètres → Statuts). */
+  label?: string
+  color?: string
 }
 
 /** Kanban columns: every lead stage, in funnel order (the same order as leadStage(); « Non qualifié » last). */
@@ -34,9 +37,11 @@ export const PIPELINE_COLUMNS: PipelineColumn[] = [
 ]
 /** leadStage() index → column (-1: « Non qualifié »). */
 const columnAt = (stage: number): PipelineColumnId => (stage < 0 ? 'disqualified' : PIPELINE_COLUMNS[stage].id)
+/** The stage (column id) of a lead: the server's key when known (a stage the company added has its own column). */
+const stageOf = (lead: { stageKey?: string }) => (API_MODE ? lead.stageKey : undefined)
 /** The stage (column id) of a lead. */
-export const leadColumn = (lead: Parameters<typeof leadStage>[0]) => columnAt(leadStage(lead))
-export const columnById = (id: PipelineColumnId) => PIPELINE_COLUMNS.find((c) => c.id === id)!
+export const leadColumn = (lead: Parameters<typeof leadStage>[0]) => stageOf(lead) ?? columnAt(leadStage(lead))
+export const columnById = (id: PipelineColumnId, columns: PipelineColumn[] = PIPELINE_COLUMNS) => columns.find((c) => c.id === id)
 
 /** Quote statuses that close a quote (no longer open). */
 const SIGNED = ['Signé', 'Terminé', 'Payé']

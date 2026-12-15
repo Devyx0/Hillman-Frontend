@@ -4,6 +4,7 @@
  */
 import { http, request } from './http'
 import type {
+  ApiLeadStage,
   ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiPipelineSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
@@ -260,6 +261,15 @@ export const updateLeadSource = (id: Uuid, body: { name?: string; sort_order?: n
   http.patch<ApiLeadSource>(`/lead-sources/${enc(id)}`, body)
 /** 409 IN_USE when leads, quotes or intake keys use it: deactivate it instead. */
 export const deleteLeadSource = (id: Uuid) => http.del(`/lead-sources/${enc(id)}`)
+
+// ── Paramètres › Statuts › Étapes de lead (read: members; save / delete: admin of the company) ──
+export const listLeadStages = (companyId: Uuid) => http.get<ApiLeadStage[]>(`/companies/${enc(companyId)}/lead-stages`)
+/** The whole list in board order; a stage without key is added. Every existing stage must be sent. */
+export const saveLeadStages = (companyId: Uuid, stages: { key?: string; label: string; color: string }[]) =>
+  http.put<ApiLeadStage[]>(`/companies/${enc(companyId)}/lead-stages`, { stages })
+/** A stage the company added; its leads move to `moveTo` first (required when it has leads). */
+export const deleteLeadStage = (companyId: Uuid, key: string, moveTo?: string) =>
+  http.del<{ moved_leads: number; stages: ApiLeadStage[] }>(`/companies/${enc(companyId)}/lead-stages/${enc(key)}${moveTo ? `?move_to=${enc(moveTo)}` : ''}`)
 
 // ── Paramètres › Catalogue (edit: admin, coordination; delete: admin) ────────
 /** Parent of each child entity: POST /<parent>/:id/<path>. */
