@@ -100,7 +100,6 @@ export function ApiLeadSourcesTab() {
         <GoogleCard company={company} />
         <PhoneCard company={company} />
       </div>
-      <p className="text-xs text-ink-mute">{t('Phase 2 : Facebook Lead Ads, avis Google, rapports.')}</p>
     </div>
   )
 }

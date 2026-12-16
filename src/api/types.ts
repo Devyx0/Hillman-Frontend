@@ -147,7 +147,7 @@ export interface CatalogueTemplateItem {
   quantity: Decimal | null
   is_included: boolean
 }
-export interface CatalogueTemplate { id: Uuid; name: string; work_type_id: Uuid | null; sort_order: number; is_active: boolean; items: CatalogueTemplateItem[] }
+export interface CatalogueTemplate { id: Uuid; name: string; work_type_id: Uuid | null; sort_order: number; is_active: boolean; notes_html?: string | null; warranty_note?: string | null; items: CatalogueTemplateItem[] }
 
 export interface ApiCatalogue {
   scope_sections: CatalogueScopeSection[]
@@ -173,6 +173,8 @@ export interface ClientFields {
   postal_code?: string | null
   province_code?: string
   country_code?: string
+  language?: 'fr' | 'en'
+  source_id?: Uuid | null
 }
 
 export interface ApiClient {
@@ -198,6 +200,9 @@ export interface ApiClient {
   lifetime_value: Decimal
   last_activity_at: string
   sms_consent: boolean
+  /** Language for everything sent to the client (texts, e-mails, PDF, client page). */
+  language?: 'fr' | 'en'
+  source_id?: Uuid | null
 }
 
 export interface ApiClientQuote {
@@ -357,6 +362,7 @@ export interface RoofObligations {
   note: string | null
 }
 
+export interface GutterSide { side: 'front' | 'back' | 'left' | 'right' | 'other'; label?: string | null; gutter_ft?: Decimal | null; downspout_ft?: Decimal | null }
 export interface GutterObligations {
   quote_id?: Uuid
   material: 'aluminum' | 'steel' | null
@@ -366,6 +372,11 @@ export interface GutterObligations {
   has_supreme_screw_hook: boolean
   gutter_length_ft: Decimal | null
   downspout_length_ft: Decimal | null
+  /** When set, the two totals above are its sums (the server adds them). */
+  lengths_by_side?: GutterSide[] | null
+  downspout_count?: number | null
+  /** « Enlever et disposer (E.G.E) ». */
+  remove_existing?: boolean
   ladders: string | null
   storeys: string | null
   roof_pitch: string | null
@@ -461,6 +472,16 @@ export interface ApiQuote {
   payment_terms: string | null
   notes_html: string | null
   warranty_note: string | null
+  /** CAA-Québec member: the rate and cap kept when the number was set, and the discount applied to the subtotal. */
+  caa_member_number?: string | null
+  caa_discount_pct?: Decimal | null
+  caa_discount_max?: Decimal | null
+  caa_discount_amount?: Decimal
+  /** The company schedule chosen, and the copy kept on the quote (choose it again to refresh it). */
+  payment_schedule_id?: Uuid | null
+  payment_schedule?: { name: string; steps: PaymentStep[] } | null
+  /** Printed on the crew's work order (quantity list); never on the client's quote. */
+  work_order_note?: string | null
   first_sent_at: string | null
   view_count: number
   /** Imported from the old system (Logicia): shown as « Ancienne », view and download only. */
@@ -512,6 +533,70 @@ export interface UpdateQuoteBody {
   payment_terms?: string | null
   notes_html?: string | null
   warranty_note?: string | null
+  /** null: not a member (removes the discount). */
+  caa_member_number?: string | null
+  payment_schedule_id?: Uuid | null
+  work_order_note?: string | null
+}
+
+// ── Payments, schedules, real costs, attachments ─────────────────────────────
+export interface PaymentStep { label: string; percent: Decimal }
+export interface ApiPaymentSchedule {
+  id: Uuid
+  company_id: Uuid
+  name: string
+  steps: PaymentStep[]
+  is_default: boolean
+  sort_order: number
+  is_active: boolean
+}
+export interface PaymentScheduleBody { name?: string; steps?: PaymentStep[]; is_default?: boolean; sort_order?: number; is_active?: boolean }
+export type PaymentMethod = 'cheque' | 'cash' | 'transfer' | 'card' | 'financing' | 'other'
+export interface ApiPayment {
+  id: Uuid
+  quote_id: Uuid
+  amount: Decimal
+  received_on: string
+  method: PaymentMethod
+  reference: string | null
+  note: string | null
+  created_by_user_id: Uuid | null
+  created_at: string
+}
+export interface ApiPaymentSummary {
+  total_amount: Decimal
+  total_paid: Decimal
+  /** Negative when more was received than the total. */
+  balance: Decimal
+  schedule: { name: string; steps: (PaymentStep & { amount: Decimal; paid: Decimal; status: 'paid' | 'partial' | 'due' })[] } | null
+  payments: ApiPayment[]
+}
+export interface PaymentBody { amount: Decimal; received_on: string; method: PaymentMethod; reference?: string | null; note?: string | null }
+export type CostEntryKind = 'supplier_invoice' | 'container' | 'wages' | 'fixed_costs' | 'other'
+export interface ApiCostEntry { id: Uuid; quote_id: Uuid; kind: CostEntryKind; label: string; amount: Decimal; incurred_on: string | null; created_by_user_id: Uuid | null; created_at: string }
+export interface ApiActualProfit {
+  /** The amount finally billed (before taxes); null: the signed subtotal counts. */
+  final_amount: Decimal | null
+  subtotal_amount: Decimal
+  revenue: Decimal
+  total_costs: Decimal
+  profit: Decimal
+  profit_pct: Decimal | null
+  entries: ApiCostEntry[]
+}
+export interface CostEntryBody { kind: CostEntryKind; label: string; amount: Decimal; incurred_on?: string | null }
+export interface ApiQuoteAttachment {
+  id: Uuid
+  quote_id: Uuid
+  file_id: Uuid
+  name: string
+  share_with_client: boolean
+  mime_type: string
+  size_bytes: string
+  created_by_user_id: Uuid | null
+  created_at: string
+  /** Short-lived download link. */
+  url: string | null
 }
 
 export interface ApiDocument {
@@ -552,6 +637,19 @@ export interface ApiConsents {
   client_id: Uuid
   current: ApiCurrentConsent[]
   history: ApiConsentRow[]
+}
+
+/** GET /companies/:id/opt-outs: a client whose latest consent for a channel is a withdrawal. */
+export interface ApiOptOut {
+  client_id: Uuid
+  first_name: string | null
+  last_name: string | null
+  organization_name: string | null
+  phone: string | null
+  email: string | null
+  channel: ConsentChannel
+  source: string
+  withdrawn_at: string
 }
 
 export interface CreateConsentBody {
@@ -699,6 +797,18 @@ export interface ApiCompanySettings extends ApiCompany {
   /** Admin and coordination only (key absent for representatives). */
   target_margin_pct?: Decimal | null
   logo: { file_id: Uuid; mime_type: string | null; url: string | null } | null
+  /** CAA-Québec member discount (percent of the subtotal, optional cap in $); null: not offered. */
+  caa_discount_pct?: Decimal | null
+  caa_discount_max?: Decimal | null
+  fax?: string | null
+  /** E-mail printed on quotes (the sending address stays in Envoi). */
+  display_email?: string | null
+  /** Footer image printed at the bottom of quotes. */
+  footer?: { file_id: Uuid; mime_type: string | null; url: string | null } | null
+  /** Follow-up sending window (HH:MM, Québec time) and whether a client reply stops them. */
+  follow_up_send_from?: string | null
+  follow_up_send_to?: string | null
+  follow_up_stop_on_reply?: boolean
   created_at: string
   updated_at: string
 }
@@ -724,6 +834,13 @@ export type UpdateCompanySettingsBody = Partial<{
   terms_and_conditions: string | null
   payment_terms: string | null
   target_margin_pct: string | null
+  caa_discount_pct: string | null
+  caa_discount_max: string | null
+  fax: string | null
+  display_email: string | null
+  follow_up_send_from: string
+  follow_up_send_to: string
+  follow_up_stop_on_reply: boolean
 }>
 export interface QuoteNumbering { next_number: number; highest_used: number | null }
 
@@ -744,6 +861,9 @@ export interface ApiQuoteTemplate {
   work_type_id: Uuid | null
   sort_order: number
   is_active: boolean
+  /** Copied into a quote's notes / warranty note when the template is applied and the quote has none. */
+  notes_html?: string | null
+  warranty_note?: string | null
   items: Omit<CatalogueTemplateItem, 'template_id'>[]
 }
 export interface QuoteTemplateBody {
@@ -751,6 +871,8 @@ export interface QuoteTemplateBody {
   work_type_id?: Uuid | null
   sort_order?: number
   is_active?: boolean
+  notes_html?: string | null
+  warranty_note?: string | null
   items?: TemplateItemBody[]
 }
 
@@ -855,7 +977,15 @@ export interface AppointmentBody {
   company_id?: Uuid
   /** Book even if the representative is already busy (after a 409 SCHEDULE_CONFLICT). */
   force?: boolean
+  /** With status 'cancelled': text the client (else the lead) in their thread; notify_message or a default text. */
+  notify_client?: boolean
+  notify_message?: string
 }
+
+/** PATCH /appointments/:id with notify_client: what happened to the text (the cancellation stands either way). */
+export type ClientNotification =
+  | { status: 'sent' | 'failed' | 'scheduled'; message_id: Uuid | null; failure_reason: string | null }
+  | { status: 'not_sent'; reason: string }
 /** 409 SCHEDULE_CONFLICT details: id, type and subject are null for appointments the user cannot see (« Occupé »). */
 export interface ScheduleConflict {
   id: Uuid | null
@@ -932,6 +1062,8 @@ export interface ApiConversationMessage {
   sent_at: string | null
   delivered_at: string | null
   failure_reason: string | null
+  /** « Programmer »: when a scheduled SMS goes out (status scheduled until then). */
+  scheduled_for?: string | null
   created_at: string
   sender_first_name: string | null
   sender_last_name: string | null
@@ -989,4 +1121,31 @@ export interface ApiQuoteStatusSetting {
   is_closed: boolean
   /** Quotes in the status that the caller sees. */
   quote_count: number
+}
+
+// ── Calendar sync (Google busy times) ─────────────────────────────
+export type CalendarProviderName = 'google'
+/** GET /calendar-connections: a user's connected calendar. error: the last read failed (retried); revoked: connect again. */
+export interface ApiCalendarConnection {
+  id: Uuid
+  user_id: Uuid
+  provider: CalendarProviderName
+  account_email: string | null
+  status: 'active' | 'error' | 'revoked'
+  last_synced_at: string | null
+  last_success_at?: string | null
+  last_error: string | null
+  created_at: string
+}
+export interface ApiCalendarConnections {
+  /** The calendar services this server offers (empty until the OAuth keys are configured). */
+  providers: CalendarProviderName[]
+  connections: ApiCalendarConnection[]
+}
+/** GET /calendar-busy-times: times only, never a title. */
+export interface ApiCalendarBusyTime {
+  user_id: Uuid
+  provider: CalendarProviderName
+  starts_at: string
+  ends_at: string
 }

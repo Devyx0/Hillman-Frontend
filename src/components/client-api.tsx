@@ -10,7 +10,7 @@ import { errorMessage } from '../api/http'
 import { isValidPhone } from '../api/mappers'
 import type { ApiConsents, ApiDocument, ConsentChannel, ManualConsentSource } from '../api/types'
 import { recordConsent, updateClient } from '../data/actions'
-import { updateClient as setLocalClientFields } from '../data/store'
+import { activeSources } from '../data/settings'
 import { clientLang, type Client, type Quote } from '../data/mock'
 import { langName, locale, t, type Lang } from '../i18n'
 import { toast } from '../lib/toast'
@@ -327,8 +327,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const POSTAL_RE = /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/
 
 export function EditClientDrawer({ client, onClose }: { client: Client; onClose: () => void }) {
-  // The communication language has no API field yet: it is kept on this device, saved with the rest of the form.
+  // Language and source are saved on the client (PATCH /clients/:id) with the rest of the form.
   const [language, setLanguage] = useState<Lang>(clientLang(client))
+  const [source, setSource] = useState(client.source ?? '')
+  const sources = activeSources()
   const [f, setF] = useState({
     first: client.first,
     last: client.last,
@@ -364,8 +366,7 @@ export function EditClientDrawer({ client, onClose }: { client: Client; onClose:
     setBusy(true)
     setError(null)
     try {
-      await updateClient(client.id, f)
-      if (language !== clientLang(client)) setLocalClientFields(client.id, { language })
+      await updateClient(client.id, { ...f, language, ...(source !== (client.source ?? '') ? { source } : {}) })
       toast(t('Fiche client enregistrée'))
       onClose()
     } catch (err) {
@@ -425,6 +426,16 @@ export function EditClientDrawer({ client, onClose }: { client: Client; onClose:
               <option value="en">{langName('en')}</option>
             </Dropdown>
             <span className="text-2xs text-ink-mute">{t('Textos, courriels, PDF et portail dans cette langue.')}</span>
+          </Field>
+          <Field label={t('Source')} className="sm:col-span-2">
+            <Dropdown className="form-input" value={source} onChange={(e) => setSource(e.target.value)} placeholder={t('Aucune')}>
+              {source && !sources.includes(source) && <option value={source}>{t(source)}</option>}
+              {sources.map((s) => (
+                <option key={s} value={s}>
+                  {t(s)}
+                </option>
+              ))}
+            </Dropdown>
           </Field>
         </div>
         {error && (

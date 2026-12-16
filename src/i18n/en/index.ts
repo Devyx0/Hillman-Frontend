@@ -8,6 +8,7 @@ import { authEn } from './auth'
 import { createEn } from './create'
 import { quoteFlowEn } from './quoteFlow'
 import { portalFlowEn } from './portalFlow'
+import { auditEn } from './audit'
 import { calendarEn } from './calendar'
 import { settingsEn } from './settings'
 import { agenda } from './agenda'
@@ -62,4 +63,4 @@ const foundation: Record<string, string> = {
 }
 
 /** All English translations, keyed by the French source string. */
-export const en: Record<string, string> = { ...apiCatalogueEn, ...apiFollowUpsEn, ...apiSourcesEn, ...apiCompaniesEn, ...apiEn, ...shell, ...sales, ...quoteBuilder, ...clients, ...agenda, ...authEn, ...createEn, ...quoteFlowEn, ...portalFlowEn, ...calendarEn, ...settingsEn, ...foundation, ...workOrderEn, ...shared }
+export const en: Record<string, string> = { ...apiCatalogueEn, ...apiFollowUpsEn, ...apiSourcesEn, ...apiCompaniesEn, ...apiEn, ...shell, ...sales, ...quoteBuilder, ...clients, ...agenda, ...authEn, ...createEn, ...quoteFlowEn, ...portalFlowEn, ...auditEn, ...calendarEn, ...settingsEn, ...foundation, ...workOrderEn, ...shared }

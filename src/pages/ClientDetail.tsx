@@ -518,8 +518,8 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                       </Dropdown>
                     ),
                   },
-                  // No source on the backend's client record: shown in the demo only.
-                  ...(API_MODE ? [] : [{ icon: Inbox, label: t('Source'), value: client.source ? t(client.source) : '—' }]),
+                  // Saved on the client (lead source); changed in « Modifier ».
+                  { icon: Inbox, label: t('Source'), value: client.source ? t(client.source) : '—' },
                   { icon: House, label: t('Propriété'), value: isDemo ? t('Maison 1998 · 2 étages') : t(client.type) },
                   // With the backend, consent lives in « Ne pas déranger » below (and Actions → Enregistrer un consentement).
                   ...(API_MODE

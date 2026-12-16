@@ -2,9 +2,9 @@
  * Paramètres → Suivis automatiques with the backend: GET /companies/:id/follow-up-steps and PUT of the WHOLE
  * sequence (steps left out are deleted). A step = trigger (after the quote is sent / before an appointment),
  * offset in days, send time, channel, template of that channel (the company's or shared), quote status to set and
- * on/off. The master switch turns every step on or off (the API has no separate switch). The backend only stores
- * the configuration: messages are not sent yet. Same look as the local editor; the parts with no API (stop rules,
- * sending window, STOP list) stay exactly as they are, on local data.
+ * on/off. The master switch turns every step on or off (the API has no separate switch). The follow-up job sends
+ * the steps. Stop on reply and the sending hours are company settings (PATCH /companies/:id/settings); signing and
+ * refusing always stop follow-ups. The STOP list is GET /companies/:id/opt-outs (ApiOptOutsCard).
  */
 import { useEffect, useState } from 'react'
 import { Ban, BellRing, Check, Clock, LoaderCircle, Mail, MessageSquare, Plus, RotateCcw, Send, Trash2, Workflow } from 'lucide-react'
@@ -14,19 +14,16 @@ import { STATUS_FR } from '../../../api/mappers'
 import type { ApiFollowUpStep, ApiMessageTemplate, FollowUpStepBody, FollowUpTrigger, MessageChannel } from '../../../api/types'
 import { Card, Empty, Field } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
-import { Select } from '../../../components/filters'
 import { ErrorState, Notice, SkeletonRows, confirmAction } from '../../../components/states'
-import { useAuth } from '../../../auth/AuthContext'
 import { companyUuid, roleIn } from '../../../data/api-sync'
 import { COMPANIES, type CompanyId } from '../../../data/mock'
-import { FOLLOW_UP_SEQUENCES, saveFollowUpSequence, type FollowUpSequence } from '../../../data/settings'
 import { useStore } from '../../../data/store'
 import { toast } from '../../../lib/toast'
 import { cn, formatHour } from '../../../lib/utils'
 import { t } from '../../../i18n'
-import { logChange } from './data'
 import { renderSample } from './merge'
-import { OptOutsCard } from './FollowUpsTab'
+import { ApiOptOutsCard } from './ApiOptOutsCard'
+import { clearReminderSteps } from '../../../data/agenda-api'
 import { Toggle, useScopeCompany } from './shared'
 
 type QuoteStatusSet = NonNullable<FollowUpStepBody['set_quote_status']>
@@ -43,10 +40,17 @@ interface Row {
   is_active: boolean
 }
 
-/** Parts of the local sequence with no API (stop rules, sending window): kept as they are, saved locally. */
-type LocalPart = Pick<FollowUpSequence, 'stopOnReply' | 'stopOnSign' | 'stopOnRefuse' | 'sendWindow'>
-
-const HOURS = Array.from({ length: 15 }, (_, i) => i + 7) // 7 h → 21 h
+/** The company's follow-up rules (PATCH /companies/:id/settings): stop on reply and the sending hours (Québec time). */
+interface Rules {
+  stop_on_reply: boolean
+  from: string
+  to: string
+}
+const toRules = (s: { follow_up_stop_on_reply?: boolean; follow_up_send_from?: string | null; follow_up_send_to?: string | null }): Rules => ({
+  stop_on_reply: s.follow_up_stop_on_reply ?? true,
+  from: hhmm(s.follow_up_send_from || '08:00'),
+  to: hhmm(s.follow_up_send_to || '20:00'),
+})
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 const MAX_STEPS = 50
 const STATUSES: QuoteStatusSet[] = ['reminder_email_sent', 'to_call_back']
@@ -82,20 +86,18 @@ const signature = (rows: Row[]) =>
       .map(toBody)
       .sort((a, b) => a.trigger.localeCompare(b.trigger) || a.offset_days - b.offset_days || a.channel.localeCompare(b.channel)),
   )
-const localPart = (s: FollowUpSequence): LocalPart => ({ stopOnReply: s.stopOnReply, stopOnSign: s.stopOnSign, stopOnRefuse: s.stopOnRefuse, sendWindow: [...s.sendWindow] as [number, number] })
 const timeLabel = (hm: string) => (TIME_RE.test(hm) ? formatHour(Number(hm.slice(0, 2)) + Number(hm.slice(3, 5)) / 60) : hm)
 const channelLabel = (c: MessageChannel) => (c === 'sms' ? t('Texto') : t('Courriel'))
 const appointmentLabel = (offset: number) => (offset === 0 ? t('Le jour du rendez-vous') : offset === -1 ? t('La veille du rendez-vous') : t('{n} jours avant le rendez-vous', { n: -offset }))
 
 export function ApiFollowUpsTab() {
   useStore()
-  const { user } = useAuth()
   const companies = COMPANIES.filter((c) => roleIn(c.id))
   const [scope, setScope, locked] = useScopeCompany(companies[0]?.id ?? 'sg')
   const company: CompanyId | undefined = companies.some((c) => c.id === scope) ? scope : companies[0]?.id
-  const [state, setState] = useState<{ key: string; status: 'ready' | 'error'; saved: Row[]; templates: ApiMessageTemplate[]; error?: string }>({ key: '', status: 'ready', saved: [], templates: [] })
+  const [state, setState] = useState<{ key: string; status: 'ready' | 'error'; saved: Row[]; templates: ApiMessageTemplate[]; rules: Rules; error?: string }>({ key: '', status: 'ready', saved: [], templates: [], rules: { stop_on_reply: true, from: '08:00', to: '20:00' } })
   const [rows, setRows] = useState<Row[]>([])
-  const [local, setLocal] = useState<LocalPart | null>(() => (company ? localPart(FOLLOW_UP_SEQUENCES[company]) : null))
+  const [rules, setRules] = useState<Rules>({ stop_on_reply: true, from: '08:00', to: '20:00' })
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -106,29 +108,31 @@ export function ApiFollowUpsTab() {
     let live = true
     const key = `${company}/${attempt}`
     // Inactive templates too: a step may still point to one (it is shown, but not offered for new choices).
-    Promise.all([api.listFollowUpSteps(uuid), api.listMessageTemplates(uuid, { include_inactive: true })]).then(
-      ([steps, templates]) => {
+    Promise.all([api.listFollowUpSteps(uuid), api.listMessageTemplates(uuid, { include_inactive: true }), api.getCompanySettings(uuid)]).then(
+      ([steps, templates, settings]) => {
         if (!live) return
         const saved = steps.map(toRow)
-        setState({ key, status: 'ready', saved, templates })
+        const r = toRules(settings)
+        setState({ key, status: 'ready', saved, templates, rules: r })
         setRows(saved)
+        setRules(r)
       },
-      (e) => live && setState({ key, status: 'error', saved: [], templates: [], error: errorMessage(e) }),
+      (e) => live && setState((s) => ({ ...s, key, status: 'error', saved: [], templates: [], error: errorMessage(e) })),
     )
     return () => {
       live = false
     }
   }, [company, attempt])
 
-  if (!company || !local) return company ? null : <Notice tone="info">{t('Aucune compagnie accessible.')}</Notice>
+  if (!company) return <Notice tone="info">{t('Aucune compagnie accessible.')}</Notice>
 
   // Until the steps of the current company (and attempt) arrive, the screen shows them loading.
   const status = state.key === `${company}/${attempt}` ? state.status : 'loading'
   const isAdmin = roleIn(company) === 'admin'
   const ready = status === 'ready'
   const stepsDirty = ready && signature(rows) !== signature(state.saved)
-  const localDirty = JSON.stringify(local) !== JSON.stringify(localPart(FOLLOW_UP_SEQUENCES[company]))
-  const dirty = stepsDirty || localDirty
+  const rulesDirty = ready && JSON.stringify(rules) !== JSON.stringify(state.rules)
+  const dirty = stepsDirty || rulesDirty
   const enabled = rows.some((r) => r.is_active)
 
   const templateOf = (id: string) => state.templates.find((m) => m.id === id)
@@ -167,7 +171,6 @@ export function ApiFollowUpsTab() {
   const switchTo = async (c: CompanyId) => {
     if (c === company) return
     if (dirty && !(await confirmAction({ title: t('Abandonner les modifications?') }))) return
-    setLocal(localPart(FOLLOW_UP_SEQUENCES[c]))
     setScope(c)
   }
 
@@ -181,7 +184,8 @@ export function ApiFollowUpsTab() {
   else if (rows.some((r) => templateOf(r.template_id)?.channel !== r.channel)) errors.push(t('Chaque relance doit avoir un modèle du bon canal.'))
   const keys = rows.map((r) => `${r.trigger}/${r.offset_days}/${r.channel}`)
   if (new Set(keys).size !== keys.length) errors.push(t('Deux relances partent le même jour par le même canal.'))
-  if (local.sendWindow[0] >= local.sendWindow[1]) errors.push(t("L'heure de fin doit suivre l'heure de début."))
+  if (!TIME_RE.test(rules.from) || !TIME_RE.test(rules.to)) errors.push(t('Heure attendue au format HH:MM.'))
+  else if (rules.from >= rules.to) errors.push(t("L'heure de fin doit suivre l'heure de début."))
 
   const save = async () => {
     if (errors.length) return toast(errors[0])
@@ -190,13 +194,20 @@ export function ApiFollowUpsTab() {
     try {
       if (stepsDirty) {
         const saved = (await api.saveFollowUpSteps(companyUuid(company)!, rows.map(toBody))).map(toRow)
+        clearReminderSteps()
         setState((s) => ({ ...s, saved }))
         setRows(saved)
       }
-      if (localDirty) {
-        // Stop rules and sending window have no API: saved locally, as before.
-        saveFollowUpSequence(company, { ...FOLLOW_UP_SEQUENCES[company], ...local, sendWindow: [...local.sendWindow] as [number, number] })
-        logChange(user?.name ?? '—', 'parametres', 'A modifié les suivis automatiques', {})
+      if (rulesDirty) {
+        const was = state.rules
+        const body = {
+          ...(rules.stop_on_reply !== was.stop_on_reply ? { follow_up_stop_on_reply: rules.stop_on_reply } : {}),
+          ...(rules.from !== was.from ? { follow_up_send_from: rules.from } : {}),
+          ...(rules.to !== was.to ? { follow_up_send_to: rules.to } : {}),
+        }
+        const r = toRules(await api.updateCompanySettings(companyUuid(company)!, body))
+        setState((s) => ({ ...s, rules: r }))
+        setRules(r)
       }
       toast(t('Suivis automatiques enregistrés'))
     } catch (e) {
@@ -207,7 +218,7 @@ export function ApiFollowUpsTab() {
   }
   const cancel = () => {
     setRows(state.saved)
-    setLocal(localPart(FOLLOW_UP_SEQUENCES[company]))
+    setRules(state.rules)
   }
 
   const stepList = (trigger: FollowUpTrigger) => {
@@ -326,7 +337,6 @@ export function ApiFollowUpsTab() {
             {enabled ? t('Séquence active') : t('Séquence désactivée')}
           </label>
         </div>
-        <Notice tone="info">{t('Les messages ne partent pas encore : la séquence est enregistrée, l’envoi automatique sera branché plus tard.')}</Notice>
         {ready && !isAdmin && <Notice tone="info">{t('Seul un administrateur de la compagnie peut modifier les suivis automatiques.')}</Notice>}
         {status === 'loading' && (
           <Card title={t('Relances après l’envoi de la soumission')} icon={Workflow} pad={false}>
@@ -383,35 +393,29 @@ export function ApiFollowUpsTab() {
         <div className="grid md:grid-cols-2 gap-4">
           <Card title={t("Règles d'arrêt")} icon={Ban}>
             <ul className="space-y-3 text-sm text-ink-secondary">
-              {(
-                [
-                  ['stopOnReply', 'Le client répond (texto ou courriel)'],
-                  ['stopOnSign', 'La soumission est signée'],
-                  ['stopOnRefuse', 'La soumission est refusée'],
-                ] as const
-              ).map(([k, label]) => (
-                <li key={k} className="flex items-center justify-between gap-3">
+              <li className="flex items-center justify-between gap-3">
+                {t('Le client répond (texto ou courriel)')}
+                <Toggle on={rules.stop_on_reply} disabled={!ready || !isAdmin} onChange={(stop_on_reply) => setRules((r) => ({ ...r, stop_on_reply }))} label={t('Le client répond (texto ou courriel)')} />
+              </li>
+              {['La soumission est signée', 'La soumission est refusée', 'Le client répond STOP (textos)'].map((label) => (
+                <li key={label} className="flex items-center justify-between gap-3 text-ink-mute">
                   {t(label)}
-                  <Toggle on={local[k]} onChange={(v) => setLocal((s) => (s ? { ...s, [k]: v } : s))} label={t(label)} />
+                  <span className="text-2xs font-semibold uppercase">{t('Toujours')}</span>
                 </li>
               ))}
-              <li className="flex items-center justify-between gap-3 text-ink-mute">
-                {t('Le client répond STOP (textos)')}
-                <span className="text-2xs font-semibold uppercase">{t('Toujours')}</span>
-              </li>
             </ul>
             <p className="text-2xs text-ink-mute mt-3">{t('Un représentant peut aussi mettre les relances en pause sur une soumission.')}</p>
           </Card>
           <Card title={t("Plage d'envoi")} icon={Clock}>
-            <div className="flex items-end gap-2">
+            <div className="grid grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-2">
               <Field label={t('De')}>
-                <Select value={String(local.sendWindow[0])} searchable={false} className="w-28" onChange={(v) => setLocal((s) => (s ? { ...s, sendWindow: [Number(v), s.sendWindow[1]] } : s))} options={HOURS.map((h) => ({ value: String(h), label: formatHour(h) }))} />
+                <input type="time" className="form-input w-full tnum" disabled={!ready || !isAdmin} value={rules.from} onChange={(e) => setRules((r) => ({ ...r, from: e.target.value.slice(0, 5) }))} aria-label={t('Début de la plage d’envoi')} />
               </Field>
               <Field label={t('À')}>
-                <Select value={String(local.sendWindow[1])} searchable={false} className="w-28" onChange={(v) => setLocal((s) => (s ? { ...s, sendWindow: [s.sendWindow[0], Number(v)] } : s))} options={HOURS.map((h) => ({ value: String(h), label: formatHour(h) }))} />
+                <input type="time" className="form-input w-full tnum" disabled={!ready || !isAdmin} value={rules.to} onChange={(e) => setRules((r) => ({ ...r, to: e.target.value.slice(0, 5) }))} aria-label={t('Fin de la plage d’envoi')} />
               </Field>
             </div>
-            <p className="text-xs text-ink-mute mt-3">{t('Une relance prévue hors de la plage part au début de la plage suivante. Aucun envoi le dimanche.')}</p>
+            <p className="text-xs text-ink-mute mt-3">{t('Heure du Québec. Une relance prévue hors de la plage part au début de la plage suivante.')}</p>
           </Card>
         </div>
         {ready && errors.length > 0 && (
@@ -425,12 +429,12 @@ export function ApiFollowUpsTab() {
           <button className="btn btn-sm btn-ghost" disabled={!dirty || busy} onClick={cancel}>
             {t('Annuler')}
           </button>
-          <button className="btn btn-sm btn-primary" disabled={!dirty || busy || (stepsDirty && !isAdmin)} onClick={() => void save()}>
+          <button className="btn btn-sm btn-primary" disabled={!dirty || busy || !isAdmin} onClick={() => void save()}>
             {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
             {t('Enregistrer')}
           </button>
         </div>
-        <OptOutsCard />
+        <ApiOptOutsCard company={company} />
       </div>
       <div className="space-y-4 min-w-0 xl:sticky xl:top-20">
         <Card title={t('Déroulement')} icon={Workflow}>
@@ -464,7 +468,7 @@ export function ApiFollowUpsTab() {
               </span>
               <span>
                 {t('Arrêt automatique si :')}{' '}
-                {[local.stopOnReply && t('réponse'), local.stopOnSign && t('signature'), local.stopOnRefuse && t('refus'), t('STOP')].filter(Boolean).join(', ')}
+                {[rules.stop_on_reply && t('réponse'), t('signature'), t('refus'), t('STOP')].filter(Boolean).join(', ')}
               </span>
             </li>
             {reminders.map((r) => (

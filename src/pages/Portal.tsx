@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
+import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileText, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
 import { Notice } from '../components/states'
 import { companyById, fullName, repById, type Client } from '../data/mock'
@@ -10,6 +10,7 @@ import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
 import { REFUSAL_CHOICES, toNum } from '../api/mappers'
 import * as api from '../api/endpoints'
+import type { PortalAttachment } from '../api/endpoints'
 import type { ApiCompanySettings, ApiQuote } from '../api/types'
 import { changeStatus } from '../data/actions'
 import { toast } from '../lib/toast'
@@ -29,6 +30,7 @@ import {
   choicesOf,
   portalPricing,
   apiPortalPricing,
+  apiPortalScope,
   portalScope,
   renoBudget,
   renoDescription,
@@ -40,7 +42,7 @@ import {
   type Pricing,
 } from './portal/pricing'
 import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, companyInfo, formatSignedAt, portalHref, usePortalCompany, usePortalQuote, usePortalToken, useRestoreStaffLanguage } from './portal/shell'
-import { publicAccept, publicPdf, publicPickPlan, publicRefuse } from '../data/portal-public'
+import { publicAccept, publicMessage, publicPdf, publicRefuse, publicSetAddon, type PortalExtras } from '../data/portal-public'
 import { signedCopyPdf } from '../lib/signed-copy'
 import { PaymentList, PriceTable, VideoLink } from './portal/blocks'
 
@@ -67,16 +69,16 @@ export default function Portal() {
   const { no } = useParams()
   const [params] = useSearchParams()
   const tablet = params.get('mode') === 'tablette'
-  const { state, quote, client, retry, detail, reload, setDetail, token } = usePortalQuote(no)
+  const { state, quote, client, retry, detail, reload, setDetail, token, extras } = usePortalQuote(no)
   const settings = usePortalCompany(quote?.company)
   if (state === 'loading') return <PortalSkeleton />
   if (state === 'error') return <PortalError onRetry={retry} />
   if (!quote || !client) return <PortalNotFound no={no} />
   // Opened from the client's link: no tablet hand-off (that is the rep's in-person mode).
-  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet && !token} detail={detail} settings={settings} reload={reload} token={token} setDetail={setDetail} />
+  return <PortalQuote key={quote.id} q={quote} client={client} tablet={tablet && !token} detail={detail} settings={settings} reload={reload} token={token} setDetail={setDetail} extras={extras} />
 }
 
-function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDetail }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null; reload: () => Promise<void>; token?: string; setDetail: (d: ApiQuote) => void }) {
+function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDetail, extras }: { q: QuoteRecord; client: Client; tablet: boolean; detail?: ApiQuote; settings: ApiCompanySettings | null; reload: () => Promise<void>; token?: string; setDetail: (d: ApiQuote) => void; extras?: PortalExtras }) {
   const rep = repById(q.repId)
   const choices = choicesOf(q)
   const [step, setStep] = useState<Step>(tablet ? 'handoff' : 'review')
@@ -94,10 +96,27 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
 
   const isSigned = SIGNED_STATUSES.includes(q.status)
   const isClosed = q.status === 'Refusé'
-  // API mode, Signature Gouttières: prices and protection plans from the quote on the server (not this device's draft).
-  const apiPlans = API_MODE && q.company === 'sg' && detail ? detail.addons.filter((a) => a.option_group) : null
-  const pricing = apiPlans && detail ? apiPortalPricing(detail, q.workType, !!choices.caa) : portalPricing(q)
-  const { included, exclusions } = portalScope(q)
+  // API mode: prices, scope, protection plans and optional add-ons from the quote on the server (never this device's
+  // draft). Totals are the server's: after a choice the page re-renders from the quote the server sends back.
+  const server = API_MODE && detail ? detail : null
+  const apiPlans = server ? server.addons.filter((a) => a.option_group) : null
+  const apiOptions = server ? server.addons.filter((a) => !a.option_group && a.is_client_selectable) : null
+  const pricing = server ? apiPortalPricing(server, q.workType) : portalPricing(q)
+  const { included, exclusions } = server ? apiPortalScope(server) : portalScope(q)
+  // The work address: the quote's site on the server, else the client's address (parts left out when empty).
+  const siteAddress = (server
+    ? [[server.site_civic_number, server.site_street].filter(Boolean).join(' '), server.site_city]
+    : [[client.no, client.street].filter(Boolean).join(' '), client.city]
+  ).filter(Boolean).join(', ')
+  /** Includes or leaves out one add-on: the client's link through its token (the quote comes back), staff through the quote. */
+  const setAddon = async (id: string, on: boolean) => {
+    if (!server) return
+    if (token) setDetail((await publicSetAddon(token, id, on)).detail)
+    else {
+      await api.editAddon(server.id, id, { is_included: on })
+      await reload()
+    }
+  }
   const company = companyInfo(q.company, settings)
   const companyPhone = company.phone
   const rbq = company.rbq
@@ -226,7 +245,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
   if (isSigned)
     return (
       <Shell q={q} tablet={tablet}>
-        {tablet && justSigned ? <HandBackPanel q={q} client={client} total={pricing.total} /> : <AcceptedPanel q={q} client={client} pricing={pricing} acceptedAt={detail?.accepted_at ?? undefined} />}
+        {tablet && justSigned ? <HandBackPanel q={q} client={client} total={pricing.total} /> : <AcceptedPanel q={q} client={client} pricing={pricing} acceptedAt={detail?.accepted_at ?? undefined} detail={detail} extras={extras} />}
       </Shell>
     )
   if (step === 'handoff')
@@ -248,7 +267,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
               {t('Bonjour {first}, voici votre', { first: client.first })} <em className="accent-serif">{t('soumission')}</em>.
             </h1>
             <p className={cn('text-white/70 mt-3', big ? 'text-lg' : 'text-md')}>
-              {t(q.workType)} · {client.no}, {client.street}, {client.city}
+              {[t(q.workType), siteAddress].filter(Boolean).join(' · ')}
             </p>
           </div>
           {rep && !tablet && (
@@ -257,14 +276,13 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
               <div className="min-w-0">
                 <p className="text-sm font-semibold">{rep.name}</p>
                 <div className="flex gap-1.5 mt-2">
-                  <a href={`tel:${rep.phone.replace(/\D/g, '')}`} className="h-8 px-2.5 rounded-md bg-white text-ink text-xs font-semibold inline-flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5" />
-                    {t('Appeler')}
-                  </a>
-                  <button onClick={() => toast(t('Message envoyé à {name}', { name: rep.first }))} className="h-8 px-2.5 rounded-md bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    {t('Texto')}
-                  </button>
+                  {rep.phone && (
+                    <a href={`tel:${rep.phone.replace(/\D/g, '')}`} className="h-8 px-2.5 rounded-md bg-white text-ink text-xs font-semibold inline-flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5" />
+                      {t('Appeler')}
+                    </a>
+                  )}
+                  <MessageRep rep={rep} token={token} className="h-8 px-2.5 rounded-md bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5" />
                 </div>
               </div>
             </div>
@@ -283,8 +301,8 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
           {(pricing.tiers || (apiPlans && apiPlans.length > 0)) && (
             <PortalSection title={t('Choisissez votre protection')} kicker={t('Options')}>
               <p className="text-sm text-ink-mute -mt-2 mb-4">{t('Le prix total se met à jour selon votre choix.')}</p>
-              {apiPlans && detail ? (
-                <ApiPlanChoices quoteId={detail.id} plans={apiPlans} big={big} locked={isSigned || isClosed} reload={reload} token={token} />
+              {apiPlans ? (
+                <ApiPlanChoices plans={apiPlans} big={big} locked={isSigned || isClosed} onSet={setAddon} />
               ) : (
               <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t('Protection des gouttières')}>
                 {(pricing.tiers ?? []).map((tier) => {
@@ -305,6 +323,8 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                 })}
               </div>
               )}
+              {/* CAA: no client-page endpoint yet (#23); staff set it on the quote. Demo only. */}
+              {!API_MODE && (
               <div className="mt-5 rounded-xl border border-hairline p-4">
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input type="checkbox" checked={!!choices.caa} onChange={(e) => setChoice(q, { caa: e.target.checked })} className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0" />
@@ -326,10 +346,18 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                   </label>
                 )}
               </div>
+              )}
             </PortalSection>
           )}
 
-          {choices.options.length > 0 && (
+          {apiOptions && apiOptions.length > 0 && (
+            <PortalSection title={t('Ajouts optionnels')} kicker={t('Options')}>
+              <p className="text-sm text-ink-mute -mt-2 mb-4">{t('Ajoutez ou retirez ces travaux : le prix total se met à jour.')}</p>
+              <ApiOptionToggles options={apiOptions} big={big} locked={isSigned || isClosed} onSet={setAddon} />
+            </PortalSection>
+          )}
+
+          {!server && choices.options.length > 0 && (
             <PortalSection title={t('Ajouts optionnels')} kicker={t('Options')}>
               <p className="text-sm text-ink-mute -mt-2 mb-4">{t('Ajoutez ou retirez ces travaux : le prix total se met à jour.')}</p>
               <div className="grid sm:grid-cols-2 gap-2.5">
@@ -356,13 +384,15 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
             </PortalSection>
           )}
 
-          {q.company === 'reno' && (
+          {/* Built from the cost lines, which the client page does not receive from the server: demo only. */}
+          {q.company === 'reno' && !server && (
             <PortalSection title={t('Budget par catégorie')}>
               <BudgetBars rows={renoBudget(q, pricing.subtotal)} total={pricing.subtotal} />
               <p className="text-xs text-ink-mute mt-3">{t('Montants avant taxes. La répartition est indicative; le prix total est ferme.')}</p>
             </PortalSection>
           )}
 
+          {(included.length > 0 || exclusions.length > 0) && (
           <PortalSection title={q.company === 'reno' ? t('Travaux prévus') : t('Ce qui est inclus')}>
             <div className="divide-y divide-hairline border-y border-hairline">
               {included.map((s) => {
@@ -408,6 +438,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
               </p>
             )}
           </PortalSection>
+          )}
 
           <div className="grid md:grid-cols-2 gap-5">
             <PortalSection title={t('Garanties')}>
@@ -421,9 +452,10 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
               </ul>
             </PortalSection>
             <PortalSection title={t('Paiements')}>
-              <PaymentList q={q} total={pricing.total} />
+              <PaymentList q={q} total={pricing.total} detail={server ?? undefined} />
             </PortalSection>
           </div>
+          <SharedFiles files={extras?.attachments} />
 
           {tablet && step === 'review' && (
             <button onClick={() => goTo('sign', 'signer')} className="btn btn-lg btn-primary w-full h-14 text-lg">
@@ -704,7 +736,7 @@ function addReminderToCalendar({ no, company, details }: { no: string; company: 
 }
 
 /** Confirmation after signing, also shown when a signed quote's link is opened again (PDF item 6). */
-function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; client: Client; pricing: Pricing; acceptedAt?: string }) {
+function AcceptedPanel({ q, client, pricing, acceptedAt, detail, extras }: { q: QuoteRecord; client: Client; pricing: Pricing; acceptedAt?: string; detail?: ApiQuote; extras?: PortalExtras }) {
   const token = usePortalToken()
   const [pdfBusy, setPdfBusy] = useState(false)
   // API mode: without a signature drawn on this device, the server's acceptance time.
@@ -712,11 +744,23 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
   const at = formatSignedAt(sig.at, locale())
   const rep = repById(q.repId)
   const coordinator = API_MODE ? undefined : repById('hpe')
-  const schedule = paymentSchedule(q, pricing.total)
+  const schedule = paymentSchedule(q, pricing.total, API_MODE ? detail : undefined)
   const deposit = depositStep(schedule)
-  const options = chosenOptions(q)
-  const cancellable = canCancel(q)
-  const deadline = q.signature ? cancellationDeadline(q.signature.at) : null
+  // API mode: accepting on the client's link e-mails a confirmation (link to the signed copy + the payment terms).
+  // Only an acceptance on the client's own link sends it (not one recorded at the office).
+  const mailed = API_MODE ? !!client.email && (detail?.accepted_via ? detail.accepted_via === 'client_portal' : !!token) : true
+  const termsMailed = API_MODE ? mailed && !!detail?.payment_terms?.trim() : true
+  const payNote = (fr: string, vars?: Record<string, string | number>) =>
+    API_MODE ? [t(fr, vars), termsMailed ? t('Les modalités de paiement sont aussi dans le courriel de confirmation.') : ''].filter(Boolean).join(' ') : null
+  // API mode: what the client actually chose, from the quote's add-ons on the server (client-selectable and included).
+  const options = API_MODE
+    ? (detail?.addons ?? []).filter((a) => a.is_client_selectable && a.is_included).map((a) => ({ label: a.description, price: Number(a.amount) || 0 }))
+    : chosenOptions(q)
+  // Client's link: the window as the server sees it (10 days after signing, once). Staff preview: worked out here.
+  const window_ = extras?.cancellation
+  const cancellable = window_ ? window_.can_request : canCancel(q)
+  const deadline = window_ ? new Date(window_.deadline) : q.signature ? cancellationDeadline(q.signature.at) : null
+  const requestedAt = window_?.requested_at ?? null
 
   return (
     <>
@@ -736,7 +780,21 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
             [t('Heure'), at.time],
             // No IP address is recorded with the backend.
             ...(API_MODE ? [] : [[t('Adresse IP'), sig.ip || '—']]),
-            [t('Mode de signature'), q.signature ? (sig.device === 'tablet' ? t('Tablette, en personne') : t('En ligne')) : t('Au bureau')],
+            [
+              t('Mode de signature'),
+              // API mode: the server says where it was accepted; at the office with a drawn signature = on the tablet.
+              API_MODE && detail?.accepted_via
+                ? detail.accepted_via === 'client_portal'
+                  ? t('En ligne')
+                  : q.signature
+                    ? t('Tablette, en personne')
+                    : t('Au bureau')
+                : q.signature
+                  ? sig.device === 'tablet'
+                    ? t('Tablette, en personne')
+                    : t('En ligne')
+                  : t('Au bureau'),
+            ],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 px-4 py-2.5">
               <dt className="text-ink-mute">{k}</dt>
@@ -807,10 +865,10 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
           </button>
         </div>
         {/* With the backend no copy is e-mailed on acceptance: the claim is demo only. */}
-        {!API_MODE && (
+        {mailed && (
           <p className="text-xs text-ink-mute mt-4 inline-flex items-center gap-1.5">
             <Mail className="w-3.5 h-3.5" />
-            {t('Une copie signée a été envoyée automatiquement à {email}.', { email: client.email })}
+            {API_MODE ? t('Un courriel de confirmation avec le lien vers votre copie signée est envoyé à {email}.', { email: client.email }) : t('Une copie signée a été envoyée automatiquement à {email}.', { email: client.email })}
           </p>
         )}
       </section>
@@ -820,13 +878,13 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
         <ol className="space-y-4">
           {deposit ? (
             <NextStep icon={Wallet} title={t('Dépôt de {amount}', { amount: money(deposit.amount) })}>
-              {t('{pct} % du total, payable à la signature. Les instructions de paiement (virement Interac, chèque ou carte) sont dans le courriel de confirmation.', { pct: deposit.pct })}
+              {payNote('{pct} % du total, payable à la signature.', { pct: deposit.pct }) ?? t('{pct} % du total, payable à la signature. Les instructions de paiement (virement Interac, chèque ou carte) sont dans le courriel de confirmation.', { pct: deposit.pct })}
             </NextStep>
           ) : (
             <NextStep icon={Wallet} title={t('Aucun dépôt à payer')}>
               {schedule.length === 1
-                ? t('Le total de {amount} est payable à la fin des travaux. Les instructions de paiement (virement Interac, chèque ou carte) sont dans le courriel de confirmation.', { amount: money(schedule[0].amount) })
-                : t('Les paiements suivent le calendrier de la soumission. Les instructions de paiement sont dans le courriel de confirmation.')}
+                ? (payNote('Le total de {amount} est payable à la fin des travaux.', { amount: money(schedule[0].amount) }) ?? t('Le total de {amount} est payable à la fin des travaux. Les instructions de paiement (virement Interac, chèque ou carte) sont dans le courriel de confirmation.', { amount: money(schedule[0].amount) }))
+                : (payNote('Les paiements suivent le calendrier de la soumission.') ?? t('Les paiements suivent le calendrier de la soumission. Les instructions de paiement sont dans le courriel de confirmation.'))}
             </NextStep>
           )}
           <NextStep icon={CalendarClock} title={t('Planification des travaux')}>
@@ -844,15 +902,29 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
         </ol>
         {rep && (
           <div className="flex flex-wrap gap-2 mt-5">
-            <a href={`tel:${rep.phone.replace(/\D/g, '')}`} className="btn btn-sm btn-secondary">
-              <Phone className="w-4 h-4" />
-              {t('Appeler {name}', { name: rep.first })}
-            </a>
+            {rep.phone && (
+              <a href={`tel:${rep.phone.replace(/\D/g, '')}`} className="btn btn-sm btn-secondary">
+                <Phone className="w-4 h-4" />
+                {t('Appeler {name}', { name: rep.first })}
+              </a>
+            )}
+            <MessageRep rep={rep} token={token} className="btn btn-sm btn-secondary" label={t('Écrire à {name}', { name: rep.first })} />
           </div>
         )}
       </section>
 
-      {cancellable && deadline && (
+      <SharedFiles files={extras?.attachments} />
+
+      {requestedAt && (
+        <section className="bg-white rounded-2xl shadow-card p-5 md:p-7">
+          <h2 className="text-md font-semibold">{t('Demande d’annulation reçue')}</h2>
+          <p className="text-sm text-ink-secondary mt-1">
+            {t('Reçue le {date}. Le bureau communiquera avec vous pour la suite.', { date: new Date(requestedAt).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) })}
+          </p>
+        </section>
+      )}
+
+      {cancellable && deadline && !requestedAt && (
         <section className="bg-white rounded-2xl shadow-card p-5 md:p-7">
           <h2 className="text-md font-semibold">{t('Droit de résolution')}</h2>
           <p className="text-sm text-ink-secondary mt-1">
@@ -915,36 +987,32 @@ function ClosedPanel({ q, justRefused, phone }: { q: QuoteRecord; justRefused: b
 }
 
 /**
- * API mode: the quote's protection plans (add-ons with an option group). Picking one includes it in the price on the
- * server (PATCH /addons/:id is_included: true; the server takes the others of its group out), « Aucune » takes it
- * out; then the quote is read again so the price and total follow. Locked once the quote is signed or refused.
+ * API mode: the protection plans (add-ons sharing an option_group), one block per group. Picking a plan includes it
+ * and leaves out the one picked before in that group (PATCH per add-on); the totals then come from the quote the
+ * server sends back. A group where the rep included several plans (one per section of the house) is shown as
+ * separate switches instead, so each can be kept or left out. Locked once the quote is signed or refused.
  */
-function ApiPlanChoices({ quoteId, plans, big, locked, reload, token }: { quoteId: string; plans: ApiQuote['addons']; big: boolean; locked: boolean; reload: () => Promise<void>; token?: string }) {
+function ApiPlanChoices({ plans, big, locked, onSet }: { plans: ApiQuote['addons']; big: boolean; locked: boolean; onSet: (id: string, on: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null)
-  const chosen = plans.find((a) => a.is_included)
-  const pick = async (id: string | null) => {
-    if (locked || busy) return
-    const target = id ?? chosen?.id
-    if (!target || (id && id === chosen?.id)) return
-    setBusy(id ?? 'none')
+  const groups = [...new Set(plans.map((a) => a.option_group as string))]
+  const run = async (key: string, steps: [string, boolean][]) => {
+    if (locked || busy || !steps.length) return
+    setBusy(key)
     try {
-      // Client's link: through the link code (the plan picked goes in, the one picked before comes out).
-      if (token) await publicPickPlan(token, id, chosen?.id ?? null)
-      else await api.editAddon(quoteId, target, { is_included: !!id })
-      await reload()
+      for (const [id, on] of steps) await onSet(id, on)
     } catch (e) {
       toast(errorMessage(e))
     } finally {
       setBusy(null)
     }
   }
-  const card = (key: string, on: boolean, title: string, detail: string | null, price: string, video?: string | null) => (
+  const card = (key: string, on: boolean, title: string, detail: string | null, price: string, onClick: () => void, video?: string | null, multi?: boolean) => (
     <div key={key} className={cn('rounded-xl border transition-colors flex flex-col', on ? 'border-primary bg-primary-wash ring-1 ring-primary' : 'border-hairline-strong bg-white hover:bg-sand', locked && !on && 'opacity-60')}>
-      <button role="radio" aria-checked={on} disabled={locked || !!busy} onClick={() => void pick(key === 'none' ? null : key)} className="text-left p-3.5 pb-2 flex-1 disabled:cursor-default">
+      <button role={multi ? 'switch' : 'radio'} aria-checked={on} disabled={locked || !!busy} onClick={onClick} className="text-left p-3.5 pb-2 flex-1 disabled:cursor-default">
         <span className="flex items-start justify-between gap-2">
           <span className={cn('font-semibold', big ? 'text-md' : 'text-sm')}>{title}</span>
-          <span className={cn('w-5 h-5 rounded-full border flex items-center justify-center shrink-0', on ? 'bg-primary border-primary text-white' : 'border-hairline-strong')}>
-            {busy === key ? <LoaderCircle className="w-3 h-3 animate-spin text-primary" /> : on && <Check className="w-3 h-3" />}
+          <span className={cn('w-5 h-5 border flex items-center justify-center shrink-0', multi ? 'rounded-md' : 'rounded-full', on ? 'bg-primary border-primary text-white' : 'border-hairline-strong')}>
+            {busy === key ? <LoaderCircle className={cn('w-3 h-3 animate-spin', on ? 'text-white' : 'text-primary')} /> : on && <Check className="w-3 h-3" />}
           </span>
         </span>
         {detail && <span className="block text-xs text-ink-mute mt-1">{detail}</span>}
@@ -953,11 +1021,164 @@ function ApiPlanChoices({ quoteId, plans, big, locked, reload, token }: { quoteI
       {video && <VideoLink url={video} title={title} className="px-3.5 pb-3" />}
     </div>
   )
+  const price = (a: ApiQuote['addons'][number]) => (toNum(a.amount) ? `+ ${money(toNum(a.amount))}` : t('Inclus'))
   return (
-    <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t('Protection des gouttières')}>
-      {plans.map((a) => card(a.id, a.is_included, a.description, a.warranty_text, toNum(a.amount) ? `+ ${money(toNum(a.amount))}` : t('Inclus'), a.video_url))}
-      {card('none', !chosen, t('Aucune protection'), null, t('Inclus'))}
+    <div className="space-y-5">
+      {groups.map((g) => {
+        const list = plans.filter((a) => a.option_group === g)
+        const chosen = list.filter((a) => a.is_included)
+        const multi = chosen.length > 1
+        return (
+          <div key={g}>
+            {groups.length > 1 && <p className="label-caps mb-2">{g}</p>}
+            <div className="grid sm:grid-cols-2 gap-2.5" role={multi ? 'group' : 'radiogroup'} aria-label={groups.length > 1 ? g : t('Choisissez votre protection')}>
+              {list.map((a) =>
+                card(
+                  a.id,
+                  a.is_included,
+                  a.description,
+                  a.warranty_text,
+                  price(a),
+                  // Radio: this plan in first, then the others of the group out (no moment with none picked).
+                  () => void run(a.id, multi ? [[a.id, !a.is_included]] : a.is_included ? [] : [[a.id, true], ...chosen.map((c) => [c.id, false] as [string, boolean])]),
+                  a.video_url,
+                  multi,
+                ),
+              )}
+              {!multi && card(`none:${g}`, !chosen.length, t('Aucune protection'), null, t('Inclus'), () => void run(`none:${g}`, chosen.map((c) => [c.id, false] as [string, boolean])))}
+            </div>
+          </div>
+        )
+      })}
     </div>
+  )
+}
+
+/** API mode: optional work the client can add or leave out (is_client_selectable, no option group). */
+function ApiOptionToggles({ options, big, locked, onSet }: { options: ApiQuote['addons']; big: boolean; locked: boolean; onSet: (id: string, on: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const toggle = async (id: string, on: boolean) => {
+    if (locked || busy) return
+    setBusy(id)
+    try {
+      await onSet(id, on)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="grid sm:grid-cols-2 gap-2.5">
+      {options.map((a) => (
+        <div key={a.id} className={cn('rounded-xl border transition-colors flex flex-col', a.is_included ? 'border-primary bg-primary-wash ring-1 ring-primary' : 'border-hairline-strong bg-white hover:bg-sand')}>
+          <button role="switch" aria-checked={a.is_included} disabled={locked || !!busy} onClick={() => void toggle(a.id, !a.is_included)} className="text-left p-3.5 pb-2 flex-1 disabled:cursor-default">
+            <span className="flex items-start justify-between gap-2">
+              <span className={cn('font-semibold', big ? 'text-md' : 'text-sm')}>{a.description}</span>
+              <span className={cn('w-5 h-5 rounded-md border flex items-center justify-center shrink-0', a.is_included ? 'bg-primary border-primary text-white' : 'border-hairline-strong')}>
+                {busy === a.id ? <LoaderCircle className={cn('w-3 h-3 animate-spin', a.is_included ? 'text-white' : 'text-primary')} /> : a.is_included ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3 text-ink-mute" />}
+              </span>
+            </span>
+            {a.warranty_text && <span className="block text-xs text-ink-mute mt-1">{a.warranty_text}</span>}
+            <span className="block text-sm font-semibold tnum mt-2">
+              + {money(toNum(a.amount))}
+              {a.is_included && <span className="ml-2 text-2xs font-semibold text-tone-good-ink">{t('Ajouté')}</span>}
+            </span>
+          </button>
+          {a.video_url && <VideoLink url={a.video_url} title={a.description} className="px-3.5 pb-3" />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Files the team shared with the client (short-lived links; the page is reloaded for fresh ones). */
+function SharedFiles({ files }: { files?: PortalAttachment[] }) {
+  if (!files?.length) return null
+  return (
+    <PortalSection title={t('Documents')}>
+      <ul className="divide-y divide-hairline -my-2">
+        {files.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 py-2.5 text-sm">
+            <FileText className="w-4 h-4 text-ink-mute shrink-0" />
+            <span className="flex-1 min-w-0 truncate text-ink-secondary">{f.name}</span>
+            {f.url ? (
+              <a href={f.url} target="_blank" rel="noreferrer" className="btn btn-xs btn-secondary">
+                <Download className="w-3.5 h-3.5" />
+                {t('Ouvrir')}
+              </a>
+            ) : (
+              <span className="text-2xs text-ink-mute">{t('Lien expiré : rechargez la page')}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </PortalSection>
+  )
+}
+
+/**
+ * « Texto » / « Écrire à … »: the client writes to the team from the page (POST /portal/<token>/message). It lands
+ * unread in the client's conversation and stops the follow-ups. The staff preview has no link: nothing is sent.
+ */
+function MessageRep({ rep, token, className, label }: { rep: { first: string }; token?: string; className: string; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const send = async () => {
+    if (!body.trim() || busy) return
+    if (!token) {
+      toast(t('Aperçu : le client écrit d’ici, rien n’est envoyé.'))
+      return
+    }
+    setBusy(true)
+    try {
+      await publicMessage(token, body)
+      setSent(true)
+      setBody('')
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={() => (setOpen(true), setSent(false))} className={className}>
+        <MessageSquare className="w-3.5 h-3.5" />
+        {label ?? t('Texto')}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="message-rep-title">
+          <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
+          <div className="relative w-full sm:max-w-md bg-white text-ink rounded-t-xl sm:rounded-xl shadow-float p-5 space-y-3 menu-in">
+            <header className="flex items-start gap-3">
+              <h3 id="message-rep-title" className="text-md font-semibold flex-1">
+                {t('Écrire à {name}', { name: rep.first })}
+              </h3>
+              <button className="btn btn-sm btn-ghost px-2" onClick={() => setOpen(false)} aria-label={t('Fermer')}>
+                <X className="w-4 h-4" />
+              </button>
+            </header>
+            {sent ? (
+              <p className="text-sm text-ink-secondary flex gap-2">
+                <Check className="w-4 h-4 text-tone-good mt-0.5 shrink-0" />
+                {t('Message envoyé. {name} vous répondra dès que possible.', { name: rep.first })}
+              </p>
+            ) : (
+              <>
+                <textarea className="form-input h-auto py-2.5" rows={4} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t('Votre question ou votre message…')} autoFocus />
+                <button type="button" className="btn btn-md btn-primary w-full" disabled={!body.trim() || busy} onClick={() => void send()}>
+                  {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-4 h-4" />}
+                  {t('Envoyer')}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

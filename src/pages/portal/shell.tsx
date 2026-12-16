@@ -15,7 +15,7 @@ import * as api from '../../api/endpoints'
 import { companyUuid, refreshQuote } from '../../data/api-sync'
 import type { ApiCompanySettings, ApiQuote } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
-import { PUBLIC_SETTINGS, loadPublicQuote } from '../../data/portal-public'
+import { PUBLIC_SETTINGS, loadPublicQuote, type PortalExtras } from '../../data/portal-public'
 
 /** The code of the link the client received (#/portail/c/<token>); undefined on the staff preview (/portail/<no>). */
 export const usePortalToken = () => useParams().token
@@ -44,6 +44,7 @@ export function usePortalQuote(routeNo?: string) {
   const [attempt, setAttempt] = useState(0)
   // API mode: the full quote as the server returns it (warranties, add-ons…), once fetched.
   const [detail, setDetail] = useState<ApiQuote>()
+  const [extras, setExtras] = useState<PortalExtras>()
   const { status } = useAuth()
 
   // Client's link: GET /portal/<token>/quote, no sign-in.
@@ -54,11 +55,13 @@ export function usePortalQuote(routeNo?: string) {
     // A new link starts empty: an unknown one shows « not found », never the quote of the link opened before.
     setTokenNo(undefined)
     setDetail(undefined)
+    setExtras(undefined)
     loadPublicQuote(token).then(
       (r) => {
         if (!alive) return
         setTokenNo(r.no)
         setDetail(r.detail)
+        setExtras(r.extras)
         setState('ready')
       },
       (e: { status?: number }) => {
@@ -99,10 +102,11 @@ export function usePortalQuote(routeNo?: string) {
       if (!no || !getSession()) return
       const known = quoteByNo(no)
       if (known) {
-        // On screen already (possibly from this device's saved copy): show it now, refresh it quietly.
-        if (alive) setState('ready')
+        // Known already, but the page shows what the server has (prices, plans, scope): wait for its copy, so the
+        // local draft never flashes first. Offline or failing: the copy kept on this device.
         const r = await refreshQuote(known.id).catch(() => undefined)
         if (alive && r) setDetail(r.quote)
+        if (alive && r) void staffExtras(r.quote.id).then((x) => alive && setExtras(x))
         return
       }
       const digits = no.replace(/\D/g, '')
@@ -111,6 +115,7 @@ export function usePortalQuote(routeNo?: string) {
       if (hit) {
         const r = await refreshQuote(hit.id)
         if (alive) setDetail(r.quote)
+        if (alive) void staffExtras(r.quote.id).then((x) => alive && setExtras(x))
       }
     })().then(
       () => alive && setState('ready'),
@@ -127,14 +132,28 @@ export function usePortalQuote(routeNo?: string) {
   /** API mode: re-reads the quote from the server (after the client picks a protection plan). */
   const reload = useCallback(async () => {
     if (token) {
-      setDetail((await loadPublicQuote(token)).detail)
+      const r = await loadPublicQuote(token)
+      setDetail(r.detail)
+      setExtras(r.extras)
       return
     }
     if (!quote) return
     const r = await refreshQuote(quote.id)
     setDetail(r.quote)
   }, [quote, token])
-  return { state, quote, client, retry, reload, setDetail, token, detail: quote && detail?.id === quote.id ? detail : undefined }
+  /** After an action through the link: the page data the server sent back. */
+  const applyPublic = useCallback((r: { detail: ApiQuote; extras: PortalExtras }) => {
+    setDetail(r.detail)
+    setExtras(r.extras)
+  }, [])
+  const current = quote && detail?.id === quote.id
+  return { state, quote, client, retry, reload, setDetail, applyPublic, token, detail: current ? detail : undefined, extras: current ? extras : undefined }
+}
+
+/** Staff preview: the files shared with the client (no link, so no cancellation window from the server). */
+async function staffExtras(quoteId: string): Promise<PortalExtras> {
+  const files = await api.listAttachments(quoteId).catch(() => [])
+  return { attachments: files.filter((f) => f.share_with_client).map(({ id, name, mime_type, size_bytes, url }) => ({ id, name, mime_type, size_bytes, url })), cancellation: null }
 }
 
 // ── Company settings (API mode) ──────────────────────────────────────────────
@@ -230,7 +249,8 @@ export function companyInfo(id: CompanyId, s?: ApiCompanySettings | null) {
     phone: s?.phone || c.phone,
     rbq: s?.rbq_number || c.rbq,
     address,
-    email: s?.reply_to_email || s?.email_from || p.mail,
+    // The e-mail printed on quotes (Paramètres › Compagnies) first; else the reply-to / sending address.
+    email: s?.display_email || s?.reply_to_email || s?.email_from || p.mail,
     site: s?.website || p.site,
     neq: s?.neq || p.neq,
   }
@@ -243,7 +263,11 @@ export const clientName = (q: QuoteRecord) => {
 
 export const clientAddress = (q: QuoteRecord) => {
   const c = clientById(q.clientId)
-  return c ? `${c.no}, ${c.street}, ${c.city} (Québec) ${c.postal}` : ''
+  if (!c) return ''
+  // Parts left out when empty (a client without an address gives '').
+  const street = [c.no, c.street].filter((x) => x?.trim()).join(' ')
+  const city = c.city?.trim() ? `${c.city.trim()} (Québec)` : ''
+  return [street, [city, c.postal?.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ')
 }
 
 /** Portal top bar. `bare` keeps only the logo and the language switch (tablet signing). */

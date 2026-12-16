@@ -4,6 +4,7 @@ import { t } from '../../i18n'
 import { cn, money } from '../../lib/utils'
 import { videoEmbed } from '../catalogue/data'
 import type { QuoteRecord } from '../../data/store'
+import type { ApiQuote } from '../../api/types'
 import { depositStep, lineLabel, paymentSchedule, type Pricing } from './pricing'
 
 /** Price lines + taxes + total — same total as the quote builder. */
@@ -41,8 +42,10 @@ export function PriceTable({ pricing, big }: { pricing: Pricing; big?: boolean }
 }
 
 /** Payment schedule of the company (settings), with amounts. */
-export function PaymentList({ q, total }: { q: QuoteRecord; total: number }) {
-  const steps = paymentSchedule(q, total)
+export function PaymentList({ q, total, detail }: { q: QuoteRecord; total: number; detail?: ApiQuote }) {
+  const steps = paymentSchedule(q, total, detail)
+  // API mode without a schedule on the quote: its payment terms, as printed on the PDF.
+  if (detail && !steps.length) return <p className="text-sm text-ink-secondary whitespace-pre-line">{detail.payment_terms || t('Modalités de paiement à confirmer avec votre représentant.')}</p>
   return (
     <ol className="space-y-2.5">
       {steps.map((s, i) => (

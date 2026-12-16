@@ -7,10 +7,11 @@ import { Drawer, Field, type Icon } from './ui'
 import { Dropdown } from './dropdown'
 import { API_MODE } from '../api/config'
 import * as api from '../api/endpoints'
-import { fillTemplate, plainText, sendError, useMessageTemplates, type ContactRef, type MergeValues } from '../data/conversations-api'
+import { fillTemplate, plainText, scheduledLabel, sendError, useMessageTemplates, type ContactRef, type MergeValues } from '../data/conversations-api'
 import { companyUuid, REF } from '../data/api-sync'
 import { ME, repById } from '../data/mock'
 import type { ApiMessageTemplate, MessagePurpose, Uuid } from '../api/types'
+import { ScheduleSend } from './ScheduleSend'
 
 export type MessageKind = 'sms' | 'email' | 'sequence' | 'reminder'
 
@@ -167,13 +168,13 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
   /** API mode: pick the default template once the list for this opening has arrived. */
   const pickDefault = useRef(false)
 
-  const sendSms = async () => {
+  const sendSms = async (scheduledFor?: string) => {
     if (!ctx.contact || !text.trim() || sending) return
     setSending(true)
     try {
       const conv = await api.openConversation(ctx.contact)
-      const m = await api.sendConversationSms(conv.id, text.trim())
-      toast(m.status === 'failed' ? t('Le fournisseur de textos a refusé le message') : m.status === 'scheduled' ? t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas le message.') : t('Texto envoyé'))
+      const m = await api.sendConversationSms(conv.id, text.trim(), scheduledFor)
+      toast(scheduledFor ? t('Texto programmé · {when}', { when: scheduledLabel(scheduledFor) }) : m.status === 'failed' ? t('Le fournisseur de textos a refusé le message') : m.status === 'scheduled' ? t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas le message.') : t('Texto envoyé'))
       close()
     } catch (e) {
       toast(sendError(e))
@@ -338,8 +339,10 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             </>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
-            {/* Scheduling has no API: offered only where the send is not a real SMS. */}
-            {!realSms ? (
+            {/* A real text can be programmed (scheduled_for); the demo keeps its fake one. */}
+            {realSms ? (
+              <ScheduleSend size="sm" label disabled={sending || !text.trim() || text.length > 1600} onSchedule={(iso) => sendSms(iso)} />
+            ) : !API_MODE ? (
               <button
                 className="btn btn-sm btn-ghost"
                 onClick={() => {

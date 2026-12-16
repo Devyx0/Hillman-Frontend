@@ -15,6 +15,7 @@ import { useUnreadConversations } from '../data/conversations-api'
 import { usePipelineSummary } from '../data/pipeline-summary'
 import { useRemoteList } from '../data/remote-list'
 import { API_MODE } from '../api/config'
+import { CalendarReturn } from '../pages/catalogue/ApiCalendarConnectTab'
 import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repById, type CompanyId, ALL_COMPANIES } from '../data/mock'
 import { t } from '../i18n'
 import { LanguageSwitch } from '../i18n/LanguageProvider'
@@ -249,7 +250,7 @@ function CommandPalette() {
   useEffect(() => {
     if (!paletteOpen) setQuery('')
   }, [paletteOpen])
-  // With the server: from 2 characters, the server searches quotes and clients (5 of each); before that, the ones
+  // With the server: from 2 characters, the server searches quotes, clients and leads (5 of each); before that, the ones
   // already read on this device. Demo: the data in memory.
   const [dq, setDq] = useState('')
   useEffect(() => {
@@ -260,6 +261,7 @@ function CommandPalette() {
   const ask = API_MODE && paletteOpen && dq.length >= 2
   const remoteQuotes = useRemoteList('quotes', ask ? { search: dq, company } : null, { limit: 5 })
   const remoteClients = useRemoteList('clients', ask ? { search: dq, company } : null, { limit: 5 })
+  const remoteLeads = useRemoteList('leads', ask ? { search: dq, company } : null, { limit: 5 })
   const results = (() => {
     const q = normalize(query.trim())
     // Scope first; without the "all" permissions a rep only finds their own quotes and clients.
@@ -269,9 +271,15 @@ function CommandPalette() {
     const clients = (remoteClients.enabled ? remoteClients.rows : CLIENTS)
       .filter((c) => inScopeClient(c) && access.client(c) && (remoteClients.enabled || !q || normalize(`${fullName(c)} ${c.phone} ${c.mobile ?? ''} ${c.street} ${c.city} ${c.email}`).includes(q)))
       .slice(0, 5)
-    return { quotes, clients }
+    // Leads: only once something is typed (the list would otherwise just repeat the newest ones).
+    const leads = q
+      ? (remoteLeads.enabled ? remoteLeads.rows : LEADS)
+          .filter((l) => inScope(scope, l.company) && access.lead(l) && (remoteLeads.enabled || normalize(`${l.name} ${l.phone} ${l.email ?? ''} ${l.city}`).includes(q)))
+          .slice(0, 5)
+      : []
+    return { quotes, clients, leads }
   })()
-  const searching = remoteQuotes.busy || remoteClients.busy || (API_MODE && query.trim().length >= 2 && query.trim() !== dq)
+  const searching = remoteQuotes.busy || remoteClients.busy || remoteLeads.busy || (API_MODE && query.trim().length >= 2 && query.trim() !== dq)
   if (!paletteOpen) return null
   const go = (to: string) => {
     setPaletteOpen(false)
@@ -312,6 +320,21 @@ function CommandPalette() {
               </span>
             </button>
           ))}
+          {results.leads.length > 0 && (
+            <>
+              <p className="label-caps px-3 pt-3 pb-1">{t('Leads')}</p>
+              {results.leads.map((l) => (
+                <button key={l.id} onClick={() => go(`/leads/${l.id}`)} className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-sand text-left">
+                  <Inbox className="w-4 h-4 text-ink-mute shrink-0" />
+                  <span className="text-sm font-semibold text-ink truncate flex-1 min-w-0" title={l.name}>
+                    {l.name || t('Lead sans nom')}
+                  </span>
+                  <span className="hidden sm:block text-xs text-ink-mute tnum w-28 shrink-0 truncate">{l.phone || '—'}</span>
+                  <span className="text-xs text-ink-mute truncate w-[45%] sm:w-56 shrink-0">{[t(l.status), l.city].filter(Boolean).join(' · ')}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -574,6 +597,7 @@ export default function AppLayout() {
       <CommandPalette />
       <CreateHost />
       <ConfirmHost />
+      {API_MODE && <CalendarReturn />}
       <Toaster />
     </div>
   )

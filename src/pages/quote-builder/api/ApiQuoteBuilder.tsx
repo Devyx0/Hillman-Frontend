@@ -2,10 +2,9 @@
  * Quote editor with the backend (route `soumissions/:id` in API mode). The quote is loaded with GET /quotes/:id
  * and every section saves through its endpoint; totals, taxes and margins always come from the server.
  */
-import { useEffect, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { OPEN_API_STATUSES, REFUSAL_FR, toNum } from '../../../api/mappers'
@@ -29,12 +28,10 @@ import { ApiNotes } from '../../../components/ApiNotes'
 import { BuilderSection } from '../../../components/quote-shared'
 import { useQuoteBuilder, type Builder } from '../useQuoteBuilder'
 import { ActionsMenu, ComposeDrawer } from '../../../components/messaging'
-import { ActualProfit } from '../CoutantsSection'
-import { Attachments, CaaOption, PaymentSchedule } from '../PrixSections'
-import { WorkOrderNoteField } from '../WorkOrderNoteField'
+import { ApiActualProfit, ApiAttachments, ApiCaaOption, ApiPaymentDialog, ApiPaymentSchedule, ApiWorkOrderNote } from './money'
 import { FormulaireSection, QuantitesSection } from '../GutterSections'
 import { EnvoiSection } from '../EnvoiSection'
-import { Payments, SuiviSection } from '../SuiviSection'
+import { SuiviSection } from '../SuiviSection'
 
 type S = ApiQuoteState & { quote: NonNullable<ApiQuoteState['quote']> }
 
@@ -100,8 +97,8 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin, readOnly } = s
-  // The original editor's state, for the parts that have no API yet (CAA, payment schedule, real profit, work-order
-  // note, attachments, follow-up decision and payments). The gutter form and quantities (Signature Gouttières)
+  // The original editor's state, for the parts that have no API yet (follow-up decision panel). CAA, payment schedule,
+  // real profit, work-order note, attachments and payments are saved on the server (./money). The gutter form and quantities (Signature Gouttières)
   // are shown too, on this draft only; the saved data is in Obligations (PUT /obligations) and Coûtants; protection plans are the catalogue's grouped add-ons. It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
@@ -204,17 +201,15 @@ function Editor({ s }: { s: S }) {
                 addons={company !== 'sg'}
                 extra={
                   <>
-                    {(company === 'sg' || hasOptions) && (
-                      <div className="mt-6 grid md:grid-cols-2 gap-4">
-                        {company === 'sg' && <CaaOption b={b} />}
-                        <ApiTierOptions s={s} always={company === 'sg'} />
-                      </div>
-                    )}
-                    <PaymentSchedule b={b} total={toNum(quote.totals.total)} />
+                    <div className="mt-6 grid md:grid-cols-2 gap-4 empty:hidden">
+                      <ApiCaaOption s={s} always={company === 'sg'} />
+                      {(company === 'sg' || hasOptions) && <ApiTierOptions s={s} always={company === 'sg'} />}
+                    </div>
+                    <ApiPaymentSchedule s={s} />
                   </>
                 }
               />
-              <ApiCoutantsSection s={s} extra={s.costView && b.canProfit ? <ActualProfit b={b} /> : undefined} />
+              <ApiCoutantsSection s={s} extra={isAdmin ? <ApiActualProfit s={s} /> : undefined} />
             </>,
           )}
           {panel(
@@ -224,7 +219,7 @@ function Editor({ s }: { s: S }) {
                 s={s}
                 extra={
                   <div className="mt-4">
-                    <WorkOrderNoteField b={b} />
+                    <ApiWorkOrderNote s={s} />
                   </div>
                 }
               />
@@ -233,11 +228,7 @@ function Editor({ s }: { s: S }) {
                 <ApiNotes subject="quote" id={quote.id} company={s.company} className="p-0 shadow-none" />
               </BuilderSection>
               <ApiPhotosSection s={s} />
-              {company === 'toit' && (
-                <BuilderSection id="autres" title={t('Pièces jointes')}>
-                  <Attachments b={b} />
-                </BuilderSection>
-              )}
+              <ApiAttachments s={s} />
             </>,
           )}
           {readOnly
@@ -250,12 +241,12 @@ function Editor({ s }: { s: S }) {
                   <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at, acceptedAt: quote.accepted_at, acceptedVia: quote.accepted_via }} />
                 </>,
               )}
-          {panel('suivi', <SuiviSection b={b} payments={false} followUps={<ApiFollowUpsCard s={s} />} onStatusChange={() => void s.run(() => api.getQuote(quote.id))} />)}
+          {panel('suivi', <SuiviSection b={b} payments={false} version={quote.updated_at} followUps={<ApiFollowUpsCard s={s} />} onStatusChange={() => void s.run(() => api.getQuote(quote.id))} />)}
           {isAdmin && panel('journal', <ApiHistorySection s={s} />)}
         </div>
         <Summary s={s} onRecordPayment={() => setPaying(true)} />
       </div>
-      {paying && <PaymentDialog b={b} onClose={() => setPaying(false)} />}
+      {paying && <ApiPaymentDialog s={s} onClose={() => setPaying(false)} />}
       {/* Message drafts opened from the original sections (Envoi, Suivi). */}
       <ComposeDrawer kind={b.composeKind} ctx={b.msgCtx} onClose={() => b.setComposeKind(null)} />
       {/* Phones and tablets: the total stays in view, and the next tab is one tap away. */}
@@ -534,34 +525,3 @@ function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) 
   )
 }
 
-/** « Enregistrer un paiement »: the payment schedule, the payments received and the form, over the quote. */
-function PaymentDialog({ b, onClose }: { b: Builder; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="payment-dialog-title">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="relative w-full sm:max-w-2xl bg-white rounded-t-xl sm:rounded-xl shadow-float p-5 menu-in max-h-[92vh] overflow-y-auto space-y-4">
-        <header className="flex items-start gap-3">
-          <CircleDollarSign className="w-5 h-5 mt-0.5 text-ink-mute shrink-0" />
-          <div className="min-w-0 flex-1">
-            <h3 id="payment-dialog-title" className="text-md font-semibold text-ink">
-              {t('Enregistrer un paiement')}
-            </h3>
-            <p className="text-xs text-ink-mute mt-0.5 tnum">
-              {b.quote.no} · {t('Total {amount}', { amount: money(b.total) })}
-            </p>
-          </div>
-          <button className="btn btn-sm btn-ghost px-2" onClick={onClose} aria-label={t('Fermer')}>
-            <X className="w-4 h-4" />
-          </button>
-        </header>
-        <Payments b={b} bare />
-      </div>
-    </div>,
-    document.body,
-  )
-}

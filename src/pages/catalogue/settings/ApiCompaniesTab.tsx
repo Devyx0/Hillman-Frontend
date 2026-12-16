@@ -9,7 +9,6 @@ import { Building2, Check, LoaderCircle, Percent, RotateCcw, ShieldCheck, Target
 import * as api from '../../../api/endpoints'
 import { ApiError, errorMessage } from '../../../api/http'
 import type { ApiCompanySettings, UpdateCompanySettingsBody } from '../../../api/types'
-import { useAuth } from '../../../auth/AuthContext'
 import { Card, CompanyLogo, Field } from '../../../components/ui'
 import { ErrorState, Loading, Notice, confirmAction } from '../../../components/states'
 import { applyCompanySettings, companyUuid, isCostViewer, roleIn } from '../../../data/api-sync'
@@ -19,7 +18,6 @@ import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import { t } from '../../../i18n'
 import { DEFAULT_TERMS, PDF_COLORS } from '../data'
-import { COMPANY_IDENTITY, logChange, saveIdentity } from './data'
 import { useScopeCompany } from './shared'
 import { ApiSendingCard } from './ApiSendingCard'
 
@@ -31,15 +29,15 @@ type FormKey =
   | 'name' | 'legal_name' | 'phone' | 'website' | 'civic_number' | 'street' | 'city' | 'postal_code' | 'province_code'
   | 'rbq_number' | 'neq' | 'gst_number' | 'qst_number' | 'gst_rate' | 'qst_rate' | 'brand_color'
   | 'terms_and_conditions' | 'payment_terms' | 'target_margin_pct'
+  | 'fax' | 'display_email' | 'caa_discount_pct' | 'caa_discount_max'
 type Form = Record<FormKey, string>
 const FORM_KEYS: FormKey[] = [
   'name', 'legal_name', 'phone', 'website', 'civic_number', 'street', 'city', 'postal_code', 'province_code',
   'rbq_number', 'neq', 'gst_number', 'qst_number', 'gst_rate', 'qst_rate', 'brand_color',
   'terms_and_conditions', 'payment_terms', 'target_margin_pct',
+  'fax', 'display_email', 'caa_discount_pct', 'caa_discount_max',
 ]
-/** Kept on this device only (no API column): same behaviour as the demo screen. */
-interface LocalFields { fax: string; mail: string; footer?: string }
-type Errors = Partial<Record<FormKey | 'mail', string>>
+type Errors = Partial<Record<FormKey, string>>
 
 /** "5.000" → "5", "9.975" → "9.975" (the API returns numeric columns as strings with their scale). */
 const decimal = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '' : Number.isFinite(Number(v)) ? String(Number(v)) : v)
@@ -65,9 +63,12 @@ function toForm(s: ApiCompanySettings): Form {
     terms_and_conditions: s.terms_and_conditions ?? '',
     payment_terms: s.payment_terms ?? '',
     target_margin_pct: decimal(s.target_margin_pct),
+    fax: s.fax ?? '',
+    display_email: s.display_email ?? '',
+    caa_discount_pct: decimal(s.caa_discount_pct),
+    caa_discount_max: decimal(s.caa_discount_max),
   }
 }
-const localOf = (c: CompanyId): LocalFields => ({ fax: COMPANY_IDENTITY[c].fax, mail: COMPANY_IDENTITY[c].mail, footer: COMPANY_IDENTITY[c].footer })
 
 // ── Same rules as the API (Hillman-Backend settings/schema.ts) ──────────────
 /** Formatted numbers: spaces and dashes ignored, upper case, stored in their printed form. */
@@ -155,6 +156,19 @@ function check(k: FormKey, raw: string): Checked {
       return optionalText(v, 2000)
     case 'target_margin_pct':
       return v ? percent(v, 99.99, 'Marge entre 0 et 99.99 %.') : { value: null }
+    case 'fax':
+      return optionalText(v, 30)
+    case 'display_email':
+      if (!v) return { value: null }
+      return /^\S+@\S+\.\S+$/.test(v) && v.length <= 254 ? { value: v } : { error: 'Courriel invalide.' }
+    case 'caa_discount_pct':
+      if (!v) return { value: null }
+      return Number(v.replace(',', '.')) > 0 ? percent(v, 99.99, 'Rabais entre 0 et 99.99 %.') : { error: 'Rabais entre 0 et 99.99 %.' }
+    case 'caa_discount_max': {
+      if (!v) return { value: null }
+      const s = v.replace(/[\s$]/g, '').replace(',', '.')
+      return /^\d{1,10}(\.\d{1,2})?$/.test(s) ? { value: s } : { error: 'Montant invalide (ex. "1234.56").' }
+    }
   }
 }
 /** `check` with the error left out when a value was produced (formatted() returns undefined on no match). */
@@ -179,7 +193,6 @@ type Load = { status: 'loading' } | { status: 'error'; error: string } | { statu
 
 export function ApiCompaniesTab() {
   useStore()
-  const { user } = useAuth()
   // Only the user's companies can be read (members); the others are not offered.
   const mine = COMPANIES.filter((c) => roleIn(c.id) && companyUuid(c.id))
   const [scope, setScope, locked] = useScopeCompany()
@@ -188,10 +201,10 @@ export function ApiCompaniesTab() {
   const [attempt, setAttempt] = useState(0)
   const [original, setOriginal] = useState<Form | null>(null)
   const [draft, setDraft] = useState<Form | null>(null)
-  const [local, setLocal] = useState<LocalFields>(() => (id ? localOf(id) : { fax: '', mail: '' }))
   const [errors, setErrors] = useState<Errors>({})
   const [saving, setSaving] = useState(false)
   const [logoBusy, setLogoBusy] = useState(false)
+  const [footerBusy, setFooterBusy] = useState(false)
   const logoInput = useRef<HTMLInputElement>(null)
   const footerInput = useRef<HTMLInputElement>(null)
 
@@ -219,9 +232,8 @@ export function ApiCompaniesTab() {
   const company = ALL_COMPANIES.find((c) => c.id === id)!
   const canEdit = roleIn(id) === 'admin'
   const showMargin = isCostViewer(id) && load.status === 'ready' && 'target_margin_pct' in load.settings
-  const localDirty = JSON.stringify(local) !== JSON.stringify(localOf(id))
   const changed = draft && original ? FORM_KEYS.filter((k) => draft[k] !== original[k]) : []
-  const dirty = changed.length > 0 || localDirty
+  const dirty = changed.length > 0
 
   const switchTo = async (c: CompanyId) => {
     if (c === id) return
@@ -230,24 +242,14 @@ export function ApiCompaniesTab() {
     setLoad({ status: 'loading' })
     setOriginal(null)
     setDraft(null)
-    setLocal(localOf(c))
     setErrors({})
   }
   const set = (k: FormKey, v: string) => setDraft((d) => (d ? { ...d, [k]: v } : d))
   const reset = () => {
     setDraft(original)
-    setLocal(localOf(id))
     setErrors({})
   }
 
-  const readFooter = (file: File | undefined) => {
-    if (!file) return
-    if (!/^image\/(png|jpe?g|svg\+xml|webp)$/.test(file.type)) return toast(t('Format non pris en charge (PNG, JPG, SVG ou WebP)'))
-    if (file.size > MAX_IMAGE) return toast(t('Image trop lourde (2 Mo maximum)'))
-    const reader = new FileReader()
-    reader.onload = () => setLocal((l) => ({ ...l, footer: String(reader.result) }))
-    reader.readAsDataURL(file)
-  }
 
   /** The logo is saved at once (its own endpoint), independently of the form. */
   const applyServer = (s: ApiCompanySettings) => {
@@ -266,6 +268,33 @@ export function ApiCompaniesTab() {
       toast(errorMessage(e))
     } finally {
       setLogoBusy(false)
+    }
+  }
+  /** The footer image, like the logo: saved at once on its own endpoint. */
+  const uploadFooter = async (file: File | undefined) => {
+    if (!file) return
+    if (!LOGO_TYPES.includes(file.type)) return toast(t('Format non pris en charge (PNG, JPG, WebP).'))
+    if (file.size > MAX_IMAGE) return toast(t('Image trop lourde (2 Mo maximum).'))
+    setFooterBusy(true)
+    try {
+      applyServer(await api.uploadCompanyFooter(companyUuid(id)!, file, file.name))
+      toast(t('Pied de page enregistré'))
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setFooterBusy(false)
+    }
+  }
+  const removeFooter = async () => {
+    if (!(await confirmAction({ title: t('Retirer le pied de page?'), body: t('Les prochains PDF de {name} seront imprimés sans image de pied de page.', { name: company.name }), confirmLabel: t('Retirer'), danger: true }))) return
+    setFooterBusy(true)
+    try {
+      applyServer(await api.removeCompanyFooter(companyUuid(id)!))
+      toast(t('Pied de page retiré'))
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setFooterBusy(false)
     }
   }
   const removeLogo = async () => {
@@ -290,7 +319,6 @@ export function ApiCompaniesTab() {
       if (r.ok) body[k] = r.value
       else e[k] = r.error
     }
-    if (local.mail && !/^\S+@\S+\.\S+$/.test(local.mail)) e.mail = t('Courriel invalide')
     setErrors(e)
     if (Object.keys(e).length) return toast(t('Corrigez les champs en rouge'))
     setSaving(true)
@@ -301,10 +329,6 @@ export function ApiCompaniesTab() {
         const f = toForm(s)
         setOriginal(f)
         setDraft(f)
-      }
-      if (localDirty) {
-        saveIdentity(id, { ...COMPANY_IDENTITY[id], fax: local.fax, mail: local.mail, footer: local.footer })
-        logChange(user?.name ?? '—', 'parametres', 'A modifié la fiche de {name}', { name: company.name })
       }
       toast(t('Fiche {name} enregistrée', { name: company.name }))
     } catch (err) {
@@ -330,12 +354,6 @@ export function ApiCompaniesTab() {
         inputMode={opts.inputMode}
       />
       {errors[k] && <span className="text-2xs text-tone-critical-ink font-medium">{errors[k]}</span>}
-    </Field>
-  )
-  const localInput = (k: 'fax' | 'mail', label: string, tnum: boolean) => (
-    <Field label={label}>
-      <input className={cn('form-input', tnum && 'tnum', k === 'mail' && errors.mail && 'border-tone-critical')} value={local[k]} onChange={(e) => setLocal((l) => ({ ...l, [k]: e.target.value }))} aria-invalid={k === 'mail' && !!errors.mail} disabled={!canEdit} />
-      {k === 'mail' && errors.mail && <span className="text-2xs text-tone-critical-ink font-medium">{errors.mail}</span>}
     </Field>
   )
 
@@ -396,17 +414,31 @@ export function ApiCompaniesTab() {
                   </div>
                   <div className="space-y-1">
                     <p className="label-caps">{t('Image de pied de page (PDF)')}</p>
-                    <input ref={footerInput} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={(e) => readFooter(e.target.files?.[0])} />
-                    {local.footer ? (
+                    <input ref={footerInput} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        void uploadFooter(file)
+                      }} />
+                    {footerBusy ? (
+                      <div className="h-24 rounded-lg border border-hairline bg-white flex items-center justify-center">
+                        <LoaderCircle className="w-5 h-5 animate-spin text-ink-mute" />
+                      </div>
+                    ) : settings.footer ? (
                       <>
                         <div className="h-24 rounded-lg border border-hairline bg-white flex items-center justify-center p-3">
-                          <img src={local.footer} alt="" className="max-h-16 w-full object-contain" />
+                          {settings.footer.url ? <img src={settings.footer.url} alt="" className="max-h-16 w-full object-contain" /> : <span className="text-xs text-ink-mute text-center">{t('Image introuvable : remplacez-la ou retirez-la.')}</span>}
                         </div>
                         {canEdit && (
-                          <button className="text-xs font-semibold text-tone-critical-ink hover:underline" onClick={() => setLocal((l) => ({ ...l, footer: undefined }))}>
-                            <Trash2 className="w-3 h-3 inline mr-1" />
-                            {t('Retirer')}
-                          </button>
+                          <div className="flex gap-3">
+                            <button className="text-xs font-semibold text-primary-press hover:underline" onClick={() => footerInput.current?.click()}>
+                              <Upload className="w-3 h-3 inline mr-1" />
+                              {t('Remplacer')}
+                            </button>
+                            <button className="text-xs font-semibold text-tone-critical-ink hover:underline" onClick={() => void removeFooter()}>
+                              <Trash2 className="w-3 h-3 inline mr-1" />
+                              {t('Retirer')}
+                            </button>
+                          </div>
                         )}
                       </>
                     ) : (
@@ -417,7 +449,7 @@ export function ApiCompaniesTab() {
                     )}
                   </div>
                 </div>
-                <p className="text-2xs text-ink-mute">{t('Logo : PNG, JPG ou WebP, 2 Mo maximum (enregistré dès le téléversement). Pied de page : PNG, JPG, SVG ou WebP, 2 Mo maximum.')}</p>
+                <p className="text-2xs text-ink-mute">{t('Logo et pied de page : PNG, JPG ou WebP, 2 Mo maximum (enregistrés dès le téléversement).')}</p>
                 <div>
                   <p className="label-caps mb-1.5">{t('Couleur des sections du PDF')}</p>
                   <div className="flex flex-wrap items-center gap-2">
@@ -446,7 +478,7 @@ export function ApiCompaniesTab() {
                   {input('rbq_number', t('Licence RBQ'), { placeholder: '0000-0000-00' })}
                   {input('neq', t('NEQ'), { inputMode: 'numeric' })}
                   {input('phone', t('Téléphone'), { inputMode: 'tel' })}
-                  {localInput('fax', t('Télécopieur'), true)}
+                  {input('fax', t('Télécopieur'), { inputMode: 'tel' })}
                 </div>
                 <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3">
                   {input('civic_number', t('No civique'))}
@@ -458,10 +490,9 @@ export function ApiCompaniesTab() {
                   {input('province_code', t('Province'), { placeholder: 'QC', upper: true })}
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  {localInput('mail', t('Courriel affiché'), false)}
+                  {input('display_email', t('Courriel affiché'), { tnum: false })}
                   {input('website', t('Site web'), { tnum: false, inputMode: 'url' })}
                 </div>
-                <p className="text-2xs text-ink-mute">{t('Télécopieur, courriel affiché et image de pied de page : conservés sur cet appareil seulement.')}</p>
               </div>
             </Card>
             <div className="space-y-4 min-w-0">
@@ -495,6 +526,13 @@ export function ApiCompaniesTab() {
                 <textarea aria-label={t('Modalités de paiement par défaut')} rows={3} className={cn('form-input h-auto py-2.5 leading-relaxed text-sm', errors.payment_terms && 'border-tone-critical')} value={draft.payment_terms} onChange={(e) => set('payment_terms', e.target.value)} disabled={!canEdit} />
                 {errors.payment_terms && <span className="text-2xs text-tone-critical-ink font-medium">{errors.payment_terms}</span>}
                 <p className="text-2xs text-ink-mute mt-1">{t('Copiées dans les nouvelles soumissions.')}</p>
+              </Card>
+              <Card title={t('Rabais CAA-Québec')} icon={Percent}>
+                <div className="grid grid-cols-2 gap-3">
+                  {input('caa_discount_pct', t('Rabais (%)'), { inputMode: 'decimal', placeholder: '10' })}
+                  {input('caa_discount_max', t('Maximum ($)'), { inputMode: 'decimal' })}
+                </div>
+                <p className="text-2xs text-ink-mute mt-2">{t('Appliqué au sous-total des soumissions avec un no de membre CAA. Vide : rabais non offert. Les soumissions gardent le taux en vigueur quand le no de membre a été entré.')}</p>
               </Card>
               {showMargin && (
                 <Card title={t('Marge cible')} icon={Target}>

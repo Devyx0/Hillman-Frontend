@@ -1,5 +1,6 @@
 /** English translations, keyed by the French source string. */
 export const portalFlowEn: Record<string, string> = {
+  'à vérifier': 'to be checked',
   // Quote page
   "Main-d'œuvre · 15 ans": 'Labour · 15 years',
   'Gouttières sans joint formées sur place': 'Seamless gutters formed on site',

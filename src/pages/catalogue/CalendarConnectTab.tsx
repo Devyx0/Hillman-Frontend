@@ -1,4 +1,4 @@
-/** Settings → Agendas connectés (calendar area): each user connects their Google Calendar (mock OAuth). */
+/** Settings → Agendas connectés (calendar area): each user connects their Google Calendar (mock OAuth in demo mode). */
 import { useState } from 'react'
 import { CalendarCheck2, CalendarOff, CalendarSync, LoaderCircle, Plug, RefreshCw, TriangleAlert, Unplug } from 'lucide-react'
 import { Badge, Card, RepAvatar } from '../../components/ui'
@@ -12,11 +12,13 @@ import { toast } from '../../lib/toast'
 import { cn, formatHour } from '../../lib/utils'
 import { locale, t } from '../../i18n'
 import { shortDay } from '../agenda/jobs'
+import { API_MODE } from '../../api/config'
+import { ApiCalendarConnectTab } from './ApiCalendarConnectTab'
 
 const syncLabel = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** The Google « G » mark, on a white tile. */
-function GoogleLogo({ className }: { className?: string }) {
+export function GoogleLogo({ className }: { className?: string }) {
   return (
     <span className={cn('w-9 h-9 rounded-lg bg-white border border-hairline flex items-center justify-center shrink-0', className)} aria-hidden="true">
       <svg viewBox="0 0 48 48" className="w-5 h-5">
@@ -30,12 +32,17 @@ function GoogleLogo({ className }: { className?: string }) {
 }
 
 export function CalendarConnectTab() {
+  return API_MODE ? <ApiCalendarConnectTab /> : <MockCalendarConnectTab />
+}
+
+/** Demo mode: a pretend connection (no server). */
+function MockCalendarConnectTab() {
   useStore()
   const { user, can } = useAuth()
   const repId = user?.repId ?? ''
   const email = user?.email ?? ''
   const link = calendarLink(repId)
-  const [busy, setBusy] = useState<'connect-google' | 'sync' | null>(null)
+  const [busy, setBusy] = useState<`connect-${CalendarProvider}` | 'sync' | null>(null)
   const [failed, setFailed] = useState(false)
 
   const connect = (p: CalendarProvider, fail = false) => {

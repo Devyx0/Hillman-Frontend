@@ -3,7 +3,7 @@
  * (`quotePricing`, `setGutterChoice`, `quoteScope` in data/quote-builder.ts) so the portal can never
  * disagree with the builder (PDF 3.2). Only the drawn signature image is kept here, for the session.
  */
-import { CAA_RATE, caaDiscount, chosenOptions, depositStep, fillClause, getDraft, quotePricing, quoteSchedule, quoteScope, setAddonChoice, setGutterChoice, type PriceLine, type QuotePricing, type TierId } from '../../data/quote-builder'
+import { CAA_RATE, chosenOptions, depositStep, fillClause, getDraft, quotePricing, quoteSchedule, quoteScope, setAddonChoice, setGutterChoice, type PriceLine, type QuotePricing, type TierId } from '../../data/quote-builder'
 import type { QuoteRecord } from '../../data/store'
 import type { ApiQuote } from '../../api/types'
 import { toNum } from '../../api/mappers'
@@ -22,23 +22,45 @@ export const lineLabel = (l: PriceLine) => t(l.label, { item: l.item ? t(l.item)
 export const portalPricing = (q: QuoteRecord): Pricing => quotePricing(q)
 
 /**
- * API mode, Signature Gouttières: the breakdown from the quote as the server has it (base price, the add-ons
- * included in the price — the chosen protection plan among them —, discount, server totals), so the portal shows
- * what is really on the quote. The CAA discount (no backend field yet) is still applied on this device.
+ * API mode (client link and staff preview, every company): the breakdown from the quote as the server returns it.
+ * The amounts are the server's own (subtotal, taxes, total): nothing is computed here. The lines show the base price,
+ * the add-ons included in the price (the chosen protection plans among them) and the discount; when those lines do not
+ * add up to the server's subtotal (a price built from cost lines, which the client page does not receive), one line
+ * with the subtotal is shown instead. No CAA discount: the client page has no CAA field yet (#23).
  */
-export function apiPortalPricing(detail: ApiQuote, workType: string, caa: boolean): Pricing {
-  const lines: PriceLine[] = [{ label: '{item}', item: workType, amount: toNum(detail.base_price) }]
+export function apiPortalPricing(detail: ApiQuote, workType: string): Pricing {
+  const subtotal = toNum(detail.totals.subtotal)
+  const lines: PriceLine[] = []
+  if (detail.base_price != null) lines.push({ label: '{item}', item: workType, amount: toNum(detail.base_price) })
   for (const a of detail.addons.filter((x) => x.is_included)) lines.push({ label: a.option_group ? 'Protection · {item}' : 'Ajout · {item}', item: a.description, amount: toNum(a.amount) })
   const discount = toNum(detail.discount_amount)
   if (discount) lines.push({ label: 'Escompte', amount: -discount })
-  const before = toNum(detail.totals.subtotal)
-  const c = caa ? caaDiscount(before) : 0
-  if (c) lines.push({ label: 'Rabais membre CAA (−3 %, max 100 $)', amount: -c })
-  const subtotal = Math.round((before - c) * 100) / 100
-  // Without CAA the server's own tax amounts; with it, the same rates on the reduced price.
-  const gst = c ? subtotal * toNum(detail.gst_rate) : toNum(detail.totals.gst)
-  const qst = c ? subtotal * toNum(detail.qst_rate) : toNum(detail.totals.qst)
-  return { lines, tiers: undefined, tier: undefined, caaDiscount: c, before, subtotal, gst, qst, total: c ? subtotal + gst + qst : toNum(detail.totals.total) }
+  const sum = lines.reduce((n, l) => n + l.amount, 0)
+  const shown = lines.length && Math.abs(sum - subtotal) < 0.01 ? lines : [{ label: '{item}', item: workType, amount: subtotal }]
+  return { lines: shown, tiers: undefined, tier: undefined, caaDiscount: 0, before: subtotal, subtotal, gst: toNum(detail.totals.gst), qst: toNum(detail.totals.qst), total: toNum(detail.totals.total) }
+}
+
+/**
+ * API mode: what the client sees as the work, from the quote on the server. Scope items by section; expertise items
+ * marked « inclus » (or « à vérifier », flagged) go under their section too, those « non inclus » become exclusions,
+ * as does any scope section named « Exclusions ».
+ */
+export function apiPortalScope(detail: ApiQuote): { included: { name: string; lines: string[] }[]; exclusions: string[] } {
+  const sections = new Map<string, string[]>()
+  const exclusions: string[] = []
+  const add = (name: string, line: string) => {
+    const key = name.trim() || t('Travaux')
+    sections.set(key, [...(sections.get(key) ?? []), line])
+  }
+  for (const s of [...detail.scope_items].sort((a, b) => a.sort_order - b.sort_order)) {
+    if (/^exclusion/i.test(s.section_title.trim())) exclusions.push(s.text)
+    else add(s.section_title, s.text)
+  }
+  for (const e of [...detail.expertise_items].sort((a, b) => a.sort_order - b.sort_order)) {
+    if (e.status === 'not_included') exclusions.push(e.text)
+    else add(e.section_name, e.status === 'to_verify' ? `${e.text} (${t('à vérifier')})` : e.text)
+  }
+  return { included: [...sections].map(([name, lines]) => ({ name, lines })), exclusions }
 }
 
 /** The client's protection tier / CAA choice: saved on the quote's draft and its amount. */
@@ -82,7 +104,14 @@ export function renoBudget(q: QuoteRecord, subtotal: number): { cat: string; amo
 export const renoDescription = (q: QuoteRecord) => getDraft(q).description.trim()
 
 /** Payment schedule picked on the quote (or the company default), with amounts on the total. */
-export const paymentSchedule = (q: QuoteRecord, total: number) => quoteSchedule(q, total)
+/**
+ * The payment steps over the tax-included total. API mode: the schedule kept on the quote (none: no steps, the
+ * quote's payment terms are shown instead); demo: this device's draft.
+ */
+export const paymentSchedule = (q: QuoteRecord, total: number, detail?: ApiQuote) =>
+  detail
+    ? (detail.payment_schedule?.steps ?? []).map((s) => ({ label: s.label, pct: Number(s.percent), amount: Math.round(total * Number(s.percent)) / 100 }))
+    : quoteSchedule(q, total)
 
 /** Statuses meaning the quote is accepted (signed online or at the office). */
 export const SIGNED_STATUSES = ['Signé', 'Payé', 'Terminé']

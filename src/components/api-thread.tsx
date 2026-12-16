@@ -5,9 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Languages, LoaderCircle, MessageSquare, Send } from 'lucide-react'
 import { MessageBubble, type ChatMessage } from './record'
+import { ScheduleSend } from './ScheduleSend'
 import { ErrorState, Notice } from './states'
 import { Empty } from './ui'
-import { fillTemplate, plainText, sendError, toChatMessage, useMessageTemplates, useThread, type ContactRef, type ThreadState } from '../data/conversations-api'
+import { fillTemplate, plainText, scheduledLabel, sendError, toChatMessage, useMessageTemplates, useThread, type ContactRef, type ThreadState } from '../data/conversations-api'
 import { companyUuid, REF } from '../data/api-sync'
 import { signerName } from './messaging'
 import type { CompanyId, Thread } from '../data/mock'
@@ -21,7 +22,22 @@ const MAX_SMS = 1600
 /** The messages of a thread (scrolls to the newest) and, unless `readOnly`, the SMS composer. */
 export function ApiThreadView({ state, name, company, lang = 'fr', className, readOnly }: { state: ThreadState; name: string; company?: CompanyId; lang?: Lang; className?: string; readOnly?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null)
-  const chat = useMemo(() => [...state.messages].reverse().map(toChatMessage), [state.messages])
+  // A programmed text can be cancelled until it leaves (not in a read-only thread).
+  const chat = useMemo(
+    () =>
+      [...state.messages].reverse().map((x) => {
+        const m = toChatMessage(x)
+        if (m.state === 'scheduled' && !readOnly)
+          m.cancel = () =>
+            void state.cancel(x.id).then(
+              () => toast(t('Texto programmé annulé')),
+              (e) => toast(sendError(e)),
+            )
+        return m
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.messages, readOnly],
+  )
   // MessageBubble only reads the contact's name from the thread.
   const thread = { id: state.conversation?.id ?? 'new', name, company: company ?? 'toit', channel: 'sms', unread: 0, last: '', at: '', assigned: '', messages: [] } as Thread
   const newest = state.messages[0]?.id
@@ -85,14 +101,15 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
     compagnie: REF.companies.find((c) => c.id === coUuid)?.name ?? co?.name,
   }
 
-  const send = async () => {
+  const send = async (scheduledFor?: string) => {
     const body = text.trim()
     if (!body || tooLong || state.sending) return
     setProblem(null)
     try {
-      const m = await state.send(body)
+      const m = await state.send(body, scheduledFor)
       setText('')
-      if (m.status === 'failed') toast(t('Le fournisseur de textos a refusé le message'))
+      if (scheduledFor) toast(t('Texto programmé · {when}', { when: scheduledLabel(scheduledFor) }))
+      else if (m.status === 'failed') toast(t('Le fournisseur de textos a refusé le message'))
       else if (m.status === 'scheduled') toast(t('Envoi en attente : le fournisseur n’a pas encore répondu. Ne renvoyez pas le message.'))
     } catch (e) {
       setProblem(sendError(e))
@@ -180,7 +197,9 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
           <span className={cn('text-2xs tnum', tooLong ? 'text-tone-critical-ink font-semibold' : 'text-ink-faint')}>
             {text.length} / {MAX_SMS}
           </span>
-          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending} className="btn btn-xs btn-primary ml-auto">
+          <span className="ml-auto" />
+          <ScheduleSend disabled={!text.trim() || tooLong || state.sending} onSchedule={(iso) => send(iso)} align="right" />
+          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending} className="btn btn-xs btn-primary">
             {state.sending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {t('Envoyer')}
           </button>

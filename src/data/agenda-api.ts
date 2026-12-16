@@ -8,9 +8,9 @@
  */
 import * as api from '../api/endpoints'
 import { ApiError } from '../api/http'
-import type { ApiAppointment, AppointmentBody, AppointmentType, ScheduleConflict, Uuid } from '../api/types'
+import type { ApiAppointment, ApiCalendarBusyTime, ApiCalendarConnections, ApiFollowUpStep, AppointmentBody, AppointmentType, ClientNotification, ScheduleConflict, Uuid } from '../api/types'
 import { APPOINTMENTS, JOBS, type Appointment, type CompanyId } from './mock'
-import { ABSENCES, TODAY_DAY, agendaClock, agendaInstant, dayDate, dayFromIso, type Absence, type JobRecord } from './calendar'
+import { ABSENCES, BUSY_BLOCKS, BUSY_SOURCE, CALENDAR_LINKS, TODAY_DAY, agendaClock, agendaInstant, dayDate, dayFromIso, type Absence, type JobRecord } from './calendar'
 import { REF, cacheLead, companySlug, companyUuid, ensureRep } from './api-sync'
 import { commit } from './store'
 import { toNum } from '../api/mappers'
@@ -144,6 +144,31 @@ export function resetAgenda() {
   APPOINTMENTS.splice(0, APPOINTMENTS.length)
   ABSENCES.splice(0, ABSENCES.length)
   JOBS.splice(0, JOBS.length)
+  // Busy times come from the server (connected Google calendars), never the demo's.
+  BUSY_SOURCE.server = true
+  BUSY_BLOCKS.splice(0, BUSY_BLOCKS.length)
+  CALENDAR_LINKS.splice(0, CALENDAR_LINKS.length)
+  calendarInfo = undefined
+}
+
+/** A busy time cut into one block per agenda day (a block never crosses midnight). */
+function busyBlocks(b: ApiCalendarBusyTime, i: number) {
+  const s = dayHour(b.starts_at)
+  const e = dayHour(b.ends_at)
+  const out: { id: string; repId: string; day: number; start: number; end: number; provider: ApiCalendarBusyTime['provider'] }[] = []
+  for (let d = s.day; d <= e.day; d++) {
+    const start = d === s.day ? s.hour : 0
+    const end = d === e.day ? e.hour : 24
+    if (end > start) out.push({ id: `busy-${b.user_id}-${b.starts_at}-${i}-${d}`, repId: b.user_id, day: d, start, end, provider: b.provider })
+  }
+  return out
+}
+
+/** The server's calendar sync: offered providers and the signed-in user's connections (read once). */
+let calendarInfo: Promise<ApiCalendarConnections | null> | undefined
+export function calendarSyncInfo(refresh = false) {
+  if (!calendarInfo || refresh) calendarInfo = api.listCalendarConnections().catch(() => null)
+  return calendarInfo
 }
 
 async function loadWeeks(w0: number, w1: number) {
@@ -154,8 +179,14 @@ async function loadWeeks(w0: number, w1: number) {
   const p = (async () => {
     const from = w0 * 7
     const to = (w1 + 1) * 7
-    const rows = await api.listAppointments({ from: instant(from, 0), to: instant(to, 0) })
+    // Busy times of the connected calendars (best effort: none when calendar sync is not set up).
+    const [rows, busy] = await Promise.all([
+      api.listAppointments({ from: instant(from, 0), to: instant(to, 0) }),
+      api.listCalendarBusyTimes({ from: instant(from, 0), to: instant(to, 0) }).catch(() => [] as ApiCalendarBusyTime[]),
+    ])
     if (gen !== generation) return
+    for (let i = BUSY_BLOCKS.length - 1; i >= 0; i--) if (BUSY_BLOCKS[i].day >= from && BUSY_BLOCKS[i].day < to) BUSY_BLOCKS.splice(i, 1)
+    busy.forEach((b, i) => BUSY_BLOCKS.push(...busyBlocks(b, i).filter((x) => x.day >= from && x.day < to)))
     // Everything overlapping the range is replaced by the server's copy.
     const overlaps = (start: number, end: number) => start < to && end >= from
     for (let i = APPOINTMENTS.length - 1; i >= 0; i--) if (overlaps(APPOINTMENTS[i].day, APPOINTMENTS[i].day)) APPOINTMENTS.splice(i, 1)
@@ -335,10 +366,46 @@ export function moveVisit(m: { id: string; day: number; start: number; end: numb
 }
 
 /** Cancel (not delete) an appointment, an absence or a work day. */
-export async function cancelAppointment(id: string) {
-  const row = await api.updateAppointment(id, { status: 'cancelled' })
+/** Cancel an appointment; `notify` also texts the client (else the lead) in their thread (#32). */
+export async function cancelAppointment(id: string, notify?: { message?: string }): Promise<ClientNotification | undefined> {
+  const row = await api.updateAppointment(id, { status: 'cancelled', ...(notify ? { notify_client: true, ...(notify.message?.trim() ? { notify_message: notify.message.trim() } : {}) } : {}) })
   applyRow(row)
   commit()
+  return row.client_notification
+}
+
+/** The company's active appointment reminders (follow-up steps with trigger « appointment »), read once per company. */
+const reminderSteps = new Map<Uuid, Promise<ApiFollowUpStep[]>>()
+export function appointmentReminderSteps(company: CompanyId | undefined): Promise<ApiFollowUpStep[]> | undefined {
+  const uuid = companyUuid(company)
+  if (!uuid) return undefined
+  let p = reminderSteps.get(uuid)
+  if (!p) {
+    p = api.listFollowUpSteps(uuid).then((steps) => steps.filter((s) => s.trigger === 'appointment' && s.is_active).sort((a, b) => a.offset_days - b.offset_days))
+    p.catch(() => reminderSteps.delete(uuid))
+    reminderSteps.set(uuid, p)
+  }
+  return p
+}
+/** Forget the cached reminders (after Paramètres › Suivis automatiques is saved). */
+export const clearReminderSteps = () => reminderSteps.clear()
+
+/**
+ * #35: the appointments an absence would overlap, asked to the server for any dates (not only the loaded weeks).
+ * The conflicts endpoint takes 31 days at most, so a long absence is checked in slices. Other absences are left out.
+ */
+export async function absenceConflicts(a: { repIds: string[]; day: number; days: number; start?: number; end?: number; editingId?: string }) {
+  const partial = a.start !== undefined && a.end !== undefined
+  const from = new Date(instant(a.day, partial ? a.start! : 0)).getTime()
+  const to = new Date(partial ? instant(a.day + a.days - 1, a.end!) : instant(a.day + a.days, 0)).getTime()
+  const SLICE = 31 * 86_400_000
+  const slices: { repId: string; starts_at: string; ends_at: string }[] = []
+  for (const repId of a.repIds) for (let s = from; s < to; s += SLICE) slices.push({ repId, starts_at: new Date(s).toISOString(), ends_at: new Date(Math.min(to, s + SLICE)).toISOString() })
+  // Every rep and slice at once (an absence for the whole team would otherwise wait on each in turn).
+  const results = await Promise.all(slices.map((x) => api.appointmentConflicts({ user_id: x.repId, starts_at: x.starts_at, ends_at: x.ends_at, ...(a.editingId ? { exclude_id: a.editingId } : {}) }).then((r) => ({ repId: x.repId, list: r.conflicts }))))
+  const out: { repId: string; conflict: ScheduleConflict }[] = []
+  for (const { repId, list } of results) for (const c of list) if (c.type !== 'unavailable' && !out.some((o) => o.repId === repId && o.conflict.starts_at === c.starts_at && o.conflict.id === c.id)) out.push({ repId, conflict: c })
+  return out.sort((x, y) => x.conflict.starts_at.localeCompare(y.conflict.starts_at))
 }
 
 export interface AbsenceInput {

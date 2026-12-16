@@ -94,8 +94,6 @@ export const authEn: Record<string, string> = {
   'Résumé de la journée': 'Daily summary',
   'Chaque matin à 7 h': 'Every morning at 7 AM',
   'Agenda connecté': 'Connected calendar',
-  'Vos rendez-vous Hillman Centrale peuvent se synchroniser avec votre agenda Google ou Outlook. La connexion se gère dans Paramètres → Agenda.':
-    'Your Hillman Centrale appointments can sync with your Google or Outlook calendar. The connection is managed in Settings → Calendar.',
   "Gérer la connexion de l'agenda": 'Manage calendar connection',
   'Demandez à un administrateur de connecter votre agenda.': 'Ask an administrator to connect your calendar.',
 

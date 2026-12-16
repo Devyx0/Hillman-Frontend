@@ -6,8 +6,11 @@
  *   site doesn't lose the count). The builder keeps working on its local draft.
  * - When the network comes back the queue is flushed: today that means a toast; with the backend,
  *   each queued change is replayed as an API call (last write wins per field, server timestamp).
+ * - API mode: nothing is queued. Builder edits there are API calls (a failed one shows its error), and the only
+ *   local draft left (the gutter form) has nothing on the server to sync to, so no « synchronisées » toast.
  */
 import { useSyncExternalStore } from 'react'
+import { API_MODE } from '../../api/config'
 import { t } from '../../i18n'
 import { toast } from '../../lib/toast'
 
@@ -27,7 +30,14 @@ function load(): QueuedChange[] {
   }
 }
 
-let queue: QueuedChange[] = load()
+let queue: QueuedChange[] = API_MODE ? [] : load()
+if (API_MODE) {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
 let online = typeof navigator === 'undefined' ? true : navigator.onLine
 let version = 0
 const listeners = new Set<() => void>()
@@ -67,7 +77,7 @@ if (typeof window !== 'undefined') {
 
 /** Record a change made while offline (no-op when online). */
 export function queueChange(quoteId: string) {
-  if (online) return
+  if (online || API_MODE) return
   queue.push({ quoteId, at: new Date().toISOString() })
   persist()
   emit()

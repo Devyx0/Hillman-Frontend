@@ -284,6 +284,8 @@ export interface BusyBlock {
   day: number
   start: number
   end: number
+  /** The calendar it was read from (server busy times carry it; demo blocks use the rep's link). */
+  provider?: CalendarProvider
 }
 
 export const BUSY_BLOCKS: BusyBlock[] = [
@@ -295,8 +297,10 @@ export const BUSY_BLOCKS: BusyBlock[] = [
 ]
 
 export const calendarLink = (repId?: string) => CALENDAR_LINKS.find((l) => l.repId === repId)
+/** With the server, BUSY_BLOCKS holds what GET /calendar-busy-times returned (only connected calendars have any). */
+export const BUSY_SOURCE = { server: false }
 /** Busy blocks shown/used only while the rep's calendar is connected. */
-export const busyBlocksFor = (repId: string) => (calendarLink(repId)?.status === 'connecte' ? BUSY_BLOCKS.filter((b) => b.repId === repId) : [])
+export const busyBlocksFor = (repId: string) => (BUSY_SOURCE.server || calendarLink(repId)?.status === 'connecte' ? BUSY_BLOCKS.filter((b) => b.repId === repId) : [])
 
 const nowLocal = () => {
   const d = new Date()

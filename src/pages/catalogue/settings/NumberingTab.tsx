@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { API_MODE } from '../../../api/config'
 import { ApiNumberingTab } from './ApiNumberingTab'
+import { ApiPaymentSchedulesTab } from './ApiPaymentSchedulesTab'
 import { ArrowDown, ArrowUp, CalendarClock, Hash, Plus, Star, Trash2 } from 'lucide-react'
 import { Card, CompanyBadge, Field } from '../../../components/ui'
 import { Notice, confirmAction } from '../../../components/states'
@@ -88,6 +89,12 @@ const cloneList = (c: CompanyId) => PAYMENT_SCHEDULE_OPTIONS[c].map((x) => ({ ..
  * (used by new quotes; the rep can pick another one on the quote, Prix tab).
  */
 export function PaymentSchedulesTab() {
+  // With the backend: the company's schedules are saved on the server.
+  if (API_MODE) return <ApiPaymentSchedulesTab />
+  return <MockPaymentSchedulesTab />
+}
+
+function MockPaymentSchedulesTab() {
   useStore()
   const { user, can } = useAuth()
   const [company, setCompany, locked] = useScopeCompany()

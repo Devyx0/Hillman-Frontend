@@ -4,12 +4,13 @@
  */
 import { http, request } from './http'
 import type {
+  Decimal, ApiPaymentSchedule, PaymentScheduleBody, PaymentStep, ApiPaymentSummary, PaymentBody, ApiActualProfit, CostEntryBody, ApiQuoteAttachment,
   ApiLeadStage,
   ApiQuoteStatusSetting,
-  ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiDocument, ApiGroupSummary, ApiPipelineSummary, ApiLead, ApiLeadDetail,
+  ApiCatalogue, ApiClient, ApiClientDetail, ApiCompany, ApiConsents, ApiOptOut, ConsentChannel, ApiDocument, ApiGroupSummary, ApiPipelineSummary, ApiLead, ApiLeadDetail,
   ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiSavedConsent, ApiWorkType, ApiAuditEntry, AuditAction, AuditTable,
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
-  ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
+  ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, ClientNotification, ScheduleConflict, ApiCalendarConnections, ApiCalendarConnection, ApiCalendarBusyTime, CalendarProviderName, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
   ClientFields, ClientType, CreateConsentBody, CreateLeadBody, DownloadLink, ExpertiseStatus, IntakeLeadBody, LeadStage,
   ManualQuoteStatus, MeResponse, Page, QuoteStatus, RefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
   SendQuoteBody, SendQuoteResult, ApiConversation, ApiConversationMessage, ApiQuoteFollowUps,
@@ -34,7 +35,10 @@ export const getConversation = (id: Uuid) => http.get<ApiConversation>(`/convers
 export const listConversationMessages = (id: Uuid, q: { cursor?: string; limit?: number } = {}) =>
   http.get<Page<ApiConversationMessage>>(`/conversations/${enc(id)}/messages`, q)
 /** 201 sent (or stored failed), 202 still « scheduled » (Twilio did not answer: do not resend). */
-export const sendConversationSms = (id: Uuid, body: string) => http.post<ApiConversationMessage>(`/conversations/${enc(id)}/messages`, { body })
+export const sendConversationSms = (id: Uuid, body: string, scheduledFor?: string) =>
+  http.post<ApiConversationMessage>(`/conversations/${enc(id)}/messages`, scheduledFor ? { body, scheduled_for: scheduledFor } : { body })
+/** Cancels a scheduled SMS while it is still waiting (409 NOT_SCHEDULED once it has left). */
+export const cancelScheduledSms = (id: Uuid, messageId: Uuid) => http.del<ApiConversationMessage>(`/conversations/${enc(id)}/messages/${enc(messageId)}`)
 export const markConversationRead = (id: Uuid) => http.post<void>(`/conversations/${enc(id)}/read`)
 
 // ── Reference data ───────────────────────────────────────────────────────────
@@ -192,13 +196,35 @@ export const getAppointment = (id: Uuid) => http.get<ApiAppointment>(`/appointme
 /** 409 SCHEDULE_CONFLICT (details.conflicts) when the rep is busy: resend with force: true to book anyway. */
 export const createAppointment = (body: AppointmentBody & { type: AppointmentType; starts_at: string; ends_at: string }) => http.post<ApiAppointment>('/appointments', body)
 /** To cancel: { status: 'cancelled' }. */
-export const updateAppointment = (id: Uuid, body: AppointmentBody) => http.patch<ApiAppointment>(`/appointments/${enc(id)}`, body)
+export const updateAppointment = (id: Uuid, body: AppointmentBody) =>
+  http.patch<ApiAppointment & { client_notification?: ClientNotification }>(`/appointments/${enc(id)}`, body)
+// ── Calendar sync ────────────────────────────────────────────────────────────
+// The app offers Google Calendar only: anything else the server lists is left out.
+export const listCalendarConnections = (userId?: Uuid) =>
+  http.get<ApiCalendarConnections>('/calendar-connections', userId ? { user_id: userId } : undefined).then((d) => ({
+    providers: d.providers.filter((p) => p === 'google'),
+    connections: d.connections.filter((c) => c.provider === 'google'),
+  }))
+/** The provider's consent page: open it (the provider sends the user back with ?calendar=pending&pending=…). */
+export const authorizeCalendar = (provider: CalendarProviderName) => http.post<{ url: string }>(`/calendar-connections/${provider}/authorize`, {})
+export const confirmCalendar = (pending: string) => http.post<ApiCalendarConnection>('/calendar-connections/confirm', { pending })
+export const syncCalendarConnection = (id: Uuid) => http.post<ApiCalendarConnection>(`/calendar-connections/${enc(id)}/sync`, {})
+export const deleteCalendarConnection = (id: Uuid) => http.del(`/calendar-connections/${enc(id)}`)
+/** 93 days at most; without user_id, every agenda the caller sees. */
+export const listCalendarBusyTimes = (q: { from: string; to: string; user_id?: Uuid }) =>
+  http.get<ApiCalendarBusyTime[]>('/calendar-busy-times', q).then((list) => list.filter((b) => b.provider === 'google'))
+/** What a booking over [starts_at, ends_at) would clash with (31 days at most); same check as the 409. */
+export const appointmentConflicts = (q: { user_id?: Uuid; starts_at: string; ends_at: string; exclude_id?: Uuid }) =>
+  http.get<{ conflicts: ScheduleConflict[] }>('/appointments/conflicts', q)
 /** Only for entries made by mistake; cancel otherwise. */
 export const deleteAppointment = (id: Uuid) => http.del(`/appointments/${enc(id)}`)
 
 // ── Consents (Loi 25 / CASL) ─────────────────────────────────────────────────
 export const listConsents = (clientId: Uuid) => http.get<ApiConsents>(`/clients/${enc(clientId)}/consents`)
 export const recordConsent = (clientId: Uuid, body: CreateConsentBody) => http.post<ApiSavedConsent>(`/clients/${enc(clientId)}/consents`, body)
+/** Paramètres › Suivis › Désabonnements: clients whose current consent is withdrawn, newest first. */
+export const listOptOuts = (companyId: Uuid, channel?: ConsentChannel) =>
+  http.get<ApiOptOut[]>(`/companies/${enc(companyId)}/opt-outs${channel ? `?channel=${channel}` : ''}`)
 
 // ── Audit log (admin) ────────────────────────────────────────────────────────
 export const listAuditLog = (
@@ -251,6 +277,13 @@ export function uploadCompanyLogo(companyId: Uuid, file: Blob, filename?: string
   return request<ApiCompanySettings>('PUT', `/companies/${enc(companyId)}/logo`, { body: form })
 }
 export const removeCompanyLogo = (companyId: Uuid) => http.del<ApiCompanySettings>(`/companies/${enc(companyId)}/logo`)
+/** Footer image printed at the bottom of quotes (PNG, JPG or WebP, 2 MB). */
+export function uploadCompanyFooter(companyId: Uuid, file: Blob, filename?: string) {
+  const form = new FormData()
+  form.append('file', file, filename ?? (file instanceof File ? file.name : 'footer.png'))
+  return request<ApiCompanySettings>('PUT', `/companies/${enc(companyId)}/footer`, { body: form })
+}
+export const removeCompanyFooter = (companyId: Uuid) => http.del<ApiCompanySettings>(`/companies/${enc(companyId)}/footer`)
 /** One sequence for the group; each company prints its prefix before the number. */
 export const getQuoteNumbering = () => http.get<QuoteNumbering>('/settings/quote-numbering')
 /** Admin of every company; 422 when not above every number already used. */
@@ -362,7 +395,14 @@ export interface PortalQuoteResponse {
   rep: { id: Uuid; first_name: string; last_name: string; phone: string | null; email: string } | null
   /** Saved when the client accepted on the page: signer's name, time, drawn image (short-lived URL). */
   signature: { name: string; at: string; url: string | null } | null
+  /** Files the team shared with the client, each with a short-lived download link. */
+  attachments?: PortalAttachment[]
+  /** Signed quotes: the cancellation request, its deadline (10 days after signing) and whether one can be sent. */
+  cancellation?: PortalCancellation | null
 }
+export interface PortalAttachment { id: Uuid; name: string; mime_type: string; size_bytes: string; url: string | null }
+export type CancelReason = 'price_too_high' | 'timeline_too_long' | 'chose_other_contractor' | 'project_postponed' | 'other'
+export interface PortalCancellation { requested_at: string | null; reason: CancelReason | null; comment: string | null; deadline: string; can_request: boolean }
 const portalPath = (token: string) => `/portal/${enc(token)}`
 /** `open`: the page was just opened from the link (the server counts it as an open of the quote). */
 export const portalQuote = (token: string, open = false) =>
@@ -373,7 +413,42 @@ export const portalAccept = (token: string, body: { signer_name: string; signatu
   request<PortalQuoteResponse>('POST', `${portalPath(token)}/accept`, { anonymous: true, body })
 export const portalRefuse = (token: string, body: Parameters<typeof refuseQuote>[1]) =>
   request<PortalQuoteResponse>('POST', `${portalPath(token)}/refuse`, { anonymous: true, body })
+/** The client writes to the team: an unread message of their conversation (stops the follow-ups). 5 per hour. */
+export const portalMessage = (token: string, body: string) => request<{ sent: true }>('POST', `${portalPath(token)}/message`, { anonymous: true, body: { body } })
+/** Signed quotes, within 10 days, once: recorded, sent to the team and confirmed by e-mail. The status does not change. */
+export const portalCancel = (token: string, body: { reason: CancelReason; comment?: string | null }) =>
+  request<PortalQuoteResponse>('POST', `${portalPath(token)}/cancel`, { anonymous: true, body })
 /** { url }: short-lived link to the PDF last sent to the client. */
 export const portalPdf = (token: string) => request<{ url: string }>('GET', `${portalPath(token)}/pdf`, { anonymous: true })
 /** { url }: short-lived link to the stored HTML of the client PDF last sent (for the client's signed copy). */
 export const portalDocumentHtml = (token: string) => request<{ url: string }>('GET', `${portalPath(token)}/document-html`, { anonymous: true })
+
+// ── Payment schedules, payments, real profit, attachments (quote) ────────────
+export const listPaymentSchedules = (companyId: Uuid) => http.get<ApiPaymentSchedule[]>(`/companies/${enc(companyId)}/payment-schedules`)
+/** Admin. Steps add up to 100; is_default unsets the previous default. 409 NAME_TAKEN. */
+export const createPaymentSchedule = (companyId: Uuid, body: PaymentScheduleBody & { name: string; steps: PaymentStep[] }) =>
+  http.post<ApiPaymentSchedule>(`/companies/${enc(companyId)}/payment-schedules`, body)
+export const updatePaymentSchedule = (id: Uuid, body: PaymentScheduleBody) => http.patch<ApiPaymentSchedule>(`/payment-schedules/${enc(id)}`, body)
+export const deletePaymentSchedule = (id: Uuid) => http.del(`/payment-schedules/${enc(id)}`)
+export const listPayments = (quoteId: Uuid) => http.get<ApiPaymentSummary>(`/quotes/${enc(quoteId)}/payments`)
+/** Signed quotes only. */
+export const addPayment = (quoteId: Uuid, body: PaymentBody) => http.post<ApiPaymentSummary>(`/quotes/${enc(quoteId)}/payments`, body)
+export const removePayment = (quoteId: Uuid, paymentId: Uuid) => http.del<ApiPaymentSummary>(`/quotes/${enc(quoteId)}/payments/${enc(paymentId)}`)
+/** Admin of the quote's company. */
+export const getActualProfit = (quoteId: Uuid) => http.get<ApiActualProfit>(`/quotes/${enc(quoteId)}/actual-profit`)
+export const setFinalAmount = (quoteId: Uuid, finalAmount: Decimal | null) => http.put<ApiActualProfit>(`/quotes/${enc(quoteId)}/actual-profit/final-amount`, { final_amount: finalAmount })
+export const addCostEntry = (quoteId: Uuid, body: CostEntryBody) => http.post<ApiActualProfit>(`/quotes/${enc(quoteId)}/cost-entries`, body)
+export const removeCostEntry = (quoteId: Uuid, entryId: Uuid) => http.del<ApiActualProfit>(`/quotes/${enc(quoteId)}/cost-entries/${enc(entryId)}`)
+export const listAttachments = (quoteId: Uuid) => http.get<ApiQuoteAttachment[]>(`/quotes/${enc(quoteId)}/attachments`)
+/** PDF, JPEG, PNG, WebP or HEIC, 20 MB max. Text fields go before the file. */
+export function uploadAttachment(quoteId: Uuid, file: File, shareWithClient = false) {
+  const form = new FormData()
+  form.append('name', file.name)
+  form.append('share_with_client', String(shareWithClient))
+  form.append('file', file, file.name)
+  return request<ApiQuoteAttachment>('POST', `/quotes/${enc(quoteId)}/attachments`, { body: form })
+}
+export const updateAttachment = (quoteId: Uuid, id: Uuid, body: { name?: string; share_with_client?: boolean }) =>
+  http.patch<ApiQuoteAttachment>(`/quotes/${enc(quoteId)}/attachments/${enc(id)}`, body)
+export const removeAttachment = (quoteId: Uuid, id: Uuid) => http.del(`/quotes/${enc(quoteId)}/attachments/${enc(id)}`)
+

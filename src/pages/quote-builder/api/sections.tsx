@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Equal, Pencil, PlayCircle, Plus, Search, Trash2, X } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { toNum } from '../../../api/mappers'
-import type { ApiQuote, CatalogueScopeItem, ExpertiseStatus, ObligationForm } from '../../../api/types'
+import type { ApiQuote, CatalogueScopeItem, ExpertiseStatus, GutterSide, ObligationForm } from '../../../api/types'
 import { BuilderSection } from '../../../components/quote-shared'
 import { Field } from '../../../components/ui'
 import { REF, repsOf } from '../../../data/api-sync'
@@ -216,12 +216,14 @@ const GUTTER_FIELDS: FieldDef[] = [
   { key: 'downspout_color', label: 'Couleur des descentes', kind: 'text' },
   { key: 'gutter_length_ft', label: 'Pieds de gouttières', kind: 'money' },
   { key: 'downspout_length_ft', label: 'Pieds de descentes', kind: 'money' },
+  { key: 'downspout_count', label: 'Nombre de descentes', kind: 'int' },
   { key: 'ladders', label: 'Échelles', kind: 'text' },
   { key: 'storeys', label: 'Étages', kind: 'text' },
   { key: 'roof_pitch', label: 'Toit (pente)', kind: 'text' },
   { key: 'leaning', label: 'Penchées', kind: 'text' },
   { key: 'drip', label: 'Larmier', kind: 'text' },
   { key: 'has_supreme_screw_hook', label: 'Crochet vissé Suprême', kind: 'bool' },
+  { key: 'remove_existing', label: 'Enlever et disposer (E.G.E)', kind: 'bool' },
   { key: 'note', label: 'Note', kind: 'area', wide: true },
 ]
 const RENO_FIELDS: FieldDef[] = [
@@ -233,6 +235,8 @@ const RENO_FIELDS: FieldDef[] = [
 ]
 
 const NO_FIELDS: FieldDef[] = []
+type SideRow = { side: GutterSide['side']; label: string; gutter: string; downspout: string }
+const SIDES: [GutterSide['side'], string][] = [['front', 'Avant'], ['back', 'Arrière'], ['left', 'Gauche'], ['right', 'Droite'], ['other', 'Autre']]
 const FORM_FIELDS = (form: ObligationForm) => (form === 'gutter' ? GUTTER_FIELDS : form === 'renovation' ? RENO_FIELDS : ROOF_FIELDS)
 const FORM_TITLE: Record<ObligationForm, string> = { pitched_roof: 'Toit en pente', flat_roof: 'Toit plat', metal_roof: 'Toit en métal', gutter: 'Gouttières', renovation: 'Rénovation' }
 
@@ -249,6 +253,17 @@ export function ApiObligationsSection({ s }: { s: S }) {
   const source = useMemo(() => toForm(quote.obligations), [quote.obligations, fields]) // eslint-disable-line react-hooks/exhaustive-deps
   const state = useSynced(source)
   const v = state.value
+  // Gutters: lengths per side of the house. When there are any, the two totals are their sums (computed by the server).
+  const toSides = (obligations: ApiQuote['obligations']): SideRow[] =>
+    (((obligations ?? {}) as { lengths_by_side?: GutterSide[] | null }).lengths_by_side ?? []).map((x) => ({
+      side: x.side,
+      label: x.label ?? '',
+      gutter: x.gutter_ft == null ? '' : String(Math.round(Number(x.gutter_ft))),
+      downspout: x.downspout_ft == null ? '' : String(Math.round(Number(x.downspout_ft))),
+    }))
+  const sidesSource = useMemo(() => toSides(quote.obligations), [quote.obligations]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sides = useSynced(sidesSource)
+  const bySide = form === 'gutter' && sides.value.length > 0
   const [error, setError] = useState<string | null>(null)
   if (!form) return null
 
@@ -275,16 +290,37 @@ export function ApiObligationsSection({ s }: { s: S }) {
         body[f.key] = str ? (f.key === 'gutter_size_in' ? Number(str) : str) : null
       } else body[f.key] = str || null
     }
+    if (form === 'gutter') {
+      body.lengths_by_side = sides.value.length
+        ? sides.value.map((r) => ({ side: r.side, label: r.label.trim() || null, gutter_ft: r.gutter ? r.gutter : null, downspout_ft: r.downspout ? r.downspout : null }))
+        : null
+      // The server sums the sides into the totals.
+      if (sides.value.length) {
+        delete body.gutter_length_ft
+        delete body.downspout_length_ft
+      }
+    }
     setError(null)
-    void run(() => api.setObligations(quote.id, body), t('Obligations enregistrées')).then((q) => q && state.setValue(toForm(q.obligations)))
+    void run(() => api.setObligations(quote.id, body), t('Obligations enregistrées')).then((q) => {
+      if (!q) return
+      state.setValue(toForm(q.obligations))
+      sides.setValue(toSides(q.obligations))
+    })
   }
+  const setSide = (i: number, patch: Partial<SideRow>) => sides.setValue(sides.value.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const sum = (k: 'gutter' | 'downspout') => sides.value.reduce((n, r) => n + (Number(r[k]) || 0), 0)
 
   return (
     <BuilderSection id="obligations" title={`${t('Obligations')} · ${t(FORM_TITLE[form])}`}>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {fields.map((f) => (
           <Field key={f.key} label={t(f.label)} className={cn(f.wide && 'col-span-2 md:col-span-4')}>
-            {f.kind === 'bool' ? (
+            {/* With lengths per side, the totals are their sums (shown, not typed). */}
+            {bySide && (f.key === 'gutter_length_ft' || f.key === 'downspout_length_ft') ? (
+              <p className="h-10 flex items-center text-sm tnum text-ink-secondary" title={t('Somme des côtés')}>
+                {sum(f.key === 'gutter_length_ft' ? 'gutter' : 'downspout')} {t('pi')} · {t('somme des côtés')}
+              </p>
+            ) : f.kind === 'bool' ? (
               <label className="h-10 inline-flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={!!v[f.key]} onChange={(e) => state.setValue({ ...v, [f.key]: e.target.checked })} className="accent-[var(--color-primary)]" />
                 {t('Oui')}
@@ -315,8 +351,52 @@ export function ApiObligationsSection({ s }: { s: S }) {
           </Field>
         ))}
       </div>
+      {form === 'gutter' && (
+        <div className="mt-4">
+          <p className="label-caps mb-1.5">{t('Longueurs par côté')}</p>
+          {sides.value.length > 0 && (
+            <div className="rounded-lg border border-hairline divide-y divide-hairline mb-2">
+              {sides.value.map((r, i) => (
+                <div key={i} className="grid grid-cols-2 sm:grid-cols-[9rem_minmax(0,1fr)_7rem_7rem_auto] gap-2 p-2 items-end">
+                  <Field label={t('Côté')}>
+                    <Dropdown className="form-input" value={r.side} onChange={(e) => setSide(i, { side: e.target.value as SideRow['side'] })}>
+                      {SIDES.map(([val, label]) => (
+                        <option key={val} value={val}>
+                          {t(label)}
+                        </option>
+                      ))}
+                    </Dropdown>
+                  </Field>
+                  <Field label={t('Précision')}>
+                    <input className="form-input" value={r.label} maxLength={60} placeholder={r.side === 'other' ? t('ex. Garage') : ''} onChange={(e) => setSide(i, { label: e.target.value })} />
+                  </Field>
+                  <Field label={t('Gouttières (pi)')}>
+                    <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="numeric" pattern="[0-9]*" value={r.gutter} onChange={(e) => setSide(i, { gutter: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+                  </Field>
+                  <Field label={t('Descentes (pi)')}>
+                    <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="numeric" pattern="[0-9]*" value={r.downspout} onChange={(e) => setSide(i, { downspout: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+                  </Field>
+                  <button type="button" className="btn btn-sm btn-ghost text-ink-mute h-10" aria-label={t('Retirer ce côté')} onClick={() => sides.setValue(sides.value.filter((_, j) => j !== i))}>
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn btn-xs btn-secondary"
+            disabled={sides.value.length >= 20}
+            onClick={() => sides.setValue([...sides.value, { side: (SIDES[sides.value.length]?.[0] ?? 'other') as SideRow['side'], label: '', gutter: '', downspout: '' }])}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {t('Ajouter un côté')}
+          </button>
+          {!sides.value.length && <span className="ml-2 text-2xs text-ink-mute">{t('Facultatif : les totaux deviennent la somme des côtés.')}</span>}
+        </div>
+      )}
       {error && <p className="text-xs font-semibold text-tone-critical-ink pt-2">{error}</p>}
-      <SaveBar dirty={state.dirty} busy={s.pending > 0} onSave={save} onReset={() => { setError(null); state.reset() }} />
+      <SaveBar dirty={state.dirty || sides.dirty} busy={s.pending > 0} onSave={save} onReset={() => { setError(null); state.reset(); sides.reset() }} />
     </BuilderSection>
   )
 }
@@ -919,6 +999,7 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
           <Line label={t('Prix de base')} value={money(toNum(quote.base_price))} />
           {included > 0 && <Line label={t('Ajouts inclus')} value={money(included)} />}
           {toNum(quote.discount_amount) > 0 && <Line label={t('Escompte')} value={`−${money(toNum(quote.discount_amount))}`} />}
+          {toNum(quote.caa_discount_amount) > 0 && <Line label={t('Rabais CAA-Québec')} value={`−${money(toNum(quote.caa_discount_amount))}`} />}
           <Line label={t('Sous-total')} value={money(toNum(quote.totals.subtotal))} strong />
           <Line label={`${t('TPS')} (${pct(toNum(quote.gst_rate), 2)})`} value={money(toNum(quote.totals.gst))} />
           <Line label={`${t('TVQ')} (${pct(toNum(quote.qst_rate), 3)})`} value={money(toNum(quote.totals.qst))} />

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Ban, Check, CircleDollarSign, Clock, Mail, MessageSquare, PenLine, Workflow } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge, Field } from '../../components/ui'
@@ -13,6 +13,11 @@ import { cn, money } from '../../lib/utils'
 import { ActualProfit } from './CoutantsSection'
 import type { Builder } from './useQuoteBuilder'
 import { NumberInput } from '../../components/number-input'
+import { API_MODE } from '../../api/config'
+import * as api from '../../api/endpoints'
+import { STATUS_FR } from '../../api/mappers'
+import type { QuoteStatus } from '../../api/types'
+import type { StatusChange } from '../../data/store'
 import { Dropdown } from '../../components/dropdown'
 
 const DAY = 864e5
@@ -23,9 +28,42 @@ const fmtDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { da
 
 const METHODS = ['Virement Interac', 'Chèque', 'Carte de crédit', 'Comptant', 'Financement']
 
+/**
+ * API mode: the quote's status changes, read from its server history (GET /quotes/:id/history, rows whose `status`
+ * changed). Reloaded when the quote changes (`version`).
+ */
+function useServerStatusLog(quoteId: string, version: string | undefined): StatusChange[] | undefined {
+  const [log, setLog] = useState<StatusChange[]>()
+  useEffect(() => {
+    if (!API_MODE || !version) return
+    let live = true
+    api.quoteHistory(quoteId).then(
+      (r) => {
+        if (!live) return
+        const label = (v: unknown) => (typeof v === 'string' ? (STATUS_FR[v as QuoteStatus] ?? v) : '')
+        const rows = r.items
+          .filter((e) => e.record_id === quoteId)
+          .flatMap((e) => {
+            const c = e.changes?.find((x) => x.field === 'status')
+            return c ? [{ status: label(c.new), from: label(c.old), at: e.occurred_at, by: e.actor_name ?? undefined }] : []
+          })
+        // Oldest first, like the demo log.
+        setLog(rows.sort((x, y) => x.at.localeCompare(y.at)))
+      },
+      () => live && setLog([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [quoteId, version])
+  return log
+}
+
 /** Status, signature record and status history (PDF items 5 and 6 — office side). */
-function Decision({ b, onStatusChange }: { b: Builder; onStatusChange?: () => void }) {
+function Decision({ b, onStatusChange, version }: { b: Builder; onStatusChange?: () => void; version?: string }) {
   const q = b.quote as QuoteStatusRecord
+  const serverLog = useServerStatusLog(q.id, API_MODE ? version : undefined)
+  const statusLog = API_MODE ? serverLog : q.statusLog
   return (
     <div className="rounded-xl border border-hairline p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -39,7 +77,9 @@ function Decision({ b, onStatusChange }: { b: Builder; onStatusChange?: () => vo
         <div className="rounded-lg bg-tone-good-soft text-tone-good-ink px-3 py-2 text-xs space-y-0.5">
           <p className="font-semibold">{t('Signée par {name}', { name: q.signature.name })}</p>
           <p className="tnum">
-            {t('{when} · {device} · IP {ip}', { when: fmtDateTime(q.signature.at), device: q.signature.device === 'tablet' ? t('sur la tablette') : t('dans le portail'), ip: q.signature.ip })}
+            {q.signature.ip
+              ? t('{when} · {device} · IP {ip}', { when: fmtDateTime(q.signature.at), device: q.signature.device === 'tablet' ? t('sur la tablette') : t('dans le portail'), ip: q.signature.ip })
+              : t('{when} · {device}', { when: fmtDateTime(q.signature.at), device: q.signature.device === 'tablet' ? t('sur la tablette') : t('dans le portail') })}
           </p>
           {q.cancellation && <p className="font-semibold text-tone-critical-ink">{t('Résolution demandée le {date} (art. 58 LPC)', { date: fmtDateTime(q.cancellation.at) })}</p>}
         </div>
@@ -59,11 +99,11 @@ function Decision({ b, onStatusChange }: { b: Builder; onStatusChange?: () => vo
           {q.refusalComment && <p>{q.refusalComment}</p>}
         </div>
       )}
-      {q.statusLog && q.statusLog.length > 0 && (
+      {statusLog && statusLog.length > 0 && (
         <div>
           <p className="label-caps mb-1">{t('Historique')}</p>
           <ol className="space-y-1 text-xs text-ink-secondary">
-            {[...q.statusLog].reverse().map((c, i) => (
+            {[...statusLog].reverse().map((c, i) => (
               <li key={i} className="flex flex-wrap gap-x-2">
                 <span className="tnum text-ink-mute">{fmtDateTime(c.at)}</span>
                 <span>
@@ -234,11 +274,11 @@ export function Payments({ b, bare }: { b: Builder; bare?: boolean }) {
  * payments out (the API quote screen opens them in a dialog from « Enregistrer un paiement »); `followUps` replaces the
  * follow-up card (API mode: ApiFollowUpsCard). `onStatusChange` runs after a status change (API mode: reload the quote).
  */
-export function SuiviSection({ b, payments = true, followUps, onStatusChange }: { b: Builder; payments?: boolean; followUps?: ReactNode; onStatusChange?: () => void }) {
+export function SuiviSection({ b, payments = true, followUps, onStatusChange, version }: { b: Builder; payments?: boolean; followUps?: ReactNode; onStatusChange?: () => void; version?: string }) {
   return (
     <BuilderSection id="suivi" title={payments ? t('Suivi et paiements') : t('Suivi')}>
       <div className="grid lg:grid-cols-2 gap-4 [&>*]:min-w-0">
-        <Decision b={b} onStatusChange={onStatusChange} />
+        <Decision b={b} onStatusChange={onStatusChange} version={version} />
         {followUps ?? <FollowUps b={b} />}
         {payments && (
           <div className="lg:col-span-2">

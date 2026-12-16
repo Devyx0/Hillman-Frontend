@@ -22,7 +22,10 @@ import { PANEL_HEIGHT } from '../lib/panel'
 /** A message plus its delivery state (outgoing texts and emails can fail). */
 export type ChatMessage = Message & {
   /** `sending` while the provider has not confirmed; `sent` when it accepted but has not reported delivery; `failed` when it refused. */
-  state?: 'sending' | 'sent' | 'failed'
+  state?: 'sending' | 'sent' | 'failed' | 'scheduled'
+  /** state scheduled: when it goes out (already formatted), and how to cancel it. */
+  scheduledLabel?: string
+  cancel?: () => void
   /** Provider error shown under a failed message (French, translated at display). */
   error?: string
   /** A sent e-mail read from its stored HTML (API mode): shown as an e-mail card instead of plain text. */
@@ -81,6 +84,18 @@ export const QUICK_REPLIES = [
 
 /** Delivery line under an outgoing message: sending / sent / failed + retry / delivered. */
 function DeliveryState({ m, onRetry }: { m: ChatMessage; onRetry?: (m: ChatMessage) => void }) {
+  if (m.state === 'scheduled')
+    return (
+      <span className="inline-flex items-center gap-1.5 text-tone-info-ink font-semibold">
+        <Clock className="w-3 h-3" />
+        {t('Programmé · {when}', { when: m.scheduledLabel ?? '' })}
+        {m.cancel && (
+          <button onClick={m.cancel} className="font-normal underline underline-offset-2 hover:no-underline">
+            {t('Annuler')}
+          </button>
+        )}
+      </span>
+    )
   if (m.state === 'sending')
     return (
       <span className="inline-flex items-center gap-1">

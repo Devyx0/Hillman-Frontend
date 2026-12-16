@@ -4,8 +4,8 @@
  * a clause checked (scope_item_id), a cost item with its default quantity (cost_item_id + quantity, empty = entered
  * on the quote) or an add-on (addon_preset_id + is_included). POST /companies/:id/quote-templates,
  * PATCH /quote-templates/:id (items replaces every line), POST …/duplicate, DELETE (admin).
- *
- * No API yet, kept as in mock mode (in memory, this device only): the default warranties and notes of a template.
+ * A template also carries default notes (notes_html) and a warranty note, copied into the quote when it is applied
+ * and the quote's own fields are still empty.
  */
 import { useMemo, useState } from 'react'
 import { Copy, Eye, LayoutTemplate, Pencil, Plus, Search, Trash2 } from 'lucide-react'
@@ -24,6 +24,7 @@ import { ClauseText } from '../CatalogueTabs'
 import { Toggle } from '../settings/shared'
 import { QTY_RE, bySort, cleanDecimal, decimalText, useCatalogueApi, type CatalogueApi } from './shared'
 import { InactiveBadge, Spinner } from './ui'
+import { htmlToText, textToHtml } from '../../quote-builder/api/useApiQuote'
 
 type Line = Omit<CatalogueTemplateItem, 'template_id'>
 interface Tpl {
@@ -31,11 +32,11 @@ interface Tpl {
   name: string
   work_type_id: Uuid | null
   is_active: boolean
+  notes_html?: string | null
+  warranty_note?: string | null
   items: Line[]
 }
 
-/** Default warranties (group id → option id) and notes of a template: no API yet, kept for the session. */
-const TEMPLATE_LOCAL = new Map<string, { warranties: Record<string, string>; notes: string }>()
 /** The server accepts at most 500 lines per template. */
 const MAX_LINES = 500
 
@@ -83,13 +84,11 @@ export function ApiTemplatesTab() {
       copy = await api.duplicateQuoteTemplate(tpl.id)
     }, t('Modèle dupliqué'))
     if (!ok || !copy) return
-    const local = TEMPLATE_LOCAL.get(tpl.id)
-    if (local) TEMPLATE_LOCAL.set(copy.id, structuredClone(local))
     setEditing(copy)
   }
   const remove = async (tpl: Tpl) => {
     if (!(await confirmAction({ title: t('Supprimer le modèle « {name} »?', { name: tpl.name }), body: t('Les soumissions déjà créées avec ce modèle ne changent pas. Cette action est définitive.'), confirmLabel: t('Supprimer'), danger: true }))) return
-    if (await run(() => api.deleteQuoteTemplate(tpl.id), t('Modèle supprimé'))) TEMPLATE_LOCAL.delete(tpl.id)
+    await run(() => api.deleteQuoteTemplate(tpl.id), t('Modèle supprimé'))
   }
 
   return (
@@ -182,15 +181,14 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
   const { slug, uuid, cat, workTypes, showCosts, refresh } = useCatalogueApi()
   const index = useIndex(cat)
   const isNew = !initial.id
-  const local = TEMPLATE_LOCAL.get(initial.id)
   const [name, setName] = useState(initial.name)
   const [workTypeId, setWorkTypeId] = useState(initial.work_type_id ?? '')
   const [active, setActive] = useState(initial.is_active)
   const [checked, setChecked] = useState<Set<string>>(() => new Set(initial.items.flatMap((i) => (i.scope_item_id ? [i.scope_item_id] : []))))
   const [costs, setCosts] = useState<{ id: string; qty: string }[]>(() => initial.items.flatMap((i) => (i.cost_item_id ? [{ id: i.cost_item_id, qty: decimalText(i.quantity) }] : [])))
   const [addons, setAddons] = useState<{ id: string; included: boolean }[]>(() => initial.items.flatMap((i) => (i.addon_preset_id ? [{ id: i.addon_preset_id, included: i.is_included }] : [])))
-  const [warranties, setWarranties] = useState<Record<string, string>>(() => ({ ...(local?.warranties ?? {}) }))
-  const [notes, setNotes] = useState(local?.notes ?? '')
+  const [warrantyNote, setWarrantyNote] = useState(initial.warranty_note ?? '')
+  const [notes, setNotes] = useState(() => htmlToText(initial.notes_html ?? null))
   const [query, setQuery] = useState('')
   const [addItem, setAddItem] = useState('')
   const [error, setError] = useState('')
@@ -238,9 +236,9 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
     setError('')
     setSaving(true)
     try {
-      const body = { name: n, work_type_id: workTypeId || null, is_active: active, items: lines }
-      const saved = isNew ? await api.createQuoteTemplate(uuid, body) : await api.updateQuoteTemplate(initial.id, body)
-      TEMPLATE_LOCAL.set(saved.id, { warranties, notes: notes.trim() })
+      const body = { name: n, work_type_id: workTypeId || null, is_active: active, items: lines, notes_html: notes.trim() ? textToHtml(notes.trim()) : null, warranty_note: warrantyNote.trim() || null }
+      if (isNew) await api.createQuoteTemplate(uuid, body)
+      else await api.updateQuoteTemplate(initial.id, body)
       toast(t('Modèle enregistré'))
       await refresh()
       onClose()
@@ -258,7 +256,6 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
     }))
     .filter((g) => g.options.length > 0)
   const addonRows = bySort(cat.addon_presets).filter((a) => a.is_active || addons.some((x) => x.id === a.id))
-  const warrantyGroups = bySort(cat.warranty_groups).filter((g) => g.is_active)
 
   return (
     <Drawer open onClose={onClose} width="max-w-3xl" title={readOnly ? initial.name : isNew ? t('Nouveau modèle de soumission') : t('Modifier le modèle')}>
@@ -459,44 +456,13 @@ function TemplateEditor({ initial, readOnly, onClose }: { initial: Tpl; readOnly
           )}
         </section>
 
-        <section>
-          <h4 className="text-sm font-semibold text-ink mb-2">{t('Garanties par défaut')}</h4>
-          <div className="space-y-3">
-            {warrantyGroups.map((g) => (
-              <div key={g.id}>
-                <p className="label-caps mb-1">{g.name}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {bySort(g.options)
-                    .filter((o) => o.is_active)
-                    .map((o) => {
-                      const on = warranties[g.id] === o.id
-                      return (
-                        <button
-                          type="button"
-                          key={o.id}
-                          aria-pressed={on}
-                          onClick={() => {
-                            const w = { ...warranties }
-                            if (on) delete w[g.id]
-                            else w[g.id] = o.id
-                            setWarranties(w)
-                          }}
-                          className={cn('px-2.5 py-1 rounded-md text-xs font-medium border', on ? 'bg-primary-wash border-primary text-primary-press' : 'border-hairline text-ink-secondary hover:border-hairline-strong')}
-                        >
-                          {o.label}
-                        </button>
-                      )
-                    })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
+        <Field label={t('Note sur les garanties par défaut')}>
+          <textarea rows={2} maxLength={5000} className="form-input h-auto py-2 text-sm" value={warrantyNote} onChange={(e) => setWarrantyNote(e.target.value)} />
+        </Field>
         <Field label={t('Notes par défaut (imprimées sur la soumission)')}>
           <textarea rows={3} className="form-input h-auto py-2 text-sm" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        <p className="text-2xs text-ink-mute -mt-4">{t('Les garanties et les notes par défaut restent sur cet appareil pour l’instant : elles ne sont pas encore enregistrées sur le serveur.')}</p>
+        <p className="text-2xs text-ink-mute -mt-4">{t('Copiées dans la soumission quand le modèle est appliqué, si ses champs sont encore vides.')}</p>
 
         {error && <Notice tone="critical">{error}</Notice>}
       </fieldset>

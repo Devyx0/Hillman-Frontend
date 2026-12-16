@@ -5,7 +5,7 @@
  * token too.
  */
 import * as api from '../api/endpoints'
-import type { PortalQuoteResponse } from '../api/endpoints'
+import type { CancelReason, PortalAttachment, PortalCancellation, PortalQuoteResponse } from '../api/endpoints'
 import type { ApiClient, ApiCompanySettings, ApiQuote } from '../api/types'
 import { formatPhone, refusalApi } from '../api/mappers'
 import { COMPANIES, REPS, type CompanyId } from './mock'
@@ -18,6 +18,13 @@ export interface PublicPortal {
   no: string
   detail: ApiQuote
   settings: ApiCompanySettings | null
+  extras: PortalExtras
+}
+/** What the client page shows besides the quote: files shared with the client, and the cancellation window. */
+export interface PortalExtras {
+  attachments: PortalAttachment[]
+  /** null: not signed (or the staff preview, which has no link). */
+  cancellation: PortalCancellation | null
 }
 
 /** Settings of the company behind each link loaded on this page (usePortalCompany reads them without signing in). */
@@ -55,7 +62,12 @@ function apply(r: PortalQuoteResponse): PublicPortal {
     if (r.signature.url) saveSignatureImage(r.quote.id, r.signature.url)
     updateQuote(r.quote.id, { signature: { name: r.signature.name, at: r.signature.at, ip: '', device: 'portal' } })
   }
-  return { no: r.quote.display_number, detail: r.quote, settings: c ? PUBLIC_SETTINGS.get(c.id) ?? null : null }
+  return {
+    no: r.quote.display_number,
+    detail: r.quote,
+    settings: c ? PUBLIC_SETTINGS.get(c.id) ?? null : null,
+    extras: { attachments: r.attachments ?? [], cancellation: r.cancellation ?? null },
+  }
 }
 
 /** Links already counted as opened on this page (a reload after an action is not a new open). */
@@ -68,12 +80,9 @@ export async function loadPublicQuote(token: string) {
   return r
 }
 
-/** The client picks one protection plan (or none): the plan picked goes in, the one picked before comes out. */
-export async function publicPickPlan(token: string, pick: string | null, previous: string | null) {
-  let r: PortalQuoteResponse | undefined
-  if (previous && previous !== pick) r = await api.portalSetAddon(token, previous, false)
-  if (pick) r = await api.portalSetAddon(token, pick, true)
-  return r ? apply(r) : undefined
+/** The client includes or leaves out one add-on (protection plan or optional work): the server's new totals come back. */
+export async function publicSetAddon(token: string, addonId: string, included: boolean) {
+  return apply(await api.portalSetAddon(token, addonId, included))
 }
 
 export async function publicAccept(token: string, name: string, signaturePng: string, consentText: string) {
@@ -82,6 +91,14 @@ export async function publicAccept(token: string, name: string, signaturePng: st
 
 export async function publicRefuse(token: string, reason: string, comment?: string) {
   return apply(await api.portalRefuse(token, { reason: refusalApi(reason), comment: comment?.trim() || null }))
+}
+
+/** The client's message to the team (« Texto » on the page). */
+export const publicMessage = (token: string, body: string) => api.portalMessage(token, body.trim())
+
+/** The client asks to cancel within the 10 days: the office is told and calls back (the status does not change). */
+export async function publicCancel(token: string, reason: CancelReason, comment?: string) {
+  return apply(await api.portalCancel(token, { reason, comment: comment?.trim() || null }))
 }
 
 /** Opens the PDF last sent to the client (short-lived signed link) in a new tab. */

@@ -33,7 +33,7 @@ export interface ClientInput {
   postal?: string
   /** French type: Résidentiel, Commercial, Entrepreneur. */
   type?: string
-  /** No API yet: kept on the cached record only. */
+  /** Saved on the client (language for messages and PDF; source by name, a lead source). */
   language?: 'fr' | 'en'
   source?: string
 }
@@ -51,6 +51,8 @@ function clientFields(c: Partial<ClientInput>): ClientFields {
   if (c.city !== undefined) f.city = nz(c.city)
   if (c.postal !== undefined) f.postal_code = nz(c.postal?.toUpperCase())
   if (c.type !== undefined) f.client_type = clientTypeApi(c.type)
+  if (c.language !== undefined) f.language = c.language
+  if (c.source !== undefined) f.source_id = c.source ? (sourceByName(c.source)?.id ?? null) : null
   return f
 }
 
@@ -80,11 +82,6 @@ export async function createClient(
     throw e
   }
   let client = cacheClient(created)
-  // Language and source have no API yet: kept on this device for the session.
-  if (input.language || input.source) {
-    Object.assign(client, { ...(input.language ? { language: input.language } : {}), ...(input.source ? { source: input.source } : {}) })
-    commit()
-  }
   if (!opts.smsConsent) return { client }
   // The client exists at this point: a failed consent is reported, not thrown.
   try {

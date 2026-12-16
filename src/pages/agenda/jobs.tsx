@@ -43,7 +43,7 @@ import { API_MODE } from '../../api/config'
 import { useRemoteList } from '../../data/remote-list'
 import { companyUuid } from '../../data/api-sync'
 import { errorMessage } from '../../api/http'
-import { cancelAppointment, ensureQuoteWorkDays, quoteWorkDaysPending, saveAbsence, saveWorkDays } from '../../data/agenda-api'
+import { absenceConflicts, cancelAppointment, conflictLabel, ensureQuoteWorkDays, quoteWorkDaysPending, saveAbsence, saveWorkDays } from '../../data/agenda-api'
 import * as api from '../../api/endpoints'
 import type { ApiQuote, QuotePhoto as ApiPhoto } from '../../api/types'
 import type { QuotePhoto, Shape } from '../../data/quote-builder'
@@ -372,7 +372,27 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
 
   const day = start ? dayFromIso(start) : TODAY_INDEX
   const len = partial ? 1 : days
-  const affected = APPOINTMENTS.filter((a) => chosen.includes(a.repId) && a.type !== 'Non dispo' && a.day >= day && a.day < day + len && (!partial || (a.start < fromHhmm(to) && a.end > fromHhmm(from))))
+  const affected = API_MODE ? [] : APPOINTMENTS.filter((a) => chosen.includes(a.repId) && a.type !== 'Non dispo' && a.day >= day && a.day < day + len && (!partial || (a.start < fromHhmm(to) && a.end > fromHhmm(from))))
+  // #35 with the server: the clash check runs on the server over the whole absence, whatever weeks are loaded.
+  const checkKey = JSON.stringify([chosen, day, len, partial && from, partial && to, editing?.id])
+  const [clashes, setClashes] = useState<{ key: string; list: { repId: string; day: number; when: string; what: string | null }[] } | null>(null)
+  useEffect(() => {
+    if (!API_MODE || !chosen.length || !start || (partial && fromHhmm(to) <= fromHhmm(from))) return
+    let live = true
+    const timer = setTimeout(() => {
+      absenceConflicts({ repIds: chosen, day, days: len, start: partial ? fromHhmm(from) : undefined, end: partial ? fromHhmm(to) : undefined, editingId: editing?.id }).then(
+        (list) => live && setClashes({ key: checkKey, list: list.map(({ repId, conflict }) => ({ repId, ...conflictLabel(conflict) })) }),
+        () => live && setClashes({ key: checkKey, list: [] }),
+      )
+    }, 350)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+    // checkKey sums up every input of the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey])
+  const serverClashes = API_MODE && clashes?.key === checkKey ? clashes.list : []
 
   const [busy, setBusy] = useState(false)
   const save = async () => {
@@ -483,6 +503,19 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
           <input className="form-input" value={note} disabled={!canEdit} onChange={(e) => setNote(e.target.value)} placeholder={t('Facultatif')} />
         </Field>
         <Notice tone="info">{t('Affiché comme « Non dispo » dans le calendrier : aucune réservation possible sans avertissement.')}</Notice>
+        {serverClashes.length > 0 && (
+          <Notice>
+            {t('{n} rendez-vous déjà prévus pendant cette absence — à déplacer :', { n: serverClashes.length })}
+            <ul className="list-disc pl-4 mt-1">
+              {serverClashes.map((c, i) => (
+                <li key={i}>
+                  {shortDay(c.day)} {c.when} · {c.what ?? t('Occupé')}
+                  {chosen.length > 1 && <> · {repById(c.repId)?.name ?? ''}</>}
+                </li>
+              ))}
+            </ul>
+          </Notice>
+        )}
         {affected.length > 0 && (
           <Notice>
             {t('{n} rendez-vous déjà prévus pendant cette absence — à déplacer :', { n: affected.length })}

@@ -2,7 +2,7 @@
  * Agenda appointment drawers: details (edit / move / cancel) and the booking form
  * (create or edit, pre-filled from a quote with `?nouveau=<quote>`).
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ban, Bell, BellOff, CalendarClock, CalendarPlus, Clock, FilePenLine, Info, MapPin, Navigation, Pencil, Phone, Sparkles, UserRound } from 'lucide-react'
 import { MessageButton, type MessageCtx, smsContact } from '../../components/messaging'
@@ -20,7 +20,8 @@ import { inLang, locale, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
 import { useRemoteList } from '../../data/remote-list'
 import { leadById } from '../../data/leads'
-import { API_VISIT_TYPES, ScheduleConflictError, cancelAppointment, conflictLabel, saveVisit } from '../../data/agenda-api'
+import { API_VISIT_TYPES, ScheduleConflictError, appointmentReminderSteps, cancelAppointment, conflictLabel, saveVisit } from '../../data/agenda-api'
+import type { ApiFollowUpStep, ClientNotification } from '../../api/types'
 import { errorMessage } from '../../api/http'
 import { APPOINTMENTS } from '../../data/mock'
 
@@ -64,21 +65,40 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
     date: inLang(clientLang(client), () => t('{date} à {time}', { date: dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(a.start) })),
   }
   const cancel = async () => {
+    const where = t('{city} · {day} à {time}.', { city: a.city || t(a.title), day: longDay(a.day), time: formatHour(a.start) })
+    // With the server, the client (else the lead) can be texted in their thread; the box is read after the dialog.
+    const canNotify = API_MODE && !!(a.clientId || a.leadId)
+    let notify = canNotify
     const ok = await confirmAction({
       title: t('Annuler ce rendez-vous?'),
-      body: t('{city} · {day} à {time}. Le client sera avisé par texto.', { city: a.city || t(a.title), day: longDay(a.day), time: formatHour(a.start) }),
+      body: canNotify ? (
+        <>
+          <span className="block">{where}</span>
+          <label className="mt-3 flex items-center gap-2 text-sm text-ink-secondary">
+            <input type="checkbox" defaultChecked onChange={(e) => (notify = e.target.checked)} className="accent-[var(--color-primary)]" />
+            {t('Aviser le client par texto')}
+          </label>
+        </>
+      ) : API_MODE ? (
+        where
+      ) : (
+        `${where} ${t('Le client sera avisé par texto.')}`
+      ),
       confirmLabel: t('Annuler le rendez-vous'),
       danger: true,
     })
     if (!ok) return
+    let sent: ClientNotification | undefined
     if (API_MODE) {
       try {
-        await cancelAppointment(a.id)
+        sent = await cancelAppointment(a.id, notify ? {} : undefined)
       } catch (e) {
         return toast(errorMessage(e))
       }
     } else removeAppointment(a.id)
-    toast(t('Rendez-vous annulé'))
+    if (!sent) toast(t('Rendez-vous annulé'))
+    else if (sent.status === 'sent' || sent.status === 'scheduled') toast(t('Rendez-vous annulé · client avisé par texto'))
+    else toast(t('Rendez-vous annulé · texto non envoyé : {why}', { why: sent.status === 'not_sent' ? sent.reason : (sent.failure_reason ?? t('échec de l’envoi')) }))
     onClose()
   }
   const reminderOn = a.reminder !== false
@@ -164,10 +184,14 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
             <span className="text-sm font-semibold tnum">{money(quote.amount, false)}</span>
           </Link>
         )}
-        <p className={cn('text-xs flex items-center gap-1.5', reminderOn ? 'text-tone-good-ink' : 'text-ink-mute')}>
-          {reminderOn ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-          {reminderOn ? t('Rappel envoyé au client la veille (texto + courriel)') : t('Aucun rappel automatique')}
-        </p>
+        {API_MODE ? (
+          <ApiReminderLine a={a} linked={!!(a.clientId || a.leadId)} />
+        ) : (
+          <p className={cn('text-xs flex items-center gap-1.5', reminderOn ? 'text-tone-good-ink' : 'text-ink-mute')}>
+            {reminderOn ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+            {reminderOn ? t('Rappel envoyé au client la veille (texto + courriel)') : t('Aucun rappel automatique')}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           <MessageButton kind="reminder" ctx={ctx} label={t('Rappel')} />
           <MessageButton kind="sms" ctx={ctx} label={t('Texto')} />
@@ -496,5 +520,43 @@ export function AppointmentForm({
         </button>
       </div>
     </Drawer>
+  )
+}
+
+const reminderWhen = (s: ApiFollowUpStep) => {
+  const day = s.offset_days === 0 ? t('le jour même') : s.offset_days === -1 ? t('la veille') : t('{n} jours avant', { n: -s.offset_days })
+  const [h, m] = s.send_time.split(':').map(Number)
+  return t('{channel} {day} à {time}', { channel: s.channel === 'sms' ? t('texto') : t('courriel'), day, time: formatHour(h + (m || 0) / 60) })
+}
+
+/**
+ * #31 with the server: the reminders the follow-up job will really send for this appointment, from the company's
+ * appointment steps (Paramètres › Suivis automatiques). Nothing is sent to an appointment with no client or lead.
+ */
+function ApiReminderLine({ a, linked }: { a: CalEvent; linked: boolean }) {
+  const company = a.companyId
+  const [loaded, setLoaded] = useState<{ company: string | undefined; steps: ApiFollowUpStep[] | null } | null>(null)
+  useEffect(() => {
+    const p = linked ? appointmentReminderSteps(company) : undefined
+    if (!p) return
+    let live = true
+    p.then(
+      (steps) => live && setLoaded({ company, steps }),
+      () => live && setLoaded({ company, steps: null }),
+    )
+    return () => {
+      live = false
+    }
+  }, [company, linked])
+  const done = a.status === 'cancelled' || a.status === 'completed'
+  if (!linked || done) return <p className="text-xs flex items-center gap-1.5 text-ink-mute"><BellOff className="w-3.5 h-3.5" />{t('Aucun rappel automatique')}</p>
+  const steps = loaded && loaded.company === company ? loaded.steps : undefined
+  if (steps === undefined || steps === null) return null // loading, or the steps can't be read: say nothing
+  const on = steps.length > 0
+  return (
+    <p className={cn('text-xs flex items-center gap-1.5', on ? 'text-tone-good-ink' : 'text-ink-mute')}>
+      {on ? <Bell className="w-3.5 h-3.5 shrink-0" /> : <BellOff className="w-3.5 h-3.5 shrink-0" />}
+      {on ? t('Rappel au client : {when}', { when: steps.map(reminderWhen).join(', ') }) : t('Aucun rappel automatique')}
+    </p>
   )
 }

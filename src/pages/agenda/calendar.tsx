@@ -91,7 +91,7 @@ export function calendarEvents(repIds: string[]): CalEvent[] {
     })),
   )
   const busy: CalEvent[] = repIds.flatMap((id) =>
-    busyBlocksFor(id).map((b) => ({ id: `busy-${b.id}`, repId: id, day: b.day, start: b.start, end: b.end, title: 'Occupé', city: '', type: 'Non dispo', kind: 'busy' as const, label: t('Occupé · {p}', { p: PROVIDER_LABEL[calendarLink(id)!.provider] }) })),
+    busyBlocksFor(id).map((b) => ({ id: `busy-${b.id}`, repId: id, day: b.day, start: b.start, end: b.end, title: 'Occupé', city: '', type: 'Non dispo', kind: 'busy' as const, label: t('Occupé · {p}', { p: t(PROVIDER_LABEL[b.provider ?? calendarLink(id)?.provider ?? 'google']) }) })),
   )
   return [...appts, ...absences, ...busy]
 }

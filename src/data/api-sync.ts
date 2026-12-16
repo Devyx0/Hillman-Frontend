@@ -99,7 +99,7 @@ const fullNameOf = (first: string | null, last: string | null) => `${first ?? ''
 let bulk: { clients: Map<string, Client>; leads: Map<string, Lead> } | null = null
 
 export function mapClient(c: ApiClient): Client {
-  // Fields with no API yet (language, source, tags) stay as set on this device.
+  // Tags have no API yet: they stay as set on this device. Language and source come from the server.
   const prev = bulk ? bulk.clients.get(c.id) : findIndexed(CLIENTS, 'id', (x) => x.id, c.id)
   return {
     id: c.id,
@@ -115,14 +115,14 @@ export function mapClient(c: ApiClient): Client {
     postal: c.postal_code ?? '',
     since: (c.created_at ?? '').slice(0, 4),
     tags: prev?.tags ?? [],
-    source: prev?.source ?? '',
+    source: (c.source_id !== undefined ? sourceById(c.source_id)?.name : prev?.source) ?? '',
     lifetime: toNum(c.lifetime_value),
     quotes: c.quotes_count,
     lastActivity: localDate(c.last_activity_at) || TODAY,
     createdAt: localDate(c.created_at) || undefined,
     consentSms: c.sms_consent,
     type: CLIENT_TYPE_FR[c.client_type] ?? 'Résidentiel',
-    language: prev?.language ?? 'fr',
+    language: c.language ?? prev?.language ?? 'fr',
     companyId: companySlug(c.company_id),
   }
 }
@@ -197,8 +197,11 @@ export function mapQuoteDetail(q: ApiQuote): QuoteRecord {
     variantLabel: q.variant_label ?? undefined,
     leadId: q.lead_id ?? undefined,
     legacy: !!q.is_migrated,
-    // The signature saved on the server (name and time); the image is kept by cacheQuote.
+    // The signature saved on the server (name and time); the image is kept by cacheQuote. The server keeps no IP.
     signature: q.signature ? { name: q.signature.name, at: q.signature.at, ip: '', device: q.signature.in_person ? 'tablet' : 'portal' } : prev?.signature,
+    // « Décision du client »: accepted at the office (phone or in person) and the refusal comment, from the server.
+    officeAcceptance: q.accepted_via === 'office' && q.accepted_at ? { at: q.accepted_at } : undefined,
+    refusalComment: q.refusal_comment ?? undefined,
   } as QuoteRecord
 }
 

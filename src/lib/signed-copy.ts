@@ -46,11 +46,29 @@ async function documentHtml(quoteId: string, token?: string): Promise<string> {
   return api.documentHtml(quoteId, { kind: 'client_quote', include_work_prices: false, include_costs: false })
 }
 
+/**
+ * The saved signature's image, read again from the server when the copy is made: its URL is a short-lived signed
+ * link, so the one kept from an earlier load may have expired. A signature just drawn on this device (data: URL) is
+ * used as is. Client's link: GET /portal/:token/quote (no open counted); staff: GET /quotes/:id.
+ */
+async function freshSignature(o: SignedCopyInput): Promise<string | undefined> {
+  if (o.image?.startsWith('data:')) return o.image
+  try {
+    const url = o.token ? (await api.portalQuote(o.token)).signature?.url : (await api.getQuote(o.quoteId)).signature?.url
+    return url ?? o.image
+  } catch {
+    return o.image
+  }
+}
+
 export interface SignedCopyInput { quoteId: string; no: string; token?: string; signer: string; signedAt: string; image?: string }
 
 /** The signed copy's HTML: the saved client PDF's document with the client's signature line filled in. */
 export async function signedCopyHtml(o: SignedCopyInput) {
-  const [html, image] = await Promise.all([documentHtml(o.quoteId, o.token), o.image ? asDataUrl(o.image) : undefined])
+  const [html, image] = await Promise.all([
+    documentHtml(o.quoteId, o.token),
+    freshSignature(o).then((src) => (src ? asDataUrl(src) : undefined)),
+  ])
   const date = new Date(o.signedAt).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })
   // Same lines as the template (« Signature du client », the signature, « Date : »), filled in: the drawn signature
   // and the signer's name, then the date the quote was signed on its own « Date : » line.

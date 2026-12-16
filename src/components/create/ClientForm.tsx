@@ -120,6 +120,8 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
       city: f.city.trim(),
       postal: f.postal.trim(),
       type: f.type,
+      language: f.language,
+      source: f.source,
     }
     if (onDeferred) {
       onDeferred(input, { force: dups.length > 0, smsConsent: f.consentSms })
@@ -129,7 +131,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
     setServerError(null)
     try {
       const { client, consentError } = await createClient(
-        { ...input, language: f.language, source: f.source },
+        input,
         company,
         // A duplicate already shown (locally or by the server) and confirmed with « Créer quand même ».
         { force: dups.length > 0, smsConsent: f.consentSms },
@@ -241,7 +243,6 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
             <input className="form-input uppercase" value={f.postal} onChange={(e) => set('postal', e.target.value)} placeholder="G1H 3K7" aria-invalid={tried && !!errors.postal} />
             {err(errors.postal)}
           </Field>
-          {/* No API stores a client's language or source yet: with the backend they stay on this device for the session. */}
           <fieldset className="sm:col-span-2 flex flex-col gap-1 min-w-0">
             <legend className="label-caps mb-1">{t('Langue de communication')}</legend>
             <div className="flex flex-wrap gap-2">

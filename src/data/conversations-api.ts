@@ -94,6 +94,20 @@ export function emailView(subject: string | null | undefined, body: string | nul
 
 const senderName = (m: ApiConversationMessage) => [m.sender_first_name, m.sender_last_name].filter(Boolean).join(' ')
 
+/** « demain 8 h 30 », « lun. 22 déc. 14 h 00 »: when a programmed text goes out. */
+export function scheduledLabel(iso: string) {
+  const d = new Date(iso)
+  const day = new Date(d)
+  day.setHours(0, 0, 0, 0)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const diff = Math.round((day.getTime() - today.getTime()) / 864e5)
+  const time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+  if (diff === 0) return t("aujourd'hui {time}", { time })
+  if (diff === 1) return t('demain {time}', { time })
+  return `${d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`
+}
+
 /** A message as the shared bubbles show it (components/record). */
 export function toChatMessage(m: ApiConversationMessage): ChatMessage {
   const out = m.direction === 'outbound'
@@ -110,7 +124,9 @@ export function toChatMessage(m: ApiConversationMessage): ChatMessage {
     by,
     text: m.channel === 'email' && m.subject ? `${m.subject}\n\n${body}` : body,
     // « Envoyé » until the provider reports delivery (status callback), « Livré » once it does.
-    state: m.status === 'scheduled' ? 'sending' : m.status === 'failed' || m.status === 'cancelled' ? 'failed' : out && m.status === 'sent' ? 'sent' : undefined,
+    // A text programmed for later (scheduled_for still ahead): « Programmé · when »; otherwise scheduled = being sent.
+    state: m.status === 'scheduled' && m.scheduled_for && Date.parse(m.scheduled_for) > Date.now() - 60_000 ? 'scheduled' : m.status === 'scheduled' ? 'sending' : m.status === 'failed' || m.status === 'cancelled' ? 'failed' : out && m.status === 'sent' ? 'sent' : undefined,
+    scheduledLabel: m.scheduled_for ? scheduledLabel(m.scheduled_for) : undefined,
     error: m.status === 'cancelled' ? (m.failure_reason ? `${t('Annulé')} · ${m.failure_reason}` : t('Annulé')) : (m.failure_reason ?? undefined),
   }
 }
@@ -156,8 +172,10 @@ export interface ThreadState {
   sending: boolean
   reload: () => void
   loadOlder: () => void
-  /** Sends an SMS (opens the thread first when needed). Throws on refusal: show sendError(e). */
-  send: (body: string) => Promise<ApiConversationMessage>
+  /** Sends an SMS (opens the thread first when needed), or programs it for `scheduledFor` (ISO). Throws on refusal: show sendError(e). */
+  send: (body: string, scheduledFor?: string) => Promise<ApiConversationMessage>
+  /** Cancels a programmed SMS that has not left yet. */
+  cancel: (messageId: string) => Promise<void>
 }
 
 /**
@@ -228,7 +246,7 @@ export function useThread(target: { id: Uuid } | { contact: ContactRef } | null)
   }, [conversation, cursor])
 
   const send = useCallback(
-    async (body: string) => {
+    async (body: string, scheduledFor?: string) => {
       if (!target) throw new Error('Aucun contact.')
       setSending(true)
       try {
@@ -238,7 +256,7 @@ export function useThread(target: { id: Uuid } | { contact: ContactRef } | null)
           conv = await api.openConversation(target.contact)
           setConversation(conv)
         }
-        const m = await api.sendConversationSms(conv.id, body)
+        const m = await api.sendConversationSms(conv.id, body, scheduledFor)
         setMessages((prev) => mergeMessages(prev, [m]))
         return m
       } finally {
@@ -249,7 +267,16 @@ export function useThread(target: { id: Uuid } | { contact: ContactRef } | null)
     [conversation, key],
   )
 
-  return { conversation, messages, hasOlder: !!cursor, loading: !ready && !error, error, sending, reload: () => void load(false), loadOlder: () => void loadOlder(), send }
+  const cancel = useCallback(
+    async (messageId: string) => {
+      if (!conversation) return
+      const m = await api.cancelScheduledSms(conversation.id, messageId)
+      setMessages((prev) => mergeMessages(prev, [m]))
+    },
+    [conversation],
+  )
+
+  return { conversation, messages, hasOlder: !!cursor, loading: !ready && !error, error, sending, reload: () => void load(false), loadOlder: () => void loadOlder(), send, cancel }
 }
 
 // ── Message templates (GET /companies/:id/message-templates) ─────────────────

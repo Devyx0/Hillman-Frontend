@@ -303,8 +303,10 @@ export default function Quotes() {
     { limit: 200 },
   )
   const openedNoReply: number | string = openedList.enabled ? (openedList.loading ? '…' : openedList.rows.length + (openedList.hasMore ? '+' : '')) : pending.filter((q) => q.views > 0).length
-  // API mode: only quotes whose margin the server sent (admin / coordination of their company).
-  const withCost = API_MODE ? scoped.filter((q) => q.marginPct != null) : scoped
+  // Demo only: with the server the list loads page by page and no server total gives the margin, so an average of
+  // the rows loaded so far would change as you scroll. The tile is left out in API mode.
+  const showMargin = costs && !API_MODE
+  const withCost = scoped
   const costAmount = withCost.reduce((n, q) => n + q.amount, 0)
   const avgMargin = costAmount ? ((costAmount - withCost.reduce((n, q) => n + q.cost, 0)) / costAmount) * 100 : 0
 
@@ -471,11 +473,11 @@ export default function Quotes() {
           </>
         }
       />
-      <div className={cn('grid gap-3 md:gap-4', costs ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
+      <div className={cn('grid gap-3 md:gap-4', showMargin ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
         <Stat iconSide icon={Hourglass} label={t('En attente')} value={waiting ? '…' : moneyShort(pendingAmount)} />
         <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} />
         <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={typeof openedNoReply === 'number' ? num(openedNoReply) : openedNoReply} />
-        {costs && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
+        {showMargin && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>
       {/* One line: views, search, filters (status, company, rep, source, period in one panel). */}
       <div className="flex flex-col xl:flex-row xl:items-center gap-3">

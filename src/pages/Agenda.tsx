@@ -11,7 +11,7 @@ import { ABSENCES, dayDate, dayFromIso, jobById, type Absence, type AppointmentR
 import { normalize } from '../lib/utils'
 import { API_MODE } from '../api/config'
 import { errorMessage } from '../api/http'
-import { ScheduleConflictError, conflictLabel, ensureAgenda, moveVisit } from '../data/agenda-api'
+import { ScheduleConflictError, calendarSyncInfo, conflictLabel, ensureAgenda, moveVisit } from '../data/agenda-api'
 import { confirmAction } from '../components/states'
 import { updateAppointment } from '../data/store'
 import { formatHour } from '../lib/utils'
@@ -225,7 +225,17 @@ export default function Agenda() {
       live = false
     }
   }, [loadFrom, loadTo])
-  const connectedHint = user && reps.some((r) => r.id === user.repId)
+  // With the server, the hint only shows once calendar sync is set up (Google keys on the server).
+  const [syncOffered, setSyncOffered] = useState(!API_MODE)
+  useEffect(() => {
+    if (!API_MODE) return
+    let live = true
+    void calendarSyncInfo().then((i) => live && setSyncOffered(!!i && (i.providers.length > 0 || i.connections.length > 0)))
+    return () => {
+      live = false
+    }
+  }, [])
+  const connectedHint = syncOffered && user && reps.some((r) => r.id === user.repId)
 
   // On a computer (lg and up) the calendar card fills the rest of the screen; phones and tablets keep the page flow.
   const cardRef = useRef<HTMLElement>(null)
@@ -347,7 +357,7 @@ export default function Agenda() {
           {calendar === 'estimations' && connectedHint && (
             <p className="text-2xs text-ink-mute flex items-center gap-1.5">
               <CalendarOff className="w-3 h-3" />
-              {t('Les plages occupées de Google Agenda bloquent la réservation (Paramètres → Agendas connectés).')}
+              {API_MODE ? t('Les plages occupées de Google Agenda bloquent la réservation (Profil → Agenda connecté).') : t('Les plages occupées de Google Agenda bloquent la réservation (Paramètres → Agendas connectés).')}
             </p>
           )}
         </div>
