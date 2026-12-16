@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
 import { Notice } from '../components/states'
-import { fullName, repById, type Client } from '../data/mock'
+import { companyById, fullName, repById, type Client } from '../data/mock'
 import { REFUSAL_REASONS } from '../data/settings'
 import { setQuoteStatus, signQuote, updateQuote, type QuoteRecord, type QuoteStatusRecord } from '../data/store'
 import { API_MODE } from '../api/config'
@@ -657,6 +657,52 @@ function HandBackPanel({ q, client, total }: { q: QuoteRecord; client: Client; t
   )
 }
 
+/**
+ * « Ajouter un rappel »: a calendar file (.ics) with a reminder for tomorrow 9 h about the signed quote (deposit, who
+ * to call). Phones open it in their calendar app (« Add to Calendar » on an iPhone); computers download it.
+ */
+function addReminderToCalendar({ no, company, details }: { no: string; company: string; details: string[] }) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  // Floating local time: 9 h on the phone's own clock.
+  const stamp = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`
+  const start = new Date()
+  start.setDate(start.getDate() + 1)
+  start.setHours(9, 0, 0, 0)
+  const end = new Date(start.getTime() + 15 * 60_000)
+  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
+  const now = new Date()
+  const utc = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`
+  const title = t('Soumission {no} · {company}', { no, company })
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Hillman Centrale//Portail//FR',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${no}-${now.getTime()}@hillman-centrale`,
+    `DTSTAMP:${utc}`,
+    `DTSTART:${stamp(start)}`,
+    `DTEND:${stamp(end)}`,
+    `SUMMARY:${esc(title)}`,
+    `DESCRIPTION:${esc(details.join('\n'))}`,
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${esc(title)}`,
+    'TRIGGER:PT0M',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `rappel-${no}.ics`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 /** Confirmation after signing, also shown when a signed quote's link is opened again (PDF item 6). */
 function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; client: Client; pricing: Pricing; acceptedAt?: string }) {
   const token = usePortalToken()
@@ -742,7 +788,20 @@ function AcceptedPanel({ q, client, pricing, acceptedAt }: { q: QuoteRecord; cli
               {t('Télécharger la copie signée (PDF)')}
             </Link>
           )}
-          <button onClick={() => toast(t('Rappel ajouté à votre calendrier'))} className="btn btn-md btn-secondary">
+          <button
+            onClick={() =>
+              addReminderToCalendar({
+                no: q.no,
+                company: companyById(q.company).name,
+                details: [
+                  deposit ? t('Dépôt de {amount} à payer.', { amount: money(deposit.amount) }) : '',
+                  t('Nous communiquerons avec vous pour fixer la date des travaux.'),
+                  rep ? t('Votre contact : {name}, {phone}', { name: rep.name, phone: rep.phone }) : '',
+                ].filter(Boolean),
+              })
+            }
+            className="btn btn-md btn-secondary"
+          >
             <CalendarPlus className="w-4 h-4" />
             {t('Ajouter un rappel')}
           </button>

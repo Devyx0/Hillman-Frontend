@@ -455,6 +455,7 @@ export default function LeadDetail() {
         fit={tab === 'conversation' || tab === 'activite' || tab === 'notes'}
         left={
           <InfoGroups
+            collapse={t('Informations client')}
             groups={[
               {
                 title: t('Coordonnées'),

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BookOpen, CloudOff, LoaderCircle, RefreshCw, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronsUpDown, Eye, FilePenLine, FileText, Inbox, Layers, LogOut, Menu, MessagesSquare, Plus, Search, Settings, Sun, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { Avatar, CompanyLogo, StatusBadge, Wordmark, type Icon } from '../components/ui'
@@ -105,6 +105,22 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
   const { companies, can } = useAuth()
   const access = useAccess()
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  // Closes on any press outside it (the rest of the page, or the backdrop that closes the phone's menu) and on Esc.
+  // A page-wide listener rather than a full-screen layer: inside the sliding sidebar such a layer only covers the sidebar.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', onDown, true)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
   const navigate = useNavigate()
   const current = scope === 'all' ? null : ALL_COMPANIES.find((c) => c.id === scope)
   const options = COMPANIES.filter((c) => companies.includes(c.id))
@@ -128,7 +144,7 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
   }
   const openQuotes = (id: CompanyId) => QUOTES.filter((q) => q.company === id && access.quote(q) && ['En soumission', 'À rappeler', 'Rappel courriel envoyé'].includes(q.status)).length
   return (
-    <div className="relative w-full">
+    <div ref={box} className="relative w-full">
       <button
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -141,7 +157,6 @@ function CompanySwitcher({ onPick }: { onPick?: () => void }) {
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute left-0 top-full mt-2 z-50 w-[19rem] bg-white rounded-xl border border-hairline shadow-float overflow-hidden menu-in" role="listbox">
             <p className="label-caps px-4 pt-3 pb-2">{t('Compagnies')}</p>
             <div className="px-2 pb-2 space-y-1">

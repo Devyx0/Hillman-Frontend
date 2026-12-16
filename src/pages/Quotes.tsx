@@ -142,6 +142,9 @@ export default function Quotes() {
   const [company, setCompany] = useState('all')
   const [rep, setRep] = useState('all')
   const [source, setSource] = useState('all')
+  /** 'logicia': only the quotes imported from Logicia; 'new': only those made in the app. */
+  const [origin, setOrigin] = useState<'all' | 'logicia' | 'new'>('all')
+  const originOk = (q: Q) => origin === 'all' || (origin === 'logicia' ? !!q.legacy : !q.legacy)
   const [period, setPeriod] = useState('90')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // null: the list's own order (newest first), no column marked. A header click sorts by it, a second reverses.
@@ -160,7 +163,7 @@ export default function Quotes() {
   }, [query])
 
   // Simulated fetch on first load and whenever the filters change (`?erreur=1` fails the first try).
-  const filterKey = JSON.stringify([view, dq, statuses, company, rep, source, period, scope])
+  const filterKey = JSON.stringify([view, dq, statuses, company, rep, source, origin, period, scope])
   useEffect(() => {
     if (API_MODE) return
     let live = true
@@ -228,6 +231,7 @@ export default function Quotes() {
           (group && company !== 'all' && x.company !== company) ||
           (rep !== 'all' && x.repId !== rep) ||
           (source !== 'all' && x.source !== source) ||
+          !originOk(x) ||
           (period !== 'all' && (new Date(TODAY).getTime() - new Date(x.date).getTime()) / 864e5 > Number(period))
         )
           return false
@@ -241,7 +245,7 @@ export default function Quotes() {
         return true
       })
       .sort((a, b) => sign * cmp[order.key](a, b) || b.no.localeCompare(a.no))
-  }, [scoped, view, dq, statuses, company, rep, source, period, sort, group, me, remote.enabled])
+  }, [scoped, view, dq, statuses, company, rep, source, origin, period, sort, group, me, remote.enabled]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pagination: back to page 1 whenever filters or sort change.
 
@@ -264,7 +268,7 @@ export default function Quotes() {
   const waiting = summaryPending(true, summary)
   const listTotal = (): number | undefined => {
     // The summary counts a tab's statuses whatever the period; only without other filters is it this list's total.
-    if (!totals || statuses.length || source !== 'all' || dq || period !== 'all' || (group && company !== 'all') || rep !== 'all') return undefined
+    if (!totals || statuses.length || source !== 'all' || origin !== 'all' || dq || period !== 'all' || (group && company !== 'all') || rep !== 'all') return undefined
     if (view === 'all') return totals.all.count()
     if (view === 'signed') return totals.all.count(['Signé'])
     if (view === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
@@ -374,6 +378,7 @@ export default function Quotes() {
     setCompany('all')
     setRep('all')
     setSource('all')
+    setOrigin('all')
     setPeriod('90')
     setQuery('')
     setDq('')
@@ -388,14 +393,14 @@ export default function Quotes() {
       const shown = new Set(results.map((q) => q.id))
       const loaded = new Set(scoped.map((q) => q.id))
       // The rows read before were filtered here (source…): the others go through the same filters.
-      exportCsv(all.filter((q) => shown.has(q.id) || (!loaded.has(q.id) && (source === 'all' || q.source === source) && access.quote(q))), costs)
+      exportCsv(all.filter((q) => shown.has(q.id) || (!loaded.has(q.id) && (source === 'all' || q.source === source) && originOk(q) && access.quote(q))), costs)
     } catch (e) {
       toast(errorMessage(e))
     } finally {
       setExporting(false)
     }
   }
-  const filtered = statuses.length || company !== 'all' || rep !== 'all' || source !== 'all' || period !== '90' || query
+  const filtered = statuses.length || company !== 'all' || rep !== 'all' || source !== 'all' || origin !== 'all' || period !== '90' || query
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }))
   const deleteSelected = async () => {
     const ids = [...selected]
@@ -425,13 +430,16 @@ export default function Quotes() {
     ...(group && myCompanies.length > 1 ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.filter((c) => myCompanies.includes(c.id)).map((c) => ({ value: c.id as string, label: c.name })) }] : []),
     ...(viewAll ? [{ key: 'rep', label: 'Représentant', all: 'Tous les représentants', options: repChoices.map((r) => ({ value: r.id, label: r.name })) }] : []),
     { key: 'source', label: 'Source', all: 'Toutes les sources', options: (API_MODE ? LEAD_SOURCES.map((x) => x.name) : SOURCES).map((x) => ({ value: x, label: t(x) })) },
+    // Read from the loaded rows, like « Source » (the server has no such filter): more load as you page.
+    { key: 'origin', label: 'Origine', all: 'Toutes les soumissions', options: [{ value: 'logicia', label: t('Logicia (importées)') }, { value: 'new', label: t('Créées dans Centrale') }] },
     { key: 'period', label: 'Créé le', all: '90 derniers jours', options: [{ value: '7', label: t('7 derniers jours') }, { value: '30', label: t('30 derniers jours') }, { value: 'all', label: t('Depuis 2015') }] },
   ]
-  const filterValues: FilterValues = { company: company === 'all' ? '' : company, rep: rep === 'all' ? '' : rep, source: source === 'all' ? '' : source, period: period === '90' ? '' : period }
+  const filterValues: FilterValues = { company: company === 'all' ? '' : company, rep: rep === 'all' ? '' : rep, source: source === 'all' ? '' : source, origin: origin === 'all' ? '' : origin, period: period === '90' ? '' : period }
   const applyFilterValues = (v: FilterValues) => {
     setCompany(v.company || 'all')
     setRep(v.rep || 'all')
     setSource(v.source || 'all')
+    setOrigin((v.origin as 'logicia' | 'new') || 'all')
     setPeriod(v.period || '90')
   }
 

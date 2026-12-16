@@ -20,6 +20,7 @@ import { quoteById, useStore } from '../../../data/store'
 import { locale, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
 import { cn, money } from '../../../lib/utils'
+import { htmlToPdf } from '../../../lib/quote-pdf'
 import { ApiDocumentsSection, ApiHistorySection, ApiPhotosSection } from './media'
 import { ApiFollowUpsCard, ApiSendSection } from './sending'
 import { ApiCoutantsSection, ApiExpertisesSection, ApiGarantiesSection, ApiInfosSection, ApiNotesSection, ApiObligationsSection, ApiPrixSection, ApiTierOptions, ApiTravauxSection } from './sections'
@@ -285,6 +286,28 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
   const { can } = useAuth()
   const [menu, setMenu] = useState(false)
   const [versionLabel, setVersionLabel] = useState<string | null>(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  /** « Télécharger le PDF »: the client quote (no work prices, no costs) made into a PDF here and downloaded. */
+  const downloadPdf = async () => {
+    if (pdfBusy) return
+    setPdfBusy(true)
+    try {
+      const html = await api.documentHtml(quote.id, { kind: 'client_quote', include_work_prices: false, include_costs: false })
+      const pdf = await htmlToPdf(html)
+      const url = URL.createObjectURL(pdf)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${t('Soumission')} ${quote.display_number}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setPdfBusy(false)
+    }
+  }
   const client = clientById(quote.client_id)
   const record = quoteById(quote.id)
   const rep = repById(quote.assigned_user_id ?? '')
@@ -365,9 +388,9 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {record && <StatusPicker q={record} via="soumission" align="right" readOnly={readOnly} onChange={() => void run(() => api.getQuote(quote.id))} />}
           {readOnly ? (
-            <button className="btn btn-sm btn-primary ml-auto lg:ml-0" onClick={() => onTab('envoi')}>
-              <Download className="w-4 h-4" />
-              {t('Télécharger le PDF')}
+            <button className="btn btn-sm btn-primary ml-auto lg:ml-0" onClick={() => void downloadPdf()} disabled={pdfBusy} aria-busy={pdfBusy}>
+              {pdfBusy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              {pdfBusy ? t('Création du PDF…') : t('Télécharger le PDF')}
             </button>
           ) : (
           <div className="flex flex-wrap items-center justify-end gap-2 ml-auto lg:ml-0">
