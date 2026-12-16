@@ -361,6 +361,8 @@ export interface Lead {
   address?: string
   /** API mode: when the lead was received (ISO timestamp). */
   receivedAt?: string
+  /** When the lead reached its current stage (ISO timestamp; API: stage_changed_at). */
+  stageChangedAt?: string
 }
 
 export const LEADS: Lead[] = [

@@ -1,7 +1,7 @@
-/** Paramètres → Statuts: quote statuses and lead stages (name, colour), follow-up switch, order, refusal reasons. */
+/** Paramètres → Statuts: two tabs, lead stages and quote statuses (name, colour), follow-up switch, order, refusal reasons. */
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, CircleSlash, Funnel, ListOrdered, Lock, Plus, Trash2 } from 'lucide-react'
-import { Badge, Card, Empty } from '../../../components/ui'
+import { Badge, Card, Empty, Tabs } from '../../../components/ui'
 import { ColorWheel } from '../../../components/ColorWheel'
 import { confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
@@ -51,13 +51,26 @@ function stylesOf(kind: StyleKind, rows: Row[]) {
 export function StatusesTab() {
   useStore()
   const me = useAuth().user?.name ?? '—'
+  // Lead stages and quote statuses each on their own tab (the refusal reasons go with the quotes).
+  const [tab, setTab] = useState<'leads' | 'quotes'>('leads')
   return (
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
-      <div className="space-y-4 min-w-0">
-        {API_MODE ? <ApiQuoteStatusesCard me={me} /> : <QuoteStatusesCard me={me} />}
-        {API_MODE ? <ApiLeadStagesCard me={me} /> : <LeadStagesCard me={me} />}
-      </div>
-      <RefusalReasonsCard me={me} />
+    <div className="space-y-4">
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: 'leads', label: t('Étapes des leads') },
+          { value: 'quotes', label: t('Statuts des soumissions') },
+        ]}
+      />
+      {tab === 'leads' ? (
+        <div className="min-w-0">{API_MODE ? <ApiLeadStagesCard me={me} /> : <LeadStagesCard me={me} />}</div>
+      ) : (
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
+          <div className="min-w-0">{API_MODE ? <ApiQuoteStatusesCard me={me} /> : <QuoteStatusesCard me={me} />}</div>
+          <RefusalReasonsCard me={me} />
+        </div>
+      )}
     </div>
   )
 }

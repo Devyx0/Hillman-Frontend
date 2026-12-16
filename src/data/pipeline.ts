@@ -55,8 +55,10 @@ export interface Deal {
   /** Their numbers, shown on the card. */
   quoteNos: string[]
   repId: string
-  /** Days since the lead came in. */
+  /** Days on its current stage. */
   days: number
+  /** When the lead entered its current stage (ms; 0 when unknown): newest first in a column. */
+  since: number
   col: PipelineColumnId
   work: string
   ai?: boolean
@@ -102,7 +104,9 @@ export function buildDeals(leads: typeof LEADS = LEADS): Deal[] {
       amount: quotes.reduce((n, q) => n + q.amount, 0),
       quoteNos: quotes.map((q) => q.no),
       repId: l.repId ?? (API_MODE ? '' : DEFAULT_REP[l.company]),
-      days: API_MODE ? daysSince(l.receivedAt) : i < 4 ? 0 : 1 + (i % 3),
+      // Days on its current stage (since the last stage change; the lead's creation if the server gives no date).
+      days: API_MODE || l.stageChangedAt ? daysSince(l.stageChangedAt ?? l.receivedAt) : i < 4 ? 0 : 1 + (i % 3),
+      since: Date.parse(l.stageChangedAt ?? l.receivedAt ?? '') || 0,
       col,
       work: API_MODE ? l.message : l.aiSummary.split('·')[0].trim(),
       ai: l.channel === 'Agent IA',

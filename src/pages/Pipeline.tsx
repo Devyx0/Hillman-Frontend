@@ -155,7 +155,7 @@ function PipelineBoard({ viewSwitch, columns: COLUMNS }: { viewSwitch?: ReactNod
       ),
     [deals, scope, access, filters, q], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => a.days - b.days || b.amount - a.amount)
+  const inColumn = (col: ColumnId) => visible.filter((d) => d.col === col).sort((a, b) => b.since - a.since || a.days - b.days || b.amount - a.amount)
   /** Only leads in a stage set by hand move; a lead with a quote follows its quotes. */
   const canDrag = (d: { col: ColumnId }) => !!columnById(d.col, COLUMNS)?.manual
   const phoneOf = (id: string) => leadById(id)?.phone || ''
@@ -183,7 +183,7 @@ function PipelineBoard({ viewSwitch, columns: COLUMNS }: { viewSwitch?: ReactNod
     }
     const message = `${deal.name} → ${to.label ?? styleLabel('lead', to.key)}`
     if (!API_MODE) {
-      updateLocalLead(id, { status: to.key })
+      updateLocalLead(id, { status: to.key, stageChangedAt: new Date().toISOString() })
       toast(message)
       return
     }
@@ -353,7 +353,7 @@ function PipelineBoard({ viewSwitch, columns: COLUMNS }: { viewSwitch?: ReactNod
                         <div className="flex items-center gap-1.5 min-w-0">
                           <RepAvatar id={d.repId} size="xs" />
                           <span className="text-2xs text-ink-mute truncate max-w-[6rem]">{repById(d.repId)?.first ?? t('Non assigné')}</span>
-                          <span className={cn('text-2xs font-semibold px-1.5 py-0.5 rounded-full tnum shrink-0', ageTone(d.days))} title={t('Jours depuis la réception du lead')}>
+                          <span className={cn('text-2xs font-semibold px-1.5 py-0.5 rounded-full tnum shrink-0', ageTone(d.days))} title={t('Jours dans cette étape')}>
                             {t('{n} j', { n: d.days })}
                           </span>
                         </div>

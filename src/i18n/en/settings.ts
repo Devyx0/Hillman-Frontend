@@ -518,6 +518,8 @@ export const settingsEn: Record<string, string> = {
   "{n} soumissions": "{n} quotes",
   "Ce statut arrête toujours les relances.": "This status always stops follow-ups.",
   "Seul un administrateur de la compagnie peut modifier les statuts.": "Only an admin of the company can change the statuses.",
+  "Étapes des leads": "Lead stage",
+  "Statuts des soumissions": "Quote status",
   'Étapes enregistrées': 'Stages saved',
   'A modifié les étapes de lead': 'Changed the lead stages',
   Luminosité: 'Brightness',

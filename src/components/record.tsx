@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Ban, Bot, Check, ChevronDown, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Ban, Bot, Check, CheckCheck, ChevronDown, Clock, Copy, ExternalLink, Eye, FileText, Languages, LoaderCircle, Mail, MessageSquare, Paperclip, PhoneIncoming, PhoneOutgoing, Play, RefreshCw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, TriangleAlert } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { ME, companyById, type Message, type Thread } from '../data/mock'
 import { isOptedOut, optOut } from '../data/settings'
@@ -102,8 +102,18 @@ function DeliveryState({ m, onRetry }: { m: ChatMessage; onRetry?: (m: ChatMessa
         )}
       </span>
     )
-  if (m.state === 'sent') return <>{t('Envoyé')}</>
-  return <>{t('Livré')}</>
+  // Like WhatsApp: one tick once sent, two once delivered (the word stays as the tooltip and for screen readers).
+  if (m.state === 'sent')
+    return (
+      <span className="inline-flex items-center align-middle" title={t('Envoyé')} aria-label={t('Envoyé')} role="img">
+        <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+      </span>
+    )
+  return (
+    <span className="inline-flex items-center align-middle" title={t('Livré')} aria-label={t('Livré')} role="img">
+      <CheckCheck className="w-3.5 h-3.5" strokeWidth={2.5} />
+    </span>
+  )
 }
 
 /** A sent e-mail (API mode): header, subject, text, link buttons, then the legal footer in small print. */

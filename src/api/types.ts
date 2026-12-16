@@ -251,6 +251,8 @@ export interface ApiLead {
   ai_summary: string | null
   /** A built-in stage, or one the company added (c_…, GET /companies/:id/lead-stages). */
   stage: LeadStage | (string & {})
+  /** Last time the stage changed (set by the server on every change: by hand, from quotes, from a booked visit). */
+  stage_changed_at?: string
   assigned_user_id: Uuid | null
   created_by_user_id: Uuid | null
   created_at: string

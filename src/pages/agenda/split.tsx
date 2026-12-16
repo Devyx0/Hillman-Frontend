@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { CalendarCheck2, ChevronLeft, ChevronRight, HardHat, MapPin } from 'lucide-react'
 import { Empty, RepAvatar } from '../../components/ui'
 import { companyById, repById } from '../../data/mock'
-import { dayDate, dayFromIso, type JobRecord } from '../../data/calendar'
+import { dayDate, dayFromIso, workTone, type JobRecord } from '../../data/calendar'
 import { cn, formatHour, money } from '../../lib/utils'
 import { locale, t } from '../../i18n'
 import { DAY_ABBR, TODAY_INDEX, addressOf, capitalize, jobAddress, personOf, useScopedJobs, type CalEvent } from './calendar'
@@ -93,7 +93,7 @@ function JobBar({ j, onOpen, cutLeft, cutRight, tall }: { j: JobRecord; onOpen: 
         e.preventDefault()
         onOpen(j)
       }}
-      className={cn('w-full h-full rounded-md px-2 text-left border flex flex-col justify-center min-w-0 cursor-pointer hover:shadow-elevated', company.tone)}
+      className={cn('w-full h-full rounded-md px-2 text-left border flex flex-col justify-center min-w-0 cursor-pointer hover:shadow-elevated', workTone(company.id, company.tone))}
       title={[t(company.short), j.client, address, j.quoteNo, t(j.work)].filter(Boolean).join(' · ')}
     >
       <span className="flex items-center gap-1 text-xs font-semibold min-w-0">

@@ -104,6 +104,12 @@ export const MATERIAL_STATUSES = ['À commander', 'Commandés', 'Livrés']
 /** Stages of a job; "À planifier" means signed but not on the calendar yet. */
 export const JOB_STAGES = ['À planifier', 'Planifié', 'En cours', 'Terminé', 'Facturé', 'Payé']
 
+/**
+ * Colour of a work day on the work calendar: the company's colour, except Toitures Hillman's red (it reads as a
+ * warning on a planning grid), which becomes a soft blue there. Badges elsewhere keep the company colour.
+ */
+export const workTone = (company: string, tone: string) => (company === 'toit' ? 'bg-data-2 text-data-2-ink border-data-2-edge' : tone)
+
 export const jobById = (id?: string) => JOBS.find((j) => j.id === id) as JobRecord | undefined
 export const jobQuote = (j: Job): Quote | undefined => QUOTES.find((q) => q.no === j.quoteNo)
 export const isScheduled = (j: Job) => j.startDay !== undefined

@@ -235,6 +235,7 @@ export function mapLead(l: ApiLead): Lead & { clientId?: string } {
     sourceId: l.source_id,
     received: localDateTime(l.created_at),
     receivedAt: l.created_at,
+    stageChangedAt: l.stage_changed_at ?? undefined,
     ago: '',
     message: l.request_message ?? '',
     aiSummary: l.ai_summary ?? '',

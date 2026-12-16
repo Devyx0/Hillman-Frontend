@@ -10,7 +10,7 @@ import { inScope, useApp } from '../../context/AppContext'
 import { useAccess } from '../../auth/access'
 import { APPOINTMENTS, JOBS, REPS, clientById, companyById, fullName, repById } from '../../data/mock'
 import { leadById } from '../../data/leads'
-import { ABSENCES, PROVIDER_LABEL, TODAY_DAY, agendaNowHour, busyBlocksFor, calendarLink, dayDate, dayFromIso, isScheduled, type AppointmentRecord, type JobRecord } from '../../data/calendar'
+import { ABSENCES, PROVIDER_LABEL, workTone, TODAY_DAY, agendaNowHour, busyBlocksFor, calendarLink, dayDate, dayFromIso, isScheduled, type AppointmentRecord, type JobRecord } from '../../data/calendar'
 import { cn, formatHour } from '../../lib/utils'
 import { getLang, t } from '../../i18n'
 import { API_MODE } from '../../api/config'
@@ -331,7 +331,7 @@ export function JobsBand({ days, onOpenJob }: { days: number[]; onOpenJob: (j: J
                     key={j.id}
                     onClick={() => onOpenJob(j)}
                     style={{ gridColumn: s.gridColumn, gridRow: r + 1 }}
-                    className={cn('mx-0.5 rounded px-1.5 text-2xs font-semibold truncate flex items-center gap-1 border text-left hover:shadow-elevated', company.tone)}
+                    className={cn('mx-0.5 rounded px-1.5 text-2xs font-semibold truncate flex items-center gap-1 border text-left hover:shadow-elevated', workTone(company.id, company.tone))}
                     title={`${t(company.short)} · ${j.client} · ${j.quoteNo} · ${t(j.work)}`}
                   >
                     {s.cutLeft && <ChevronLeft className="w-3 h-3 shrink-0 -ml-1" />}
