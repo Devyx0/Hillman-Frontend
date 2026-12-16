@@ -49,8 +49,8 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
   const client = a.clientId ? clientById(a.clientId) : quote ? clientById(quote.clientId) : guess
   // Only a real link (never the demo's guessed client).
   const profileLink = a.clientId ? `/clients/${a.clientId}` : quote ? `/clients/${quote.clientId}` : a.leadId ? `/leads/${a.leadId}` : undefined
-  const name = client ? fullName(client) : lead ? lead.name : isAiLead ? 'Catherine Drolet' : (a.notes?.split('\n')[0] ?? '—')
-  const phone = client ? [client.phone, client.mobile].filter(Boolean).join(' · ') : (lead?.phone ?? '')
+  const name = client ? fullName(client) : lead ? lead.name : a.person ? a.person : isAiLead ? 'Catherine Drolet' : (a.notes?.split('\n')[0] ?? '—')
+  const phone = client ? [client.phone, client.mobile].filter(Boolean).join(' · ') : (lead?.phone ?? a.personPhone ?? '')
   const address = client ? [`${client.no} ${client.street}`.trim(), client.city, client.postal].filter(Boolean).join(', ') : lead ? [lead.address, lead.city].filter(Boolean).join(', ') : a.city ? `${a.city}, QC` : ''
   // Own appointments always; other reps' with `calendar.moveOthers`.
   const canEdit = access.moveAppointment(a)

@@ -13,7 +13,7 @@ import { APPOINTMENTS, JOBS, type Appointment, type CompanyId } from './mock'
 import { ABSENCES, BUSY_BLOCKS, BUSY_SOURCE, CALENDAR_LINKS, TODAY_DAY, agendaClock, agendaInstant, dayDate, dayFromIso, type Absence, type JobRecord } from './calendar'
 import { REF, cacheLead, companySlug, companyUuid, ensureRep } from './api-sync'
 import { commit } from './store'
-import { toNum } from '../api/mappers'
+import { formatPhone, toNum } from '../api/mappers'
 
 // ── Types and time ───────────────────────────────────────────────────────────
 const TYPE_FR: Partial<Record<AppointmentType, string>> = { estimation: 'Estimation', inspection: 'Inspection', signature: 'Signature', client_revisit: 'Revoir le client' }
@@ -63,6 +63,8 @@ function toVisit(r: ApiAppointment): Appointment {
     status: r.status,
     companyId: companySlug(r.company_id),
     ...(r.description ? { notes: r.description } : {}),
+    person: personName(r.client) || personName(r.lead) || undefined,
+    personPhone: formatPhone(r.client?.phone ?? r.client?.alternate_phone ?? r.lead?.phone ?? null) || undefined,
   } as Appointment
 }
 

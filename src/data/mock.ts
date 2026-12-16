@@ -479,6 +479,10 @@ export interface Appointment {
   /** API mode: the appointment's status and company (company of its quote, client or lead). */
   status?: 'scheduled' | 'confirmed' | 'completed' | 'cancelled'
   companyId?: CompanyId
+  /** API mode: the linked client's (else lead's) name and phone, as the server sends them with the appointment. Used
+   *  when that client or lead is not loaded on this device. */
+  person?: string
+  personPhone?: string
 }
 
 export const APPOINTMENTS: Appointment[] = [

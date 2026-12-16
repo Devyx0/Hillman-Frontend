@@ -168,6 +168,7 @@ export function personOf(a: CalEvent): string {
   if (client) return client.company && API_MODE ? client.company : fullName(client)
   const lead = a.leadId ? leadById(a.leadId) : undefined
   if (lead) return lead.name
+  if (a.person) return a.person
   return a.notes?.split('\n')[0]?.trim() ?? ''
 }
 

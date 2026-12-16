@@ -170,8 +170,9 @@ export default function Today() {
                   const client = a.clientId ? clientById(a.clientId) : undefined
                   // A visit booked on a lead (no client yet) shows the lead.
                   const lead = !client && a.leadId ? leadById(a.leadId) : undefined
-                  const name = client ? fullName(client) : (lead?.name ?? '—')
-                  const phone = client?.phone ?? lead?.phone
+                  // Not loaded on this device yet: the name and phone the server sent with the appointment.
+                  const name = client ? fullName(client) : (lead?.name ?? a.person ?? '—')
+                  const phone = client?.phone ?? lead?.phone ?? a.personPhone
                   return (
                     <tr
                       key={a.id}
