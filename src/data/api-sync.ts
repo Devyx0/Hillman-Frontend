@@ -356,10 +356,52 @@ export function mergeRows(kind: 'quotes' | 'clients' | 'leads', items: (ApiQuote
     }
     CLIENTS.push(...stubs)
     mergeAll(QUOTES as QuoteRecord[], quotes.map(mapQuote))
+    // Quote rows carry only the client's name: read the full records (email, phone, address) in the background.
+    fillPartialClients(quotes.map((q) => q.client_id))
   } else if (kind === 'clients') mergeAll(CLIENTS, (shown as ApiClient[]).map(mapClient))
   else mergeAll(LEADS, (shown as ApiLead[]).map(mapLead))
   commit()
   return shown.map((x) => x.id)
+}
+
+/**
+ * Background read of the clients that are still stubs (`partial`, made from a quote row with only the name), so lists
+ * show their email and phone. GET /clients/:id, a few at a time; each client is asked for once per session, and the
+ * records are kept with the rest of the cache (snapshot) for the next visit.
+ */
+const clientFill = { queued: new Set<string>(), running: 0 }
+const CLIENT_FILL_PARALLEL = 4
+function fillPartialClients(ids: string[]) {
+  for (const id of ids) {
+    if (clientFill.queued.has(id)) continue
+    const c = findIndexed(CLIENTS, 'id', (x) => x.id, id)
+    if (c && !c.partial) continue
+    clientFill.queued.add(id)
+    pendingFill.push(id)
+  }
+  pumpClientFill()
+}
+const pendingFill: string[] = []
+function pumpClientFill() {
+  while (clientFill.running < CLIENT_FILL_PARALLEL && pendingFill.length) {
+    const id = pendingFill.shift()!
+    clientFill.running++
+    api.getClient(id).then(
+      (c) => {
+        // Only fill a stub: a record read meanwhile (client page, edit) is already complete.
+        const cur = findIndexed(CLIENTS, 'id', (x) => x.id, id)
+        if (!cur || cur.partial) {
+          upsert(CLIENTS, mapClient(c))
+          touch('client', id, 'set')
+          commit()
+        }
+      },
+      () => undefined,
+    ).finally(() => {
+      clientFill.running--
+      pumpClientFill()
+    })
+  }
 }
 
 /** Client stub from a quote row, so lists show the name before the full record is loaded. */
@@ -616,6 +658,8 @@ export async function hydrate(me: MeResponse) {
   // First load on this device: an empty cache, filled by the screens.
   REPS.splice(0, REPS.length)
   CLIENTS.splice(0, CLIENTS.length)
+  clientFill.queued.clear()
+  pendingFill.length = 0
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)
   const ref = await fetchReference(me)
@@ -674,6 +718,8 @@ export function resetData() {
   REF.me = null
   REF.sync = { state: 'idle', loaded: 0 }
   CLIENTS.splice(0, CLIENTS.length)
+  clientFill.queued.clear()
+  pendingFill.length = 0
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)
   THREADS.splice(0, THREADS.length)
