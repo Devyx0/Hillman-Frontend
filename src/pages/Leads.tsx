@@ -12,7 +12,7 @@ import { inScope, useApp } from '../context/AppContext'
 import { ALL_LEADS, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, channelStyle, leadStage } from '../data/leads'
 import { leadColumn, type PipelineColumnId } from '../data/pipeline'
 import { isCustomStageKey } from '../data/leads'
-import { leadStageStyle, stageStyleFor, useCustomStages, useLeadStageColumns } from '../data/lead-stages'
+import { leadBoardColumns, leadStageStyle, stageStyleFor, useCustomStages, useLeadStageColumns } from '../data/lead-stages'
 import { roleIn } from '../data/api-sync'
 import { COMPANIES, companyById, repById, type CompanyId, type Lead } from '../data/mock'
 import { activeSources } from '../data/settings'
@@ -77,7 +77,8 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
   }, [query])
   const companyFilter = filters.company || (scope !== 'all' ? scope : '')
   // The tabs are the lead stages of the companies shown (with the server: Paramètres → Statuts, stages added included).
-  const { columns } = useLeadStageColumns(companyFilter ? [companyFilter as CompanyId] : COMPANIES.filter((c) => !API_MODE || roleIn(c.id)).map((c) => c.id))
+  const { columns: stageColumns } = useLeadStageColumns(companyFilter ? [companyFilter as CompanyId] : COMPANIES.filter((c) => !API_MODE || roleIn(c.id)).map((c) => c.id))
+  const columns = leadBoardColumns(stageColumns)
   const remote = useRemoteList(
     'leads',
     API_MODE
@@ -88,6 +89,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
           unassigned: filters.owner === 'none' || undefined,
           source: filters.source ? sourceByName(filters.source)?.id : undefined,
           search: dq || undefined,
+          leads_only: true,
         }
       : null,
   )

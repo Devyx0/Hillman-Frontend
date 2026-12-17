@@ -101,9 +101,10 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 function Editor({ s }: { s: S }) {
   const { quote, isAdmin, readOnly } = s
   // The original editor's state, for the parts that have no API yet (follow-up decision panel). CAA, payment schedule,
-  // real profit, work-order note, attachments and payments are saved on the server (./money). The gutter form and quantities (Signature Gouttières)
-  // are shown too, on this draft only; the saved data is in Obligations (PUT /obligations) and Coûtants; protection plans are the catalogue's grouped add-ons. It works on this device's
-  // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
+  // real profit, work-order note, attachments and payments are saved on the server (./money). Signature Gouttières: the
+  // gutter form is in Obligations (PUT /obligations), the quantities are the quote's cost lines, and the protection
+  // plans are the catalogue's grouped add-ons (option_group) added to the quote. This draft only computes the form's
+  // quantities and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
   // Signature Gouttières: the quantities follow the gutter form saved on the server.
   const gutterObligations = quote.work_type?.obligation_form === 'gutter' ? (quote.obligations as GutterObligations | null) : null

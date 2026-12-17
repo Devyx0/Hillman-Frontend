@@ -21,7 +21,8 @@ import { FilterChips, FilterPopover, type FilterField, type FilterValues } from 
 import { AppointmentsList, JobsListView, JobsMonthView, JobsWeekView } from './agenda/split'
 import { APPOINTMENT_TYPES } from './agenda/drawers'
 import { JOB_STAGES } from '../data/calendar'
-import { APPOINTMENTS, COMPANIES } from '../data/mock'
+import { APPOINTMENTS, COMPANIES, type CompanyId } from '../data/mock'
+import { crewKey, useCrews } from '../data/crews'
 import { locale, t } from '../i18n'
 import { agendaReps, DayView, MonthView, TODAY_INDEX, WeekView, calendarEvents, capitalize, personOf, type CalEvent } from './agenda/calendar'
 import { AppointmentDrawer, AppointmentForm, prefillFromQuote, type AppointmentPrefill } from './agenda/drawers'
@@ -58,7 +59,7 @@ export default function Agenda() {
     setParams(params, { replace: true })
   }
   const [query, setQuery] = useState('')
-  const [filters, setFilters] = useState<FilterValues>({ rep: '', type: '', company: '', stage: '' })
+  const [filters, setFilters] = useState<FilterValues>({ rep: '', type: '', company: '', stage: '', crew: '' })
   const [job, setJob] = useState<JobRecord | null>(null)
   const [schedule, setSchedule] = useState<ScheduleTarget | null>(null)
   const [workOrder, setWorkOrder] = useState<JobRecord | null>(null)
@@ -74,9 +75,15 @@ export default function Agenda() {
     if (filters.type && e.type !== filters.type) return false
     return !q || normalize([personOf(e), e.title, e.city, e.type, e.quoteNo].filter(Boolean).join(' ')).includes(q)
   })
-  // Jobs: company, stage and search.
+  // Work agenda by crew: the crews named on the companies' work days (GET /companies/:id/crews).
+  const crewCompanies = (filters.company ? [filters.company] : scope === 'all' ? COMPANIES.map((c) => c.id) : [scope]) as CompanyId[]
+  const crews = useCrews(crewCompanies, calendar === 'travaux')
+  // Jobs: company, stage, crew (compared like the server: case and outer spaces ignored) and search.
   const jobFilter = (j: JobRecord) =>
-    (!filters.company || j.company === filters.company) && (!filters.stage || j.stage === filters.stage) && (!q || normalize(`${j.client} ${j.quoteNo} ${j.city} ${j.work}`).includes(q))
+    (!filters.company || j.company === filters.company) &&
+    (!filters.stage || j.stage === filters.stage) &&
+    (!filters.crew || crewKey(j.crew) === crewKey(filters.crew)) &&
+    (!q || normalize(`${j.client} ${j.quoteNo} ${j.city} ${j.work} ${j.crew ?? ''}`).includes(q))
   const filterFields: FilterField[] =
     calendar === 'estimations'
       ? [
@@ -86,6 +93,7 @@ export default function Agenda() {
       : [
           ...(scope === 'all' ? [{ key: 'company', label: 'Compagnie', all: 'Toutes les compagnies', options: COMPANIES.map((c) => ({ value: c.id as string, label: c.name })) }] : []),
           { key: 'stage', label: 'Étape', all: 'Toutes les étapes', options: JOB_STAGES.map((x) => ({ value: x, label: t(x) })) },
+          ...(crews.length ? [{ key: 'crew', label: 'Équipe', all: 'Toutes les équipes', options: crews.map((c) => ({ value: c, label: c })) }] : []),
         ]
 
   useEffect(() => {

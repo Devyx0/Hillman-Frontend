@@ -196,4 +196,5 @@ export const auditEn: Record<string, string> = {
   "Descente acier": "Steel downspout",
   "Coude A acier": "Steel A elbow",
   "Gouttières {size} po": "{size} in gutters",
+  "Toutes les équipes": "All crews",
 }

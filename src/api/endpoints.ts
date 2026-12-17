@@ -67,7 +67,8 @@ export const deleteClient = (id: Uuid) => http.del(`/clients/${enc(id)}`)
 // ── Leads ────────────────────────────────────────────────────────────────────
 export const createLead = (body: CreateLeadBody) => http.post<ApiLead>('/leads', body)
 export const listLeads = (
-  q: { company?: Uuid; stage?: LeadStage; source?: Uuid; rep?: Uuid; unassigned?: boolean; search?: string; cursor?: string; limit?: number } = {},
+  /** leads_only: the leads board, without the leads a quote drives (quote_created … refused: they are on the quotes board). */
+  q: { company?: Uuid; stage?: LeadStage; source?: Uuid; rep?: Uuid; unassigned?: boolean; leads_only?: boolean; search?: string; cursor?: string; limit?: number } = {},
 ) => http.get<Page<ApiLead>>('/leads', q)
 export const getLead = (id: Uuid) => http.get<ApiLeadDetail>(`/leads/${enc(id)}`)
 export const updateLead = (id: Uuid, body: UpdateLeadBody) => http.patch<ApiLead>(`/leads/${enc(id)}`, body)
@@ -191,8 +192,10 @@ export const downloadDocument = (documentId: Uuid, file: 'pdf' | 'html' = 'pdf')
 // ── Agenda (appointments) ────────────────────────────────────────────────────
 /** from / to: ISO with offset, 93 days max (required unless quote, client or lead). Cancelled ones only with status=cancelled. */
 export const listAppointments = (
-  q: { from?: string; to?: string; kind?: 'visit' | 'work_day'; company?: Uuid; rep?: Uuid; type?: AppointmentType; status?: AppointmentStatus; quote?: Uuid; client?: Uuid; lead?: Uuid },
+  q: { from?: string; to?: string; kind?: 'visit' | 'work_day'; company?: Uuid; rep?: Uuid; type?: AppointmentType; status?: AppointmentStatus; quote?: Uuid; client?: Uuid; lead?: Uuid; crew?: string },
 ) => http.get<ApiAppointment[]>('/appointments', q)
+/** The crews named on the company's work days (crew_label, free text), most recently used first. */
+export const listCrews = (companyId: Uuid) => http.get<{ name: string; work_days: number; last_work_day_at: string }[]>(`/companies/${enc(companyId)}/crews`)
 export const getAppointment = (id: Uuid) => http.get<ApiAppointment>(`/appointments/${enc(id)}`)
 /** 409 SCHEDULE_CONFLICT (details.conflicts) when the rep is busy: resend with force: true to book anyway. */
 export const createAppointment = (body: AppointmentBody & { type: AppointmentType; starts_at: string; ends_at: string }) => http.post<ApiAppointment>('/appointments', body)

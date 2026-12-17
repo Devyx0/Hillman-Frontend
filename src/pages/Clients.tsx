@@ -173,6 +173,8 @@ export default function Clients() {
     })
   }
   const rows = useMemo(() => rowsFor(visible), [visible, query, scope, company, type, filters, sort, remote.enabled]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Nothing to show yet: the demo's first load, or the server's first page with no rows already known.
+  const waiting = loading || (remote.loading && !rows.length)
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DESC_FIRST.includes(key) ? 'desc' : 'asc' }))
   const sortHead = (key: SortKey, label: string, className?: string) => (
     <th className={cn('th', className)} aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
@@ -276,10 +278,11 @@ export default function Clients() {
       )}
       <div className="@container bg-white rounded-xl shadow-card overflow-hidden">
         {remote.error && <ErrorState title={t('Impossible de charger les clients')} onRetry={remote.retry} />}
-        {(loading || remote.loading) && <SkeletonRows rows={8} />}
+        {/* First read (nothing to show yet): the skeleton alone, without the table header or « Aucun client trouvé ». */}
+        {waiting && <SkeletonRows rows={8} />}
         {/* Phones and tablets: one card per client — name and date, phone, e-mail, address, then companies and activity. */}
         {/* Two columns once the card is 42rem wide (iPad mini portrait, or 1024–1279 beside the sidebar; not at 768–1023). Lines drawn per card; the last row's bottom line is clipped by the card. */}
-        <ul className={cn('xl:hidden divide-y divide-hairline @2xl:divide-y-0 max-xl:@2xl:grid @2xl:grid-cols-2 @2xl:-mb-px', loading && 'hidden')}>
+        <ul className={cn('xl:hidden divide-y divide-hairline @2xl:divide-y-0 max-xl:@2xl:grid @2xl:grid-cols-2 @2xl:-mb-px', waiting && 'hidden')}>
           {pageRows.map(({ c, served }) => {
             const address = [[c.no, c.street].filter(Boolean).join(' '), c.city].filter(Boolean).join(', ')
             const phone = c.mobile ?? c.phone
@@ -342,7 +345,7 @@ export default function Clients() {
             </li>
           )}
         </ul>
-        <div className={cn('hidden xl:block overflow-x-auto', loading && 'xl:hidden')}>
+        <div className={cn('hidden xl:block overflow-x-auto', waiting && 'xl:hidden')}>
           {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
           {/* Fits the content area from xl (1280px) up: short columns get a set width, e-mail and address share the rest. */}
           <table className="w-full min-w-[900px] table-fixed [&_td]:px-3 [&_th]:px-3">
@@ -444,7 +447,7 @@ export default function Clients() {
             </tbody>
           </table>
         </div>
-        <Pagination {...pager} className={cn(loading && 'hidden')} extra={searching && <LoaderCircle className="w-3 h-3 animate-spin" />} />
+        <Pagination {...pager} className={cn(waiting && 'hidden')} extra={searching && <LoaderCircle className="w-3 h-3 animate-spin" />} />
       </div>
     </Page>
   )

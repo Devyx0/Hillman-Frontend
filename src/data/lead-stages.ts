@@ -18,6 +18,11 @@ import { getLang, t } from '../i18n'
 
 /** Built-in stages that follow the lead's quotes (set by the server, never by hand). */
 export const QUOTE_STAGE_KEYS = ['quote_created', 'quote_sent', 'follow_up_required', 'signed', 'refused']
+/**
+ * The leads list shows leads only: a lead a quote drives (Soumission créée … Refusé) is on the quotes board, so those
+ * stages are not tabs there, and the server leaves those leads out (leads_only). The kanban keeps every stage. Demo: unchanged.
+ */
+export const leadBoardColumns = <C extends { id: string }>(columns: C[]): C[] => (API_MODE ? columns.filter((c) => !QUOTE_STAGE_KEYS.includes(c.id)) : columns)
 /** Closed stages, folded on the board until opened. */
 const FOLDABLE = ['refused', 'disqualified']
 
