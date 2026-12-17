@@ -16,6 +16,8 @@ import { useAuth } from '../../auth/AuthContext'
 import { TODAY } from '../../data/mock'
 import { REFUSAL_REASONS, STATUS_DEFS } from '../../data/settings'
 import { changeQuoteStatus, quoteById, type StatusChange } from '../../data/store'
+import { companyUuid } from '../../data/api-sync'
+import { useRefusalChoices } from '../../data/refusal-reasons'
 import { API_MODE } from '../../api/config'
 import { createNote } from '../../api/endpoints'
 import { errorMessage } from '../../api/http'
@@ -55,6 +57,10 @@ export function ChangeStatusDialog({ ids, status, onConfirm, onCancel }: { ids: 
   const which = nos.length > 3 ? t('{list} et {n} autres', { list: nos.slice(0, 3).join(', '), n: nos.length - 3 }) : nos.join(', ')
   const many = ids.length > 1
   const stops = STATUS_DEFS.find((s) => s.name === status)?.stopsFollowUps ?? ['Refusé', 'Signé', 'Payé'].includes(status)
+  // With the server: the company's own refusal reasons (value = the reason's key); « Autre » is the built-in « other ».
+  const serverReasons = useRefusalChoices(API_MODE ? (ids.map((id) => companyUuid(quoteById(id)?.company)).filter(Boolean) as string[]) : [])
+  const reasons = API_MODE ? serverReasons.map((r) => ({ value: r.key, label: r.label })) : REFUSAL_REASONS.map((r) => ({ value: r, label: r }))
+  const needsComment = reason === (API_MODE ? 'other' : 'Autre')
 
   let title: string
   let icon: ReactNode
@@ -63,22 +69,22 @@ export function ChangeStatusDialog({ ids, status, onConfirm, onCancel }: { ids: 
   if (status === 'Refusé') {
     title = many ? t('Marquer {n} soumissions comme refusées', { n: ids.length }) : t('Marquer comme refusée')
     icon = <CircleX className="w-5 h-5 text-tone-critical" />
-    valid = !!reason && (reason !== 'Autre' || !!comment.trim())
+    valid = !!reason && reasons.some((r) => r.value === reason) && (!needsComment || !!comment.trim())
     body = (
       <>
         <fieldset>
           <legend className="label-caps mb-1.5">{t('Raison du refus')}</legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {REFUSAL_REASONS.map((r) => (
-              <label key={r} className={cn('flex items-center gap-2 px-2.5 py-2 rounded-md border text-sm cursor-pointer', reason === r ? 'border-primary bg-primary-wash text-ink' : 'border-hairline-strong text-ink-secondary hover:bg-sand')}>
-                <input type="radio" name="refusal-reason" value={r} checked={reason === r} onChange={() => setReason(r)} className="accent-[var(--color-primary)]" />
-                {t(r)}
+            {reasons.map((r) => (
+              <label key={r.value} className={cn('flex items-center gap-2 px-2.5 py-2 rounded-md border text-sm cursor-pointer', reason === r.value ? 'border-primary bg-primary-wash text-ink' : 'border-hairline-strong text-ink-secondary hover:bg-sand')}>
+                <input type="radio" name="refusal-reason" value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="accent-[var(--color-primary)]" />
+                {t(r.label)}
               </label>
             ))}
           </div>
         </fieldset>
         <label className="flex flex-col gap-1 mt-3">
-          <span className="label-caps">{reason === 'Autre' ? t('Commentaire') : t('Commentaire (facultatif)')}</span>
+          <span className="label-caps">{needsComment ? t('Commentaire') : t('Commentaire (facultatif)')}</span>
           <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2} className="form-input py-2 h-auto" placeholder={t('ex. prix du concurrent, date reportée…')} />
         </label>
       </>

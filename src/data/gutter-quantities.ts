@@ -19,6 +19,8 @@ export interface GutterFace {
   downspouts: number
   /** Downspout length each, feet. */
   downLen: number
+  /** Total downspout feet of the side, when known as a total (the server's gutter form): used instead of downspouts × downLen. */
+  downFeet?: number
 }
 
 export interface GutterForm {
@@ -62,7 +64,7 @@ const n = (v: unknown) => Number(v) || 0
 export const gutterTotals = (g: GutterForm) => ({
   gutter: g.faces.reduce((s, f) => s + n(f.gutter), 0),
   downspouts: g.faces.reduce((s, f) => s + n(f.downspouts), 0),
-  downFeet: g.faces.reduce((s, f) => s + n(f.downspouts) * n(f.downLen), 0),
+  downFeet: g.faces.reduce((s, f) => s + (f.downFeet != null ? n(f.downFeet) : n(f.downspouts) * n(f.downLen)), 0),
 })
 
 export const PROTECTION_LINES: Record<Exclude<TierId, 'standard'>, Omit<MaterialLine, 'qty'>> = {
@@ -115,8 +117,9 @@ export function gutterLines(g: GutterForm, opts: GutterLineOptions = {}): Materi
         ? { cat: 'Gouttières', item: 'Modèle Distinction 6 po avec crochet', qty: gutter, unit: 'pi', cost: 8.1, sell: 12.5 }
         : { cat: 'Gouttières', item: 'Gouttières 5 po (pi lin.)', qty: gutter, unit: 'pi', cost: 6.2, sell: 10.5 },
   )
-  if (downFeet) lines.push(six ? { cat: 'Descentes', item: 'Tuyaux 3 × 4 (descente)', qty: downFeet, unit: 'pi', cost: 6.4, sell: 10 } : { cat: 'Descentes', item: 'Tuyaux 2 × 3 (descente)', qty: downFeet, unit: 'pi', cost: 5.8, sell: 10 })
-  if (downspouts) lines.push(six ? { cat: 'Descentes', item: 'Coude A 3 × 4', qty: downspouts * 3, unit: 'unité', cost: 5.2, sell: 10 } : { cat: 'Descentes', item: 'Coudes A75 / B75', qty: downspouts * 3, unit: 'unité', cost: 4.5, sell: 9.5 })
+  // Steel gutters take steel downspouts and elbows.
+  if (downFeet) lines.push(steel ? { cat: 'Descentes', item: 'Descente acier', qty: downFeet, unit: 'pi', cost: 7.2, sell: 11 } : six ? { cat: 'Descentes', item: 'Tuyaux 3 × 4 (descente)', qty: downFeet, unit: 'pi', cost: 6.4, sell: 10 } : { cat: 'Descentes', item: 'Tuyaux 2 × 3 (descente)', qty: downFeet, unit: 'pi', cost: 5.8, sell: 10 })
+  if (downspouts) lines.push(steel ? { cat: 'Descentes', item: 'Coude A acier', qty: downspouts * 3, unit: 'unité', cost: 5.6, sell: 10.5 } : six ? { cat: 'Descentes', item: 'Coude A 3 × 4', qty: downspouts * 3, unit: 'unité', cost: 5.2, sell: 10 } : { cat: 'Descentes', item: 'Coudes A75 / B75', qty: downspouts * 3, unit: 'unité', cost: 4.5, sell: 9.5 })
   if (opts.tier && opts.tier !== 'standard') lines.push({ ...PROTECTION_LINES[opts.tier], qty: gutter })
   const addons = opts.addons ?? []
   if (addons.includes('fascia')) lines.push({ cat: 'Soffite / fascia', item: 'Fascia aluminium', qty: gutter, unit: 'pi', cost: 4.2, sell: 7 })

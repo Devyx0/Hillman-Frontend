@@ -176,7 +176,9 @@ export function FormulaireSection({ b }: { b: Builder }) {
 }
 
 /** Printable work order: quantities, form, colour, note and annotated photos — no prices (user story step 11). */
-function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: () => void }) {
+/** `materials`: the quote's cost lines (API mode) instead of this device's computed list; `note`: the server's note. */
+/** `work`: the lines of the « Travaux » block, already written (API mode: from the quote on the server). */
+export function WorkOrder({ b, open, onClose, note, materials, work }: { b: Builder; open: boolean; onClose: () => void; note?: string; materials?: { item: string; qty: number; unit: string }[]; work?: string[] }) {
   const { quote, client, gutter } = b
   const tot = gutterTotals(gutter)
   const tier = b.tiers.find((x) => x.id === b.tier)
@@ -200,6 +202,12 @@ function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: (
             </p>
             <p className="text-ink-secondary tnum">{client.mobile || client.phone}</p>
           </div>
+          {work ? (
+            <div>
+              <p className="label-caps">{t('Travaux')}</p>
+              {work.length ? work.map((w, i) => <p key={i} className={i === 1 ? 'font-semibold text-ink' : 'text-ink-secondary'}>{w}</p>) : <p className="text-ink-mute">—</p>}
+            </div>
+          ) : (
           <div>
             <p className="label-caps">{t('Travaux')}</p>
             <p className="text-ink-secondary">{t('Gouttières {size} po · {material}', { size: gutter.size, material: t(gutter.material) })}</p>
@@ -209,7 +217,9 @@ function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: (
             </p>
             {tier && b.tiered && <p className="text-ink-secondary">{t('Protection : {tier}', { tier: t(tier.label) })}</p>}
           </div>
+          )}
         </div>
+        {tot.gutter > 0 && (
         <div>
           <p className="label-caps mb-1">{t('Par côté')}</p>
           <ul className="divide-y divide-hairline rounded-lg border border-hairline">
@@ -218,7 +228,11 @@ function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: (
               .map((f) => (
                 <li key={f.id} className="px-3 py-1.5 flex justify-between gap-3">
                   <span>{t(f.label)}</span>
-                  <span className="tnum text-ink-secondary">{t('{g} pi lin. · {d} descentes × {l} pi', { g: f.gutter, d: f.downspouts, l: f.downLen })}</span>
+                  <span className="tnum text-ink-secondary">
+                    {f.downFeet != null
+                      ? t('{g} pi lin. · {d} descentes · {f} pi de tuyaux', { g: f.gutter, d: f.downspouts, f: f.downFeet })
+                      : t('{g} pi lin. · {d} descentes × {l} pi', { g: f.gutter, d: f.downspouts, l: f.downLen })}
+                  </span>
                 </li>
               ))}
             <li className="px-3 py-1.5 flex justify-between gap-3 font-semibold">
@@ -227,10 +241,11 @@ function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: (
             </li>
           </ul>
         </div>
+        )}
         <div>
           <p className="label-caps mb-1">{t('Matériel')}</p>
           <ul className="divide-y divide-hairline rounded-lg border border-hairline">
-            {b.costs.map((l, i) => (
+            {(materials ?? b.costs).filter((l) => l.qty).map((l, i) => (
               <li key={i} className="px-3 py-1.5 flex justify-between gap-3">
                 <span>{t(l.item)}</span>
                 <span className="tnum font-semibold">
@@ -240,10 +255,10 @@ function WorkOrder({ b, open, onClose }: { b: Builder; open: boolean; onClose: (
             ))}
           </ul>
         </div>
-        {b.workOrderNote && (
+        {(note ?? b.workOrderNote) && (
           <div>
             <p className="label-caps mb-1">{t('Note pour le bon de travail')}</p>
-            <p className="text-ink-secondary whitespace-pre-line">{t(b.workOrderNote)}</p>
+            <p className="text-ink-secondary whitespace-pre-line">{note ?? t(b.workOrderNote)}</p>
           </div>
         )}
         {photos.length > 0 && (

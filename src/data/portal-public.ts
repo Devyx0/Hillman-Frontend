@@ -13,6 +13,7 @@ import { NUMBERING } from './settings'
 import { REF, cacheClient, cacheQuote, ensureRep } from './api-sync'
 import { updateQuote } from './store'
 import { saveSignatureImage } from './signature-images'
+import { setRefusalReasons } from './refusal-reasons'
 
 export interface PublicPortal {
   no: string
@@ -25,6 +26,8 @@ export interface PortalExtras {
   attachments: PortalAttachment[]
   /** null: not signed (or the staff preview, which has no link). */
   cancellation: PortalCancellation | null
+  /** The company's active refusal reasons (the client's « Refuser » form); missing from older servers. */
+  refusalReasons?: { key: string; label: string }[]
 }
 
 /** Settings of the company behind each link loaded on this page (usePortalCompany reads them without signing in). */
@@ -56,6 +59,8 @@ function apply(r: PortalQuoteResponse): PublicPortal {
       sms_consent: false,
     } as ApiClient)
   }
+  // The company's reasons came with the quote (no sign-in to read them): the refused quote shows its reason's name.
+  if (r.refusal_reasons && c) setRefusalReasons(c.id, r.refusal_reasons.map((x, i) => ({ ...x, sort_order: i, is_system: false, is_active: true })))
   cacheQuote(r.quote)
   // The signature saved on the server: shown again after a reload or on another device (not only this session's drawing).
   if (r.signature) {
@@ -66,7 +71,7 @@ function apply(r: PortalQuoteResponse): PublicPortal {
     no: r.quote.display_number,
     detail: r.quote,
     settings: c ? PUBLIC_SETTINGS.get(c.id) ?? null : null,
-    extras: { attachments: r.attachments ?? [], cancellation: r.cancellation ?? null },
+    extras: { attachments: r.attachments ?? [], cancellation: r.cancellation ?? null, refusalReasons: r.refusal_reasons },
   }
 }
 
@@ -91,6 +96,11 @@ export async function publicAccept(token: string, name: string, signaturePng: st
 
 export async function publicRefuse(token: string, reason: string, comment?: string) {
   return apply(await api.portalRefuse(token, { reason: refusalApi(reason), comment: comment?.trim() || null }))
+}
+
+/** The client gives (or clears, null) their CAA-Québec member number: the quote comes back with the discount. */
+export async function publicSetCaa(token: string, memberNumber: string | null) {
+  return apply(await api.portalSetCaa(token, memberNumber))
 }
 
 /** The client's message to the team (« Texto » on the page). */

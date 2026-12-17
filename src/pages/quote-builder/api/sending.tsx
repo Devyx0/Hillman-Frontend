@@ -16,6 +16,7 @@ import { Dropdown } from '../../../components/dropdown'
 import { clientById, type Tone } from '../../../data/mock'
 import { locale, t } from '../../../i18n'
 import { sendQuoteTo, sendableDocument } from '../../../data/quote-send'
+import { refreshClient } from '../../../data/api-sync'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import type { ApiQuoteState } from './useApiQuote'
@@ -57,10 +58,27 @@ const STATUS_LABEL: Record<MessageStatus, [string, Tone]> = {
 /** Channels, PDF, « Envoyer », the result of the last send and the sends of this quote. */
 export function ApiSendSection({ s }: { s: S }) {
   const { quote } = s
+  // The email and number are where the quote goes: read the client again (the cached copy may predate an edit).
+  const [, setFresh] = useState(0)
   const client = clientById(quote.client_id)
   const email = client?.email || ''
   const phone = client?.mobile || client?.phone || ''
   const [channels, setChannels] = useState<Record<MessageChannel, boolean>>({ email: !!email, sms: false })
+  useEffect(() => {
+    let live = true
+    refreshClient(quote.client_id).then(
+      (c) => {
+        if (!live) return
+        setFresh((n) => n + 1)
+        if (c.email && !email) setChannels((ch) => ({ ...ch, email: true }))
+      },
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per quote
+  }, [quote.client_id])
   const [docs, setDocs] = useState<{ status: 'loading' | 'ready' | 'error'; rows: ApiDocument[] }>({ status: 'loading', rows: [] })
   const [docId, setDocId] = useState('')
   const [step, setStep] = useState<null | 'pdf' | 'send'>(null)

@@ -6,7 +6,6 @@ import { ColorWheel } from '../../../components/ColorWheel'
 import { confirmAction } from '../../../components/states'
 import { useAuth } from '../../../auth/AuthContext'
 import { API_MODE } from '../../../api/config'
-import { REFUSAL_CHOICES } from '../../../api/mappers'
 import { QUOTES, STATUS_TONE } from '../../../data/mock'
 import { REFUSAL_REASONS, STATUS_DEFS, addRefusalReason, removeRefusalReason, saveStatuses, type StatusDef } from '../../../data/settings'
 import { LEAD_STAGE_KEYS, STATUS_STYLES, TONE_HEX, saveStatusStyles, type StatusStyle, type StyleKind } from '../../../data/status-style'
@@ -18,6 +17,7 @@ import { logChange } from './data'
 import { Toggle } from './shared'
 import { ApiLeadStagesCard } from './ApiLeadStagesCard'
 import { ApiQuoteStatusesCard } from './ApiQuoteStatusesCard'
+import { ApiRefusalReasonsCard } from './ApiRefusalReasonsCard'
 
 /** One editable row: `name` is the fixed key, `label` / `color` what is shown. */
 type Row = StatusDef & { label: string; color: string }
@@ -69,7 +69,7 @@ export function StatusesTab() {
       ) : (
         <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
           <div className="min-w-0">{API_MODE ? <ApiQuoteStatusesCard me={me} /> : <QuoteStatusesCard me={me} />}</div>
-          {API_MODE ? <ApiRefusalReasonsCard /> : <RefusalReasonsCard me={me} />}
+          {API_MODE ? <ApiRefusalReasonsCard me={me} /> : <RefusalReasonsCard me={me} />}
         </div>
       )}
     </div>
@@ -271,23 +271,6 @@ function RefusalReasonsCard({ me }: { me: string }) {
           <Plus className="w-4 h-4" />
         </button>
       </form>
-    </Card>
-  )
-}
-
-/** With the server, the refusal reasons are a fixed list (the refusal_reason enum): shown, not editable. */
-function ApiRefusalReasonsCard() {
-  return (
-    <Card title={t('Raisons de refus')} icon={CircleSlash} pad={false}>
-      <p className="px-5 pt-3 text-xs text-ink-mute">{t('Demandées quand une soumission passe à « Refusé ». Elles alimentent les rapports. La liste est fixée par le système.')}</p>
-      <ul className="divide-y divide-hairline mt-2">
-        {REFUSAL_CHOICES.map((r) => (
-          <li key={r} className="flex items-center gap-2 px-4 py-2 text-sm text-ink-secondary">
-            <span className="flex-1">{t(r)}</span>
-            <Lock className="w-3.5 h-3.5 text-ink-faint" aria-label={t('Raison du système')} />
-          </li>
-        ))}
-      </ul>
     </Card>
   )
 }

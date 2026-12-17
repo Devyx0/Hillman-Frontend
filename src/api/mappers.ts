@@ -57,15 +57,18 @@ export const OPEN_API_STATUSES: QuoteStatus[] = ['none', 'in_quote', 'in_progres
 export const REFUSAL_FR: Record<RefusalReason, string> = {
   price_too_high: 'Prix trop élevé',
   timeline_too_long: 'Délai trop long',
-  chose_other_contractor: 'A choisi un concurrent',
+  chose_other_contractor: 'Autre entrepreneur choisi',
   project_postponed: 'Projet reporté',
   other: 'Autre',
-  other_variant_chosen: 'Autre version choisie',
+  other_variant_chosen: 'Autre version signée',
 }
 /** Reasons a user may pick (other_variant_chosen is set by the server when another version is signed). */
-export const REFUSAL_CHOICES = ['Prix trop élevé', 'Délai trop long', 'A choisi un concurrent', 'Projet reporté', 'Autre']
-export const refusalApi = (fr?: string): Exclude<RefusalReason, 'other_variant_chosen'> =>
-  (Object.entries(REFUSAL_FR).find(([k, v]) => v === fr && k !== 'other_variant_chosen')?.[0] as Exclude<RefusalReason, 'other_variant_chosen'>) ?? 'other'
+export const REFUSAL_CHOICES = ['Prix trop élevé', 'Délai trop long', 'Autre entrepreneur choisi', 'Projet reporté', 'Autre']
+/** The key sent to the server: a reason key as is (company reasons), else the built-in key of a French name. */
+export const refusalApi = (reason?: string): string =>
+  reason && /^[a-z0-9_]{1,40}$/.test(reason) && reason !== 'other_variant_chosen'
+    ? reason
+    : (Object.entries(REFUSAL_FR).find(([k, v]) => v === reason && k !== 'other_variant_chosen')?.[0] ?? 'other')
 
 // ── Lead stages ──────────────────────────────────────────────────────────────
 export const STAGE_FR: Record<LeadStage, string> = {

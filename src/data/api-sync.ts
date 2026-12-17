@@ -6,13 +6,14 @@
  * Collections are mutated in place (splice / Object.assign) because modules hold references to them.
  */
 import * as api from '../api/endpoints'
-import { STATUS_FR, REFUSAL_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, phoneOrText, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
+import { STATUS_FR, REFUSAL_CHOICES, STAGE_FR, CLIENT_TYPE_FR, formatPhone, phoneOrText, localDate, localDateTime, subtotalFromTotal, toNum } from '../api/mappers'
 import type { ApiCatalogue, ApiClient, ApiCompany, ApiCompanySettings, ApiLead, ApiLeadSource, ApiQuote, ApiQuoteListItem, ApiRepresentative, ApiWorkType, LeadStage, MeResponse, Uuid } from '../api/types'
 import { CLIENTS, COMPANIES, LEADS, ME, isHiddenCompany, QUOTES, REPS, THREADS, TODAY, WORK_TYPES, type Appointment, type Client, type CompanyId, type Lead, type Rep } from './mock'
 import { LEAD_SOURCES, NUMBERING, REFUSAL_REASONS } from './settings'
 import { commit, onCommit, type QuoteRecord } from './store'
 import { saveSignatureImage } from './signature-images'
 import { findIndexed, replaceAll } from './indexed'
+import { loadRefusalReasons, onRefusalReasons, refusalLabel, resetRefusalReasons } from './refusal-reasons'
 import { clearSnapshots, readSnapshot, writeSnapshot } from './persist'
 import { API_MODE, API_URL } from '../api/config'
 import { getLang, locale } from '../i18n'
@@ -130,6 +131,18 @@ export function mapClient(c: ApiClient): Client {
 /** Days between a date (YYYY-MM-DD) and today. */
 const daysSince = (iso: string) => Math.max(0, Math.round((new Date(TODAY + 'T12:00').getTime() - new Date(iso + 'T12:00').getTime()) / 864e5))
 
+/**
+ * Refusal reason of a list row. The list carries only the built-in value (other for a company's own reason): a key
+ * already read from the full quote is kept.
+ */
+function listRefusal(q: ApiQuoteListItem): Pick<QuoteRecord, 'refusalReason' | 'refusalReasonKey'> {
+  if (!q.refusal_reason) return { refusalReason: undefined, refusalReasonKey: undefined }
+  const prev = findIndexed(QUOTES, 'id', (x) => x.id, q.id) as QuoteRecord | undefined
+  // Older servers send only the built-in value (other for a custom reason): keep the key already known then.
+  const key = q.refusal_reason_key ?? (q.refusal_reason === 'other' && prev?.refusalReasonKey ? prev.refusalReasonKey : q.refusal_reason)
+  return { refusalReasonKey: key, refusalReason: refusalLabel(q.company_id, key, q.refusal_reason, q.refusal_reason_label) }
+}
+
 export function mapQuote(q: ApiQuoteListItem): QuoteRecord {
   const company = companySlug(q.company_id) ?? 'toit'
   const rates = companyRates(company)
@@ -156,7 +169,7 @@ export function mapQuote(q: ApiQuoteListItem): QuoteRecord {
     daysInStatus: daysSince(q.quote_date),
     hot: false,
     nextActionDate: TODAY,
-    refusalReason: q.refusal_reason ? REFUSAL_FR[q.refusal_reason] : undefined,
+    ...listRefusal(q),
     followUpStopped: q.follow_ups_stopped_at ? (STATUS_FR[q.status] ?? 'Arrêtées') : undefined,
     parentId: q.variant_of_quote_id ?? undefined,
     variantLabel: q.variant_label ?? undefined,
@@ -191,7 +204,8 @@ export function mapQuoteDetail(q: ApiQuote): QuoteRecord {
     daysInStatus: daysSince(q.quote_date),
     hot: false,
     nextActionDate: prev?.nextActionDate ?? TODAY,
-    refusalReason: q.refusal_reason ? REFUSAL_FR[q.refusal_reason] : undefined,
+    refusalReasonKey: q.refusal_reason_key ?? q.refusal_reason ?? undefined,
+    refusalReason: refusalLabel(q.company_id, q.refusal_reason_key ?? q.refusal_reason, q.refusal_reason, q.refusal_reason_label),
     followUpStopped: q.follow_ups_stopped_at ? (STATUS_FR[q.status] ?? 'Arrêtées') : undefined,
     parentId: q.variant_of_quote_id ?? undefined,
     variantLabel: q.variant_label ?? undefined,
@@ -583,7 +597,24 @@ function applyReference(me: MeResponse, ref: Reference) {
   // Lead sources, refusal reasons and statuses follow the API.
   replaceAll(LEAD_SOURCES, ref.sources.map((s) => ({ id: s.id, name: s.name, active: true, kind: 'manuel' as const })))
   replaceAll(REFUSAL_REASONS, REFUSAL_CHOICES)
+  // Each company's refusal reasons (its own names): read in the background; quote rows are relabelled when they arrive.
+  for (const c of REF.companies) loadRefusalReasons(c.id).catch(() => undefined)
 }
+
+// A company's refusal reasons arrived or were edited: rows refused with one of them show its current name.
+onRefusalReasons((uuid) => {
+  const slug = companySlug(uuid)
+  let changed = false
+  for (const q of QUOTES as QuoteRecord[]) {
+    if (q.company !== slug || !q.refusalReasonKey) continue
+    const label = refusalLabel(uuid, q.refusalReasonKey)
+    if (label && label !== q.refusalReason) {
+      q.refusalReason = label
+      changed = true
+    }
+  }
+  if (changed) commit()
+})
 
 function restoreSnapshot(me: MeResponse, snap: Snapshot) {
   REPS.splice(0, REPS.length)
@@ -659,6 +690,7 @@ export async function hydrate(me: MeResponse) {
   REPS.splice(0, REPS.length)
   CLIENTS.splice(0, CLIENTS.length)
   clientFill.queued.clear()
+  resetRefusalReasons()
   pendingFill.length = 0
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)
@@ -719,6 +751,7 @@ export function resetData() {
   REF.sync = { state: 'idle', loaded: 0 }
   CLIENTS.splice(0, CLIENTS.length)
   clientFill.queued.clear()
+  resetRefusalReasons()
   pendingFill.length = 0
   QUOTES.splice(0, QUOTES.length)
   LEADS.splice(0, LEADS.length)

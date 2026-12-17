@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileText, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
@@ -42,7 +42,8 @@ import {
   type Pricing,
 } from './portal/pricing'
 import { PortalError, PortalFooter, PortalHeader, PortalNotFound, PortalSkeleton, companyInfo, formatSignedAt, portalHref, usePortalCompany, usePortalQuote, usePortalToken, useRestoreStaffLanguage } from './portal/shell'
-import { publicAccept, publicMessage, publicPdf, publicRefuse, publicSetAddon, type PortalExtras } from '../data/portal-public'
+import { useRefusalChoices } from '../data/refusal-reasons'
+import { publicAccept, publicMessage, publicPdf, publicRefuse, publicSetAddon, publicSetCaa, type PortalExtras } from '../data/portal-public'
 import { signedCopyPdf } from '../lib/signed-copy'
 import { PaymentList, PriceTable, VideoLink } from './portal/blocks'
 
@@ -102,6 +103,12 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
   const apiPlans = server ? server.addons.filter((a) => a.option_group) : null
   const apiOptions = server ? server.addons.filter((a) => !a.option_group && a.is_client_selectable) : null
   const pricing = server ? apiPortalPricing(server, q.workType) : portalPricing(q)
+  // Refusal reasons: the company's (value = key) — sent with the client's link, read for the staff preview.
+  const staffReasons = useRefusalChoices(server && !token ? [server.company_id] : [])
+  const refusalChoices: { value: string; label: string }[] = !API_MODE
+    ? REFUSAL_REASONS.filter((r) => r !== 'Pas de réponse du client').map((r) => ({ value: r, label: r }))
+    : (token ? extras?.refusalReasons : undefined)?.map((r) => ({ value: r.key, label: r.label }))
+      ?? (token ? REFUSAL_CHOICES.map((r) => ({ value: r, label: r })) : staffReasons.map((r) => ({ value: r.key, label: r.label })))
   const { included, exclusions } = server ? apiPortalScope(server) : portalScope(q)
   // The work address: the quote's site on the server, else the client's address (parts left out when empty).
   const siteAddress = (server
@@ -117,6 +124,18 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
       await reload()
     }
   }
+  /** CAA-Québec member number: the client's link through its token, staff (preview) on the quote. */
+  const setCaa = async (member: string | null) => {
+    if (!server) return
+    if (token) setDetail((await publicSetCaa(token, member)).detail)
+    else {
+      await api.updateQuote(server.id, { caa_member_number: member })
+      await reload()
+    }
+  }
+  // Offered when the company has a CAA rate (or the quote already carries a member number).
+  const caaPct = settings?.caa_discount_pct ?? server?.caa_discount_pct ?? null
+  const caaOffered = !!server && (caaPct != null || !!server.caa_member_number)
   const company = companyInfo(q.company, settings)
   const companyPhone = company.phone
   const rbq = company.rbq
@@ -323,7 +342,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                 })}
               </div>
               )}
-              {/* CAA: no client-page endpoint yet (#23); staff set it on the quote. Demo only. */}
+              {/* CAA, demo mode (with the server: ApiCaaBox, its own section). */}
               {!API_MODE && (
               <div className="mt-5 rounded-xl border border-hairline p-4">
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -347,6 +366,12 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                 )}
               </div>
               )}
+            </PortalSection>
+          )}
+
+          {server && caaOffered && (
+            <PortalSection title={t('Rabais CAA-Québec')} kicker={t('Options')}>
+              <ApiCaaBox detail={server} pct={caaPct} max={settings?.caa_discount_max ?? server.caa_discount_max ?? null} big={big} locked={isSigned || isClosed} onSave={setCaa} />
             </PortalSection>
           )}
 
@@ -498,14 +523,14 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
           {step === 'refuse' && !tablet && (
             <PortalSection id="refuser" title={t('Refuser la soumission')}>
               <div className="flex flex-wrap gap-2">
-                {(API_MODE ? REFUSAL_CHOICES : REFUSAL_REASONS.filter((r) => r !== 'Pas de réponse du client')).map((r) => (
+                {refusalChoices.map((r) => (
                   <button
-                    key={r}
-                    onClick={() => setReason(r)}
-                    aria-pressed={reason === r}
-                    className={cn('h-9 px-3.5 rounded-full text-sm font-semibold border transition-colors', reason === r ? 'bg-ink text-white border-ink' : 'bg-white border-hairline-strong text-ink-secondary hover:bg-sand')}
+                    key={r.value}
+                    onClick={() => setReason(r.value)}
+                    aria-pressed={reason === r.value}
+                    className={cn('h-9 px-3.5 rounded-full text-sm font-semibold border transition-colors', reason === r.value ? 'bg-ink text-white border-ink' : 'bg-white border-hairline-strong text-ink-secondary hover:bg-sand')}
                   >
-                    {t(r)}
+                    {t(r.label)}
                   </button>
                 ))}
               </div>
@@ -992,6 +1017,85 @@ function ClosedPanel({ q, justRefused, phone }: { q: QuoteRecord; justRefused: b
  * server sends back. A group where the rep included several plans (one per section of the house) is shown as
  * separate switches instead, so each can be kept or left out. Locked once the quote is signed or refused.
  */
+/** The client gives their CAA-Québec member number; the server applies the company's rate (and cap) to the subtotal. */
+function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote; pct: string | number | null; max: string | number | null; big: boolean; locked: boolean; onSave: (member: string | null) => Promise<void> }) {
+  const saved = detail.caa_member_number ?? ''
+  const [on, setOn] = useState(!!saved)
+  const [no, setNo] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setOn(!!saved)
+    setNo(saved)
+  }, [saved])
+  const discount = toNum(detail.caa_discount_amount ?? 0)
+  const save = async (member: string | null) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await onSave(member)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const rate = pct != null ? Number(pct).toLocaleString(locale(), { maximumFractionDigits: 2 }) : null
+  const cap = max != null ? money(toNum(max), false) : null
+  return (
+    <div className="rounded-xl border border-hairline p-4">
+      <label className={cn('flex items-start gap-3', locked ? 'cursor-default' : 'cursor-pointer')}>
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={locked || busy}
+          onChange={() => {
+            // Unticked with a number saved: the discount is removed.
+            if (on && saved) void save(null)
+            if (on) setNo('')
+            setOn(!on)
+          }}
+          className="w-5 h-5 mt-0.5 accent-[var(--color-primary)] shrink-0"
+        />
+        <span className="min-w-0">
+          <span className={cn('flex items-center gap-1.5 font-semibold', big ? 'text-md' : 'text-sm')}>
+            <BadgePercent className="w-4 h-4 text-tone-good" />
+            {t('Je suis membre CAA-Québec')}
+          </span>
+          <span className="block text-xs text-ink-mute mt-0.5">
+            {rate
+              ? cap
+                ? t('Rabais de {pct} % sur le prix avant taxes (maximum {cap}). Les taxes sont calculées sur le prix réduit. La carte de membre sera vérifiée le jour des travaux.', { pct: rate, cap })
+                : t('Rabais de {pct} % sur le prix avant taxes. Les taxes sont calculées sur le prix réduit. La carte de membre sera vérifiée le jour des travaux.', { pct: rate })
+              : t('La carte de membre sera vérifiée le jour des travaux.')}
+          </span>
+        </span>
+        {saved && discount > 0 && <span className="ml-auto text-sm font-semibold tnum text-tone-good-ink whitespace-nowrap">− {money(discount)}</span>}
+      </label>
+      {on && !locked && (
+        <form
+          className="flex flex-wrap items-end gap-2 mt-3 pl-8"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (no.trim() && no.trim() !== saved) void save(no.trim())
+          }}
+        >
+          <label className="flex flex-col gap-1 flex-1 min-w-[10rem] max-w-xs">
+            <span className="label-caps">{t('No de membre CAA')}</span>
+            <input value={no} onChange={(e) => setNo(e.target.value)} maxLength={30} inputMode="numeric" className="form-input" />
+          </label>
+          {no.trim() !== saved && (
+            <button className="btn btn-md btn-primary" disabled={!no.trim() || busy}>
+              {busy && <LoaderCircle className="w-4 h-4 animate-spin" />}
+              {saved ? t('Mettre à jour') : t('Appliquer le rabais')}
+            </button>
+          )}
+        </form>
+      )}
+      {locked && saved && <p className="text-xs text-ink-mute mt-2 pl-8 tnum">{t('No de membre : {no}', { no: saved })}</p>}
+    </div>
+  )
+}
+
 function ApiPlanChoices({ plans, big, locked, onSet }: { plans: ApiQuote['addons']; big: boolean; locked: boolean; onSet: (id: string, on: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null)
   const groups = [...new Set(plans.map((a) => a.option_group as string))]

@@ -31,6 +31,8 @@ export type QuoteStatus =
 /** Statuses a user may set with PATCH /quotes/:id/status. */
 export type ManualQuoteStatus = 'in_quote' | 'in_progress' | 'to_call_back' | 'to_call_back_next_year' | 'client_will_call_back' | 'completed'
 export type RefusalReason = 'price_too_high' | 'timeline_too_long' | 'chose_other_contractor' | 'project_postponed' | 'other' | 'other_variant_chosen'
+/** A company's refusal reason (built-in ones can be renamed or turned off, never removed). */
+export interface ApiRefusalReason { key: string; label: string; sort_order: number; is_system: boolean; is_active: boolean }
 export type ObligationForm = 'pitched_roof' | 'flat_roof' | 'metal_roof' | 'gutter' | 'renovation'
 export type ExpertiseStatus = 'included' | 'not_included' | 'to_verify'
 export type DocumentKind = 'client_quote' | 'quantity_list' | 'signed_contract' | 'work_order'
@@ -340,6 +342,9 @@ export interface ApiQuoteListItem {
   last_viewed_at: string | null
   first_sent_at: string | null
   refusal_reason: RefusalReason | null
+  /** The company refusal reason chosen, and its name there (custom and turned-off reasons included). */
+  refusal_reason_key?: string | null
+  refusal_reason_label?: string | null
   follow_ups_stopped_at: string | null
   variant_of_quote_id: Uuid | null
   variant_label: string | null
@@ -362,7 +367,9 @@ export interface RoofObligations {
   note: string | null
 }
 
-export interface GutterSide { side: 'front' | 'back' | 'left' | 'right' | 'other'; label?: string | null; gutter_ft?: Decimal | null; downspout_ft?: Decimal | null }
+export interface GutterSide { side: 'front' | 'back' | 'left' | 'right' | 'other'; label?: string | null; gutter_ft?: Decimal | null; downspout_ft?: Decimal | null; downspout_count?: number | null }
+/** « Toit » on the gutter form: the roof material (the slope is roof_pitch). */
+export type RoofType = 'shingles' | 'metal' | 'membrane'
 export interface GutterObligations {
   quote_id?: Uuid
   material: 'aluminum' | 'steel' | null
@@ -379,7 +386,9 @@ export interface GutterObligations {
   remove_existing?: boolean
   ladders: string | null
   storeys: string | null
+  /** « Pente du toit », free text (e.g. 8/12). */
   roof_pitch: string | null
+  roof_type?: RoofType | null
   leaning: string | null
   drip: string | null
   note: string | null
@@ -491,6 +500,10 @@ export interface ApiQuote {
   accepted_via: 'client_portal' | 'office' | null
   refused_at: string | null
   refusal_reason: RefusalReason | null
+  /** The company refusal reason chosen (custom ones too); refusal_reason keeps the built-in value (other for a custom one). */
+  refusal_reason_key?: string | null
+  /** The company's name for refusal_reason_key (custom and turned-off reasons included). */
+  refusal_reason_label?: string | null
   refusal_comment: string | null
   follow_ups_stopped_at: string | null
   follow_up_stop_reason: string | null

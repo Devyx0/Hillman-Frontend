@@ -2,12 +2,14 @@
  * Quote editor with the backend (route `soumissions/:id` in API mode). The quote is loaded with GET /quotes/:id
  * and every section saves through its endpoint; totals, taxes and margins always come from the server.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { GutterObligations } from '../../../api/types'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
-import { OPEN_API_STATUSES, REFUSAL_FR, toNum } from '../../../api/mappers'
+import { OPEN_API_STATUSES, toNum } from '../../../api/mappers'
+import { refusalLabel } from '../../../data/refusal-reasons'
 import { useAuth } from '../../../auth/AuthContext'
 import { useAccess } from '../../../auth/access'
 import { StatusPicker } from '../../../components/quote-shared'
@@ -29,7 +31,8 @@ import { BuilderSection } from '../../../components/quote-shared'
 import { useQuoteBuilder, type Builder } from '../useQuoteBuilder'
 import { ActionsMenu, ComposeDrawer } from '../../../components/messaging'
 import { ApiActualProfit, ApiAttachments, ApiCaaOption, ApiPaymentDialog, ApiPaymentSchedule, ApiWorkOrderNote } from './money'
-import { FormulaireSection, QuantitesSection } from '../GutterSections'
+import { ApiQuantitesSection } from './quantites'
+import { gutterFormFromServer } from './gutter-sync'
 import { EnvoiSection } from '../EnvoiSection'
 import { SuiviSection } from '../SuiviSection'
 
@@ -102,6 +105,11 @@ function Editor({ s }: { s: S }) {
   // are shown too, on this draft only; the saved data is in Obligations (PUT /obligations) and Coûtants; protection plans are the catalogue's grouped add-ons. It works on this device's
   // draft only and never writes the quote's amounts or status (see syncQuoteAmounts, EnvoiSection, recordPayment).
   const b = useQuoteBuilder(quoteById(quote.id)!)
+  // Signature Gouttières: the quantities follow the gutter form saved on the server.
+  const gutterObligations = quote.work_type?.obligation_form === 'gutter' ? (quote.obligations as GutterObligations | null) : null
+  useEffect(() => {
+    if (gutterObligations) b.setGutter(gutterFormFromServer(gutterObligations, b.gutter))
+  }, [gutterObligations]) // eslint-disable-line react-hooks/exhaustive-deps
   const [paying, setPaying] = useState(false)
   const company = b.quote.company
   const [params, setParams] = useSearchParams()
@@ -179,9 +187,9 @@ function Editor({ s }: { s: S }) {
             <>
               <ApiInfosSection s={s} />
               <ApiObligationsSection s={s} />
-              {/* Signature Gouttières' form and quantities: this device's draft only (no backend fields for them). */}
-              {company === 'sg' && <FormulaireSection b={b} />}
-              {company === 'sg' && <QuantitesSection b={b} />}
+              {/* Signature Gouttières: the gutter form is Obligations above; « Quantités » is the quote's cost lines, with the
+                  quantities computed from the form next to them. */}
+              {company === 'sg' && quote.work_type?.obligation_form === 'gutter' && <ApiQuantitesSection s={s} b={b} />}
             </>,
           )}
           {panel(
@@ -514,7 +522,7 @@ function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) 
         {quote.refused_at && (
           <p className="text-tone-critical-ink">
             <span className="font-semibold">{t('Refusée le {date}', { date: longDate(quote.refused_at) })}</span>
-            {quote.refusal_reason && ` · ${t(REFUSAL_FR[quote.refusal_reason])}`}
+            {quote.refusal_reason && ` · ${t(refusalLabel(quote.company_id, quote.refusal_reason_key ?? quote.refusal_reason, quote.refusal_reason) ?? '')}`}
             {quote.refusal_comment && <span className="block text-ink-mute">« {quote.refusal_comment} »</span>}
           </p>
         )}

@@ -12,7 +12,7 @@ import type {
   ApiCompanyUser, ApiMyProfile, ApiCompanySettings, UpdateCompanySettingsBody, UpdateCompanySendingBody, QuoteNumbering, CatalogueEntityKey, ApplyMarginResult,
   ApiQuoteTemplate, QuoteTemplateBody, ApiAppointment, AppointmentBody, AppointmentStatus, ClientNotification, ScheduleConflict, ApiCalendarConnections, ApiCalendarConnection, ApiCalendarBusyTime, CalendarProviderName, AppointmentType, ApiMessageTemplate, MessageTemplateBody, MessageChannel, MessagePurpose, ApiFollowUpStep, FollowUpStepBody, ApiIntakeKey, ApiNote, ConvertLeadBody, ConvertLeadResult, DuplicateMatch, InviteUserBody, NoteSubject, UpdateMeBody,
   ClientFields, ClientType, CreateConsentBody, CreateLeadBody, DownloadLink, ExpertiseStatus, IntakeLeadBody, LeadStage,
-  ManualQuoteStatus, MeResponse, Page, QuoteStatus, RefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
+  ManualQuoteStatus, MeResponse, Page, QuoteStatus, ApiRefusalReason, UpdateLeadBody, UpdateQuoteBody, Uuid,
   SendQuoteBody, SendQuoteResult, ApiConversation, ApiConversationMessage, ApiQuoteFollowUps,
 } from './types'
 
@@ -98,7 +98,8 @@ export const changeQuoteStatus = (id: Uuid, status: ManualQuoteStatus) => http.p
 /** Accepted at the office. With signer_name + signature_png (PNG data URL) the drawn signature is saved with the quote. */
 export const acceptQuote = (id: Uuid, body: { signer_name?: string; signature_png?: string; consent_text?: string; in_person?: boolean } = {}) =>
   http.post<ApiQuote>(`/quotes/${enc(id)}/accept`, body)
-export const refuseQuote = (id: Uuid, body: { reason: Exclude<RefusalReason, 'other_variant_chosen'>; comment?: string | null }) =>
+/** reason: a key of the company's refusal reasons (GET /companies/:id/refusal-reasons). */
+export const refuseQuote = (id: Uuid, body: { reason: string; comment?: string | null }) =>
   http.post<ApiQuote>(`/quotes/${enc(id)}/refuse`, body)
 export const duplicateQuote = (id: Uuid, body: { as_version?: boolean; variant_label?: string | null } = {}) =>
   http.post<ApiQuote>(`/quotes/${enc(id)}/duplicate`, body)
@@ -297,6 +298,11 @@ export const updateLeadSource = (id: Uuid, body: { name?: string; sort_order?: n
 export const deleteLeadSource = (id: Uuid) => http.del(`/lead-sources/${enc(id)}`)
 
 // ── Paramètres › Statuts › Statuts de soumission (read: members; save: admin of the company) ──
+/** Refusal reasons of the company in display order, inactive ones included (members). */
+export const listRefusalReasons = (companyId: Uuid) => http.get<ApiRefusalReason[]>(`/companies/${enc(companyId)}/refusal-reasons`)
+/** Admin. The whole list in order: no key = new reason; built-in reasons stay (turn them off); at least one active. */
+export const saveRefusalReasons = (companyId: Uuid, reasons: { key?: string; label: string; active: boolean }[]) =>
+  http.put<ApiRefusalReason[]>(`/companies/${enc(companyId)}/refusal-reasons`, { reasons })
 export const listQuoteStatuses = (companyId: Uuid) => http.get<ApiQuoteStatusSetting[]>(`/companies/${enc(companyId)}/quote-statuses`)
 /** The whole list in order, every status once. */
 export const saveQuoteStatuses = (companyId: Uuid, statuses: { key: QuoteStatus; label: string; color: string; stops_follow_ups: boolean }[]) =>
@@ -399,6 +405,8 @@ export interface PortalQuoteResponse {
   attachments?: PortalAttachment[]
   /** Signed quotes: the cancellation request, its deadline (10 days after signing) and whether one can be sent. */
   cancellation?: PortalCancellation | null
+  /** The company's active refusal reasons, for the client's « Refuser » form. */
+  refusal_reasons?: { key: string; label: string }[]
 }
 export interface PortalAttachment { id: Uuid; name: string; mime_type: string; size_bytes: string; url: string | null }
 export type CancelReason = 'price_too_high' | 'timeline_too_long' | 'chose_other_contractor' | 'project_postponed' | 'other'
@@ -413,6 +421,9 @@ export const portalAccept = (token: string, body: { signer_name: string; signatu
   request<PortalQuoteResponse>('POST', `${portalPath(token)}/accept`, { anonymous: true, body })
 export const portalRefuse = (token: string, body: Parameters<typeof refuseQuote>[1]) =>
   request<PortalQuoteResponse>('POST', `${portalPath(token)}/refuse`, { anonymous: true, body })
+/** The client gives (or clears, null) their CAA-Québec member number: the quote comes back with the discount. */
+export const portalSetCaa = (token: string, memberNumber: string | null) =>
+  request<PortalQuoteResponse>('PATCH', `${portalPath(token)}/caa`, { anonymous: true, body: { member_number: memberNumber } })
 /** The client writes to the team: an unread message of their conversation (stops the follow-ups). 5 per hour. */
 export const portalMessage = (token: string, body: string) => request<{ sent: true }>('POST', `${portalPath(token)}/message`, { anonymous: true, body: { body } })
 /** Signed quotes, within 10 days, once: recorded, sent to the team and confirmed by e-mail. The status does not change. */

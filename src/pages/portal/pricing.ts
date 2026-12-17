@@ -26,7 +26,7 @@ export const portalPricing = (q: QuoteRecord): Pricing => quotePricing(q)
  * The amounts are the server's own (subtotal, taxes, total): nothing is computed here. The lines show the base price,
  * the add-ons included in the price (the chosen protection plans among them) and the discount; when those lines do not
  * add up to the server's subtotal (a price built from cost lines, which the client page does not receive), one line
- * with the subtotal is shown instead. No CAA discount: the client page has no CAA field yet (#23).
+ * with the subtotal is shown instead. The CAA-Québec discount (member number on the quote) is its own line.
  */
 export function apiPortalPricing(detail: ApiQuote, workType: string): Pricing {
   const subtotal = toNum(detail.totals.subtotal)
@@ -35,9 +35,11 @@ export function apiPortalPricing(detail: ApiQuote, workType: string): Pricing {
   for (const a of detail.addons.filter((x) => x.is_included)) lines.push({ label: a.option_group ? 'Protection · {item}' : 'Ajout · {item}', item: a.description, amount: toNum(a.amount) })
   const discount = toNum(detail.discount_amount)
   if (discount) lines.push({ label: 'Escompte', amount: -discount })
+  const caa = toNum(detail.caa_discount_amount ?? 0)
+  if (caa) lines.push({ label: 'Rabais CAA-Québec', amount: -caa })
   const sum = lines.reduce((n, l) => n + l.amount, 0)
   const shown = lines.length && Math.abs(sum - subtotal) < 0.01 ? lines : [{ label: '{item}', item: workType, amount: subtotal }]
-  return { lines: shown, tiers: undefined, tier: undefined, caaDiscount: 0, before: subtotal, subtotal, gst: toNum(detail.totals.gst), qst: toNum(detail.totals.qst), total: toNum(detail.totals.total) }
+  return { lines: shown, tiers: undefined, tier: undefined, caaDiscount: caa, before: subtotal + caa, subtotal, gst: toNum(detail.totals.gst), qst: toNum(detail.totals.qst), total: toNum(detail.totals.total) }
 }
 
 /**

@@ -123,6 +123,8 @@ export function updateLead(id: string, patch: Partial<Lead> & { quoteId?: string
 export interface QuoteExtra {
   /** Why the client refused (set with status "Refusé"). */
   refusalReason?: string
+  /** Server key of the reason (company refusal reasons), to relabel it when the company renames it. */
+  refusalReasonKey?: string
   /** Automatic follow-up sequence paused on this quote. */
   followUpPaused?: boolean
   /** Why follow-ups stopped (signed, refused, client replied, STOP…). */

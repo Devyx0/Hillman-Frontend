@@ -219,7 +219,8 @@ const GUTTER_FIELDS: FieldDef[] = [
   { key: 'downspout_count', label: 'Nombre de descentes', kind: 'int' },
   { key: 'ladders', label: 'Échelles', kind: 'text' },
   { key: 'storeys', label: 'Étages', kind: 'text' },
-  { key: 'roof_pitch', label: 'Toit (pente)', kind: 'text' },
+  { key: 'roof_type', label: 'Toit', kind: 'select', options: [['', '—'], ['shingles', 'Bardeaux'], ['metal', 'Tôle'], ['membrane', 'Membrane']] },
+  { key: 'roof_pitch', label: 'Pente du toit', kind: 'text' },
   { key: 'leaning', label: 'Penchées', kind: 'text' },
   { key: 'drip', label: 'Larmier', kind: 'text' },
   { key: 'has_supreme_screw_hook', label: 'Crochet vissé Suprême', kind: 'bool' },
@@ -235,7 +236,7 @@ const RENO_FIELDS: FieldDef[] = [
 ]
 
 const NO_FIELDS: FieldDef[] = []
-type SideRow = { side: GutterSide['side']; label: string; gutter: string; downspout: string }
+type SideRow = { side: GutterSide['side']; label: string; gutter: string; downspout: string; count: string }
 const SIDES: [GutterSide['side'], string][] = [['front', 'Avant'], ['back', 'Arrière'], ['left', 'Gauche'], ['right', 'Droite'], ['other', 'Autre']]
 const FORM_FIELDS = (form: ObligationForm) => (form === 'gutter' ? GUTTER_FIELDS : form === 'renovation' ? RENO_FIELDS : ROOF_FIELDS)
 const FORM_TITLE: Record<ObligationForm, string> = { pitched_roof: 'Toit en pente', flat_roof: 'Toit plat', metal_roof: 'Toit en métal', gutter: 'Gouttières', renovation: 'Rénovation' }
@@ -260,10 +261,13 @@ export function ApiObligationsSection({ s }: { s: S }) {
       label: x.label ?? '',
       gutter: x.gutter_ft == null ? '' : String(Math.round(Number(x.gutter_ft))),
       downspout: x.downspout_ft == null ? '' : String(Math.round(Number(x.downspout_ft))),
+      count: x.downspout_count == null ? '' : String(x.downspout_count),
     }))
   const sidesSource = useMemo(() => toSides(quote.obligations), [quote.obligations]) // eslint-disable-line react-hooks/exhaustive-deps
   const sides = useSynced(sidesSource)
   const bySide = form === 'gutter' && sides.value.length > 0
+  // With a count on at least one side, the number of downspouts is their sum (the server adds them).
+  const countBySide = bySide && sides.value.some((r) => r.count !== '')
   const [error, setError] = useState<string | null>(null)
   if (!form) return null
 
@@ -291,14 +295,16 @@ export function ApiObligationsSection({ s }: { s: S }) {
       } else body[f.key] = str || null
     }
     if (form === 'gutter') {
+      if (sides.value.some((r) => Number(r.count) > 10)) return setError(t('Au plus 10 descentes par côté.'))
       body.lengths_by_side = sides.value.length
-        ? sides.value.map((r) => ({ side: r.side, label: r.label.trim() || null, gutter_ft: r.gutter ? r.gutter : null, downspout_ft: r.downspout ? r.downspout : null }))
+        ? sides.value.map((r) => ({ side: r.side, label: r.label.trim() || null, gutter_ft: r.gutter ? r.gutter : null, downspout_ft: r.downspout ? r.downspout : null, downspout_count: r.count ? Number(r.count) : null }))
         : null
       // The server sums the sides into the totals.
       if (sides.value.length) {
         delete body.gutter_length_ft
         delete body.downspout_length_ft
       }
+      if (countBySide) delete body.downspout_count
     }
     setError(null)
     void run(() => api.setObligations(quote.id, body), t('Obligations enregistrées')).then((q) => {
@@ -308,7 +314,7 @@ export function ApiObligationsSection({ s }: { s: S }) {
     })
   }
   const setSide = (i: number, patch: Partial<SideRow>) => sides.setValue(sides.value.map((r, j) => (j === i ? { ...r, ...patch } : r)))
-  const sum = (k: 'gutter' | 'downspout') => sides.value.reduce((n, r) => n + (Number(r[k]) || 0), 0)
+  const sum = (k: 'gutter' | 'downspout' | 'count') => sides.value.reduce((n, r) => n + (Number(r[k]) || 0), 0)
 
   return (
     <BuilderSection id="obligations" title={`${t('Obligations')} · ${t(FORM_TITLE[form])}`}>
@@ -319,6 +325,10 @@ export function ApiObligationsSection({ s }: { s: S }) {
             {bySide && (f.key === 'gutter_length_ft' || f.key === 'downspout_length_ft') ? (
               <p className="h-10 flex items-center text-sm tnum text-ink-secondary" title={t('Somme des côtés')}>
                 {sum(f.key === 'gutter_length_ft' ? 'gutter' : 'downspout')} {t('pi')} · {t('somme des côtés')}
+              </p>
+            ) : countBySide && f.key === 'downspout_count' ? (
+              <p className="h-10 flex items-center text-sm tnum text-ink-secondary" title={t('Somme des côtés')}>
+                {sum('count')} · {t('somme des côtés')}
               </p>
             ) : f.kind === 'bool' ? (
               <label className="h-10 inline-flex items-center gap-2 text-sm">
@@ -357,7 +367,7 @@ export function ApiObligationsSection({ s }: { s: S }) {
           {sides.value.length > 0 && (
             <div className="rounded-lg border border-hairline divide-y divide-hairline mb-2">
               {sides.value.map((r, i) => (
-                <div key={i} className="grid grid-cols-2 sm:grid-cols-[9rem_minmax(0,1fr)_7rem_7rem_auto] gap-2 p-2 items-end">
+                <div key={i} className="grid grid-cols-2 sm:grid-cols-[9rem_minmax(0,1fr)_7rem_6rem_7rem_auto] gap-2 p-2 items-end">
                   <Field label={t('Côté')}>
                     <Dropdown className="form-input" value={r.side} onChange={(e) => setSide(i, { side: e.target.value as SideRow['side'] })}>
                       {SIDES.map(([val, label]) => (
@@ -373,6 +383,9 @@ export function ApiObligationsSection({ s }: { s: S }) {
                   <Field label={t('Gouttières (pi)')}>
                     <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="numeric" pattern="[0-9]*" value={r.gutter} onChange={(e) => setSide(i, { gutter: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
                   </Field>
+                  <Field label={t('Descentes (nb)')}>
+                    <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="numeric" pattern="[0-9]*" value={r.count} onChange={(e) => setSide(i, { count: e.target.value.replace(/\D/g, '').slice(0, 2) })} />
+                  </Field>
                   <Field label={t('Descentes (pi)')}>
                     <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="numeric" pattern="[0-9]*" value={r.downspout} onChange={(e) => setSide(i, { downspout: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
                   </Field>
@@ -387,7 +400,7 @@ export function ApiObligationsSection({ s }: { s: S }) {
             type="button"
             className="btn btn-xs btn-secondary"
             disabled={sides.value.length >= 20}
-            onClick={() => sides.setValue([...sides.value, { side: (SIDES[sides.value.length]?.[0] ?? 'other') as SideRow['side'], label: '', gutter: '', downspout: '' }])}
+            onClick={() => sides.setValue([...sides.value, { side: (SIDES[sides.value.length]?.[0] ?? 'other') as SideRow['side'], label: '', gutter: '', downspout: '', count: '' }])}
           >
             <Plus className="w-3.5 h-3.5" />
             {t('Ajouter un côté')}
