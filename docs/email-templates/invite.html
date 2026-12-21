@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Votre invitation à Hillman Centrale</title>
+</head>
+<body style="margin:0;padding:0;background:#f3f3f1;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Vous êtes invité(e) à rejoindre Hillman Centrale.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f3f1;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+        <!-- Logo -->
+        <tr>
+          <td style="padding:0 4px 20px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td width="36" height="36" valign="middle" style="background:#2457f5;border-radius:9px;"><img src="https://hillman-frontend-development.up.railway.app/email-logo.png" width="36" height="36" alt="Hillman" style="display:block;width:36px;height:36px;border:0;border-radius:9px;"></td>
+                <td style="padding-left:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <div style="font-size:16px;font-weight:700;color:#000000;line-height:18px;">Hillman</div>
+                  <div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#6b6b68;line-height:14px;">CENTRALE</div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <!-- Card -->
+        <tr>
+          <td style="background:#ffffff;border:1px solid #e6e6e3;border-radius:14px;padding:36px 32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#3d3d3b;">
+            <h1 style="margin:0 0 14px;font-size:22px;line-height:28px;font-weight:700;color:#000000;">Vous êtes invité(e) à Hillman Centrale</h1><p style="margin:0 0 12px;font-size:15px;line-height:23px;">{{ if .Data.first_name }}Bonjour {{ .Data.first_name }},{{ else }}Bonjour,{{ end }}</p><p style="margin:0 0 12px;font-size:15px;line-height:23px;">Un administrateur du Groupe Hillman vous a créé un accès à <strong>Hillman Centrale</strong>, l’outil des soumissions, clients et rendez-vous.</p><p style="margin:0 0 12px;font-size:15px;line-height:23px;">Acceptez l’invitation pour choisir votre mot de passe. Vous pourrez ensuite aussi vous connecter avec Google, avec cette même adresse ({{ .Email }}).</p>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 8px;">
+              <tr>
+                <td align="center" style="background:#2457f5;border-radius:8px;">
+                  <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:13px 26px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">Accepter l’invitation</a>
+                </td>
+              </tr>
+            </table>
+            <p style="margin:16px 0 0;font-size:13px;line-height:20px;color:#6b6b68;">Ce lien ne fonctionne qu’une seule fois. Vous ne vous attendiez pas à cette invitation? Ignorez simplement ce courriel.</p>
+            <p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#9a9a96;">Le bouton ne fonctionne pas? Copiez ce lien dans votre navigateur&nbsp;:<br>
+              <a href="{{ .ConfirmationURL }}" style="color:#2457f5;word-break:break-all;">{{ .ConfirmationURL }}</a></p>
+            <!-- English -->
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
+              <tr><td style="border-top:1px solid #e6e6e3;padding-top:20px;font-size:13px;line-height:20px;color:#6b6b68;">
+                <strong style="color:#3d3d3b;">English</strong> &middot; You’ve been invited to Hillman Centrale. Choose your password to <a href="{{ .ConfirmationURL }}" style="color:#2457f5;font-weight:600;">accept the invitation</a>. The link works only once; if you weren’t expecting it, ignore this e-mail.
+              </td></tr>
+            </table>
+          </td>
+        </tr>
+        <!-- Footer -->
+        <tr>
+          <td align="center" style="padding:20px 16px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#9a9a96;">
+            Groupe Hillman &middot; Toitures Hillman &middot; Signature Gouttières &middot; Rénovations Hillman<br>
+            Courriel automatique, merci de ne pas y répondre.
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
