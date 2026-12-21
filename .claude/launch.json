@@ -30,7 +30,7 @@
       "name": "backend",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "CORS_ORIGINS=http://localhost:5173,https://hillman-frontend.vercel.app",
+        "CORS_ORIGINS=http://localhost:5173,https://hillman-frontend-development.up.railway.app",
         "npm",
         "--prefix",
         "../Hillman-Backend",
