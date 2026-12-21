@@ -4,7 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import ErrorBoundary from './components/ErrorBoundary.tsx'
 import { API_MODE } from './api/config'
-import { consumeAuthRedirect } from './api/auth'
+import { consumeAuthRedirect, consumeOAuthRedirect } from './api/auth'
 
 // Password-reset and invitation e-mails come back with the session in the URL fragment: take it before the
 // hash router reads the URL.
@@ -20,10 +20,13 @@ window.addEventListener('unhandledrejection', (event) => {
 })
 ErrorBoundary.armReloadGuardReset()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
+// Back from Google sign-in (`?code=…`): the session is exchanged before the app reads it.
+void (API_MODE ? consumeOAuthRedirect() : Promise.resolve()).finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  ),
 )

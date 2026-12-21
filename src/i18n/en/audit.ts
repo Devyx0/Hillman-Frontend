@@ -197,4 +197,10 @@ export const auditEn: Record<string, string> = {
   "Coude A acier": "Steel A elbow",
   "Gouttières {size} po": "{size} in gutters",
   "Toutes les équipes": "All crews",
+  "ou": "or",
+  "Continuer avec Google": "Continue with Google",
+  "Connexion avec Google annulée.": "Google sign-in cancelled.",
+  "La connexion avec Google a échoué. Réessayez.": "Google sign-in failed. Try again.",
+  "La connexion avec Google a expiré. Réessayez.": "Google sign-in expired. Try again.",
+  "Ce compte Google n'est associé à aucun utilisateur. Utilisez le courriel de votre invitation ou demandez-en une à un administrateur.": "This Google account isn't linked to any user. Use the e-mail of your invitation or ask an administrator for one.",
 }

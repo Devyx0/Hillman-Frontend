@@ -1,5 +1,5 @@
 /**
- * Supabase Auth (GoTrue REST) for API mode: password sign-in, token refresh, sign-out, password reset and
+ * Supabase Auth (GoTrue REST) for API mode: password and Google sign-in, token refresh, sign-out, password reset and
  * password change. The backend verifies the Supabase access token on every request (Bearer).
  *
  * The session (access + refresh token) is kept in localStorage so a reload stays signed in; the access token is
@@ -230,6 +230,88 @@ export function consumeAuthRedirect(): 'recovery' | 'invite' | 'signup' | 'magic
   const type = (p.get('type') ?? 'magiclink') as 'recovery' | 'invite' | 'signup' | 'magiclink'
   clearUrl(type === 'invite' ? '/mot-de-passe?nouveau=invitation' : type === 'recovery' ? '/mot-de-passe?nouveau=1' : '/')
   return type
+}
+
+// ─── Google sign-in (OAuth, PKCE) ───────────────────────────────────────────────────────────────────────────────
+// Supabase's default OAuth return puts the tokens in the URL fragment, which the hash router owns. With PKCE it
+// returns a one-time `?code=` in the query string instead, exchanged here for the session with the verifier kept in
+// sessionStorage. The backend only sees the usual Supabase token: Google sign-ins of an invited e-mail are linked to
+// that account by Supabase.
+
+const PKCE_KEY = 'hillman.oauthPkce'
+let redirectError: string | null = null
+
+const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/** Leave for Google's sign-in (through Supabase). `then` is the app route to open once back. */
+export async function signInWithGoogle(then = '/') {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)))
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
+  try {
+    sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, then }))
+  } catch {
+    throw new AuthError('Une erreur est survenue. Réessayez dans un moment.', 0, 'storage')
+  }
+  const back = `${window.location.origin}${window.location.pathname}`
+  const q = new URLSearchParams({ provider: 'google', redirect_to: back, code_challenge: challenge, code_challenge_method: 's256' })
+  window.location.assign(`${SUPABASE_URL}/auth/v1/authorize?${q}`)
+}
+
+/** French message for an OAuth return error (`?error=…&error_code=…`). */
+function oauthMessage(code: string, description: string): string {
+  if (code === 'signup_disabled' || /signups? not allowed/i.test(description))
+    return "Ce compte Google n'est associé à aucun utilisateur. Utilisez le courriel de votre invitation ou demandez-en une à un administrateur."
+  if (code === 'access_denied' || code === 'user_cancelled') return 'Connexion avec Google annulée.'
+  if (code === 'user_banned') return 'Ce compte est désactivé. Contactez un administrateur.'
+  return 'La connexion avec Google a échoué. Réessayez.'
+}
+
+/**
+ * Back from Google: `?code=…` (or `?error=…`) in the query string. Exchanges the code for the session, then puts
+ * the app route back in the URL. Must finish before the app renders. Does nothing on other loads.
+ */
+export async function consumeOAuthRedirect(): Promise<void> {
+  const url = new URL(window.location.href)
+  const code = url.searchParams.get('code')
+  const err = url.searchParams.get('error') ?? url.searchParams.get('error_code')
+  if (!code && !err) return
+  let saved: { verifier?: string; then?: string } = {}
+  try {
+    saved = JSON.parse(sessionStorage.getItem(PKCE_KEY) ?? '{}')
+    sessionStorage.removeItem(PKCE_KEY)
+  } catch {
+    /* nothing saved */
+  }
+  const go = (route: string) => {
+    for (const k of ['code', 'error', 'error_code', 'error_description', 'state']) url.searchParams.delete(k)
+    window.history.replaceState(null, '', `${url.pathname}${url.search}#${route}`)
+  }
+  if (err) {
+    redirectError = oauthMessage(url.searchParams.get('error_code') ?? err, url.searchParams.get('error_description') ?? '')
+    go('/connexion')
+    return
+  }
+  if (!saved.verifier) {
+    // Not our sign-in (or another tab's): leave the session alone.
+    redirectError = 'La connexion avec Google a expiré. Réessayez.'
+    go('/connexion')
+    return
+  }
+  try {
+    const r = await gotrue<TokenResponse>('/token?grant_type=pkce', { method: 'POST', body: { auth_code: code, code_verifier: saved.verifier } })
+    store(toSession(r, emailFromToken(r.access_token)))
+    go(saved.then && saved.then.startsWith('/') ? saved.then : '/')
+  } catch (e) {
+    redirectError = (e as AuthError).status === 0 ? (e as AuthError).message : 'La connexion avec Google a échoué. Réessayez.'
+    go('/connexion')
+  }
+}
+
+/** The message of a failed Google sign-in, once (the sign-in page shows it). */
+export function takeOAuthError(): string | null {
+  const m = redirectError
+  redirectError = null
+  return m
 }
 
 /** The e-mail claim of a Supabase access token (display only; the server verifies the token). */
