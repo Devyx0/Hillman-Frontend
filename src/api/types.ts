@@ -447,6 +447,8 @@ export interface QuotePhoto {
   file_id: Uuid
   mime_type: string
   annotation_data: unknown
+  /** The drawn photo printed on the PDF (QA #9); null when none was uploaded. */
+  annotated_file_id?: Uuid | null
   /** Short-lived signed URL (null when it could not be created). */
   url: string | null
 }
@@ -824,6 +826,11 @@ export interface ApiCompanySettings extends ApiCompany {
   follow_up_send_from?: string | null
   follow_up_send_to?: string | null
   follow_up_stop_on_reply?: boolean
+  /** Loi 25 (QA #60): privacy officer, public address, retention in months, consent wording. */
+  privacy_officer_name?: string | null
+  privacy_email?: string | null
+  privacy_retention_months?: number | null
+  privacy_consent_text?: string | null
   created_at: string
   updated_at: string
 }
@@ -856,6 +863,10 @@ export type UpdateCompanySettingsBody = Partial<{
   follow_up_send_from: string
   follow_up_send_to: string
   follow_up_stop_on_reply: boolean
+  privacy_officer_name: string | null
+  privacy_email: string | null
+  privacy_retention_months: number | null
+  privacy_consent_text: string | null
 }>
 export interface QuoteNumbering { next_number: number; highest_used: number | null }
 

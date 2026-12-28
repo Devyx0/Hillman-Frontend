@@ -120,6 +120,10 @@ export function ApiPhotosSection({ s }: { s: S }) {
               {p.url && <img src={p.url} alt="" className="hidden" onError={onImageError} />}
               {p.is_primary && <span className="absolute top-2 left-2 badge bg-ink text-white !text-2xs">{t('Principale')}</span>}
             </div>
+            {/* Drawn before the PDF could print drawings (QA #9): saving the drawing again sends its image. */}
+            {shapesOf(p).length > 0 && !p.annotated_file_id && p.annotated_file_id !== undefined && (
+              <p className="px-2 pt-1.5 text-2xs text-tone-warn-ink">{t('Dessin absent du PDF : ouvrez « Annoter » et enregistrez de nouveau.')}</p>
+            )}
             <div className="p-2 space-y-1.5">
               <input
                 className="form-input h-8 text-xs"
@@ -162,10 +166,21 @@ export function ApiPhotosSection({ s }: { s: S }) {
         <AnnotationEditor
           photo={uiPhoto(editing)}
           onClose={() => setEditing(null)}
-          onSave={(_annotated, shapes) => {
+          onSave={(annotated, shapes) => {
             const p = editing
             setEditing(null)
-            void run(() => api.updatePhoto(quote.id, p.id, { annotation_data: shapes.length ? { shapes } : null }), t('Annotations enregistrées'))
+            // QA #9: the shapes stay editable; the drawn photo is uploaded too, and the PDF prints it. No shapes: the
+            // server drops the drawn image with them.
+            void run(async () => {
+              const q = await api.updatePhoto(quote.id, p.id, { annotation_data: shapes.length ? { shapes } : null })
+              if (!shapes.length) return q
+              if (!annotated) {
+                toast(t('Annotations enregistrées, mais l’image annotée n’a pas pu être créée : le PDF montrera la photo sans dessin.'))
+                return q
+              }
+              const blob = await fetch(annotated).then((r) => r.blob())
+              return api.uploadAnnotatedImage(quote.id, p.id, blob)
+            }, t('Annotations enregistrées'))
           }}
         />
       )}

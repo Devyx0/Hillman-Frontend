@@ -254,9 +254,17 @@ export default function Quotes() {
   // Counts and amounts by status from GET /pipeline/summary (final at once, instead of counting the list while it
   // downloads). The server leaves out imported quotes older than a year; this page lists them, so the ones in the
   // list are added back. Views and margins are not in the summary: those still come from the list.
-  const scopeUuid = scope !== 'all' ? companyUuid(scope) : undefined
-  const summary = usePipelineSummary(API_MODE ? { company: scopeUuid } : null)
-  const mineSummary = usePipelineSummary(API_MODE && viewAll && me ? { company: scopeUuid, rep: me } : null)
+  // QA #29: the summary takes the list's company, rep, period and search, so the cards and tab counts follow them.
+  const listCo = scope !== 'all' ? scope : company !== 'all' ? company : undefined
+  const scopeUuid = listCo ? companyUuid(listCo) : undefined
+  const listFrom = period === 'all' ? undefined : new Date(new Date(TODAY + 'T12:00').getTime() - Number(period) * 864e5).toLocaleDateString('en-CA')
+  const sumFilters = { search: dq.trim() || undefined, from: listFrom }
+  const summary = usePipelineSummary(API_MODE ? { company: scopeUuid, rep: rep !== 'all' ? rep : undefined, ...sumFilters } : null)
+  const mineSummary = usePipelineSummary(API_MODE && viewAll && me ? { company: scopeUuid, rep: me, ...sumFilters } : null)
+  /** The statuses filter, applied to a tab's statuses (no filter: all of them). */
+  const picked = (labels?: string[]) => (statuses.length ? (labels ? labels.filter((l) => statuses.includes(l)) : statuses) : labels)
+  /** Filters the summary can't follow (they are applied to the rows in memory). */
+  const localOnly = source !== 'all' || origin !== 'all'
   const totals = useMemo(() => {
     if (!summary) return null
     const before = summary.excluded_old_migrated.before
@@ -270,10 +278,10 @@ export default function Quotes() {
   const waiting = summaryPending(true, summary)
   const listTotal = (): number | undefined => {
     // The summary counts a tab's statuses whatever the period; only without other filters is it this list's total.
-    if (!totals || statuses.length || source !== 'all' || origin !== 'all' || dq || period !== 'all' || (group && company !== 'all') || rep !== 'all') return undefined
-    if (view === 'all') return totals.all.count()
-    if (view === 'signed') return totals.all.count(['Signé'])
-    if (view === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
+    if (!totals || localOnly) return undefined
+    if (view === 'all') return totals.all.count(picked())
+    if (view === 'signed') return totals.all.count(picked(['Signé']))
+    if (view === 'callback') return totals.all.count(picked(['À rappeler', 'Rappel courriel envoyé']))
     return undefined
   }
   const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`, {
@@ -283,11 +291,11 @@ export default function Quotes() {
   /** A tab's count: the summary's for the status-based tabs, else the list's. */
   const viewCount = (v: (typeof VIEWS)[number]): number | string => {
     if (waiting && v.value !== 'opened') return '…'
-    if (totals) {
-      if (v.value === 'all') return totals.all.count()
-      if (v.value === 'signed') return totals.all.count(['Signé'])
-      if (v.value === 'callback') return totals.all.count(['À rappeler', 'Rappel courriel envoyé'])
-      if (v.value === 'mine' && totals.mine) return totals.mine.count()
+    if (totals && !localOnly) {
+      if (v.value === 'all') return totals.all.count(picked())
+      if (v.value === 'signed') return totals.all.count(picked(['Signé']))
+      if (v.value === 'callback') return totals.all.count(picked(['À rappeler', 'Rappel courriel envoyé']))
+      if (v.value === 'mine' && totals.mine) return totals.mine.count(picked())
     }
     // With the server, a tab the summary does not count shows no number (the rows read are only part of it).
     if (remote.enabled) return ''
@@ -302,7 +310,8 @@ export default function Quotes() {
     : scoped.length ? (closed.filter((q) => q.status !== 'Refusé').length / scoped.length) * 100 : 0
   const openedList = useRemoteList(
     'quotes',
-    API_MODE ? { company: scope !== 'all' ? companyUuid(scope) : undefined, rep: viewAll ? undefined : me, opened: true, status: apiStatuses(PENDING).join(',') } : null,
+    // Same company, rep, period and search as the list (QA #29).
+    API_MODE ? { company: scopeUuid, rep: viewAll ? (rep !== 'all' ? rep : undefined) : me, opened: true, status: apiStatuses(PENDING).join(','), ...sumFilters } : null,
     { limit: 200 },
   )
   const openedNoReply: number | string = openedList.enabled ? (openedList.loading ? '…' : openedList.rows.length + (openedList.hasMore ? '+' : '')) : pending.filter((q) => q.views > 0).length
@@ -479,7 +488,7 @@ export default function Quotes() {
       <div className={cn('grid gap-3 md:gap-4', showMargin ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
         <Stat iconSide icon={Hourglass} label={t('En attente')} value={waiting ? '…' : moneyShort(pendingAmount)} />
         {/* QA #70: says what it measures (the group table divides by decided quotes only). */}
-        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} sub={t('signées ÷ toutes les soumissions, toutes périodes')} />
+        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} sub={period === 'all' && !dq.trim() && rep === 'all' ? t('signées ÷ toutes les soumissions, toutes périodes') : t('signées ÷ soumissions filtrées')} />
         <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={typeof openedNoReply === 'number' ? num(openedNoReply) : openedNoReply} />
         {showMargin && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>

@@ -72,7 +72,7 @@ export class DuplicateClientError extends Error {
 export async function createClient(
   input: ClientInput,
   company: CompanyId,
-  opts: { force?: boolean; smsConsent?: boolean } = {},
+  opts: { force?: boolean; smsConsent?: boolean; consentText?: string } = {},
 ): Promise<{ client: Client; consentError?: unknown }> {
   let created
   try {
@@ -85,7 +85,7 @@ export async function createClient(
   if (!opts.smsConsent) return { client }
   // The client exists at this point: a failed consent is reported, not thrown.
   try {
-    await api.recordConsent(created.id, { channel: 'sms', is_granted: true, source: 'verbal' })
+    await api.recordConsent(created.id, { channel: 'sms', is_granted: true, source: 'verbal', evidence: opts.consentText ?? null })
     client = cacheClient({ ...created, sms_consent: true })
     return { client }
   } catch (consentError) {

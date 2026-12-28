@@ -14,14 +14,15 @@ import { REF } from './api-sync'
 import type { QuoteRecord } from './store'
 import { useDataEdits } from './remote-list'
 
-type Query = { company?: string; rep?: string }
+/** company / rep, and the quote list's filters (QA #29: search, period), which count the quotes only. */
+type Query = { company?: string; rep?: string; search?: string; from?: string }
 
 const cache = new Map<string, ApiPipelineSummary>()
 /** When each summary was read, and at which edit count: a summary is read again after an edit or a minute. */
 const readAt = new Map<string, { at: number; edits: number }>()
 /** One request per query at a time, shared by every screen that asks. */
 const inflight = new Map<string, Promise<ApiPipelineSummary>>()
-const keyOf = (q: Query) => `${q.company ?? ''}|${q.rep ?? ''}`
+const keyOf = (q: Query) => `${q.company ?? ''}|${q.rep ?? ''}|${q.search ?? ''}|${q.from ?? ''}`
 const FRESH_MS = 60_000
 
 function readSummary(key: string, query: Query, edits: number): Promise<ApiPipelineSummary> {

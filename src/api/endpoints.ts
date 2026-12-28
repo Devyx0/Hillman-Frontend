@@ -147,6 +147,12 @@ export function uploadPhoto(id: Uuid, file: Blob, opts: { filename?: string; tit
 }
 export const updatePhoto = (id: Uuid, photoId: Uuid, body: { title?: string | null; note?: string | null; is_primary?: boolean; annotation_data?: unknown }) =>
   http.patch<ApiQuote>(`/quotes/${enc(id)}/photos/${enc(photoId)}`, body)
+/** The photo with its drawing as the app renders it (QA #9): printed on the PDF in place of the plain photo. */
+export function uploadAnnotatedImage(id: Uuid, photoId: Uuid, image: Blob) {
+  const form = new FormData()
+  form.append('file', image, image.type === 'image/png' ? 'annotation.png' : 'annotation.jpg')
+  return request<ApiQuote>('PUT', `/quotes/${enc(id)}/photos/${enc(photoId)}/annotated-image`, { body: form })
+}
 export const removePhoto = (id: Uuid, photoId: Uuid) => http.del<ApiQuote>(`/quotes/${enc(id)}/photos/${enc(photoId)}`)
 
 // ── Documents (PDF) ──────────────────────────────────────────────────────────
@@ -239,7 +245,7 @@ export const quoteHistory = (id: Uuid, includeValues = false) =>
 
 // ── Group view (admin) ───────────────────────────────────────────────────────
 /** Leads board counts (leads per stage, quotes per status) for what the caller can see; company / rep filter. */
-export const pipelineSummary = (q: { company?: Uuid; rep?: Uuid } = {}) => http.get<ApiPipelineSummary>('/pipeline/summary', q)
+export const pipelineSummary = (q: { company?: Uuid; rep?: Uuid; search?: string; from?: string; to?: string; opened?: boolean } = {}) => http.get<ApiPipelineSummary>('/pipeline/summary', q)
 export const groupSummary = (q: { from?: string; to?: string } = {}) => http.get<ApiGroupSummary>('/group/summary', q)
 
 // ── Notes (clients, leads, quotes) ───────────────────────────────────────────

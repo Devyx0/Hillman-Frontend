@@ -1,13 +1,17 @@
-/** Paramètres → Loi 25: privacy officer, retention and consent wording. Shown for reference only (not editable). */
+/** Paramètres → Loi 25: privacy officer, retention and consent wording. Demo: shown for reference only; with the backend, ApiPrivacyTab edits them. */
 import type { ReactNode } from 'react'
 import { ShieldCheck, UserRoundCheck } from 'lucide-react'
 import { Card } from '../../../components/ui'
 import { PRIVACY } from '../../../data/settings'
 import { useStore } from '../../../data/store'
 import { t } from '../../../i18n'
+import { API_MODE } from '../../../api/config'
+import { ApiPrivacyTab } from './ApiPrivacyTab'
 
 export function PrivacyTab() {
   useStore()
+  // With the backend: per company, editable by its admin (QA #60).
+  if (API_MODE) return <ApiPrivacyTab />
   return (
     <div className="grid lg:grid-cols-2 gap-4 items-start">
       <Card title={t('Responsable de la protection des renseignements personnels')} icon={UserRoundCheck}>

@@ -290,4 +290,17 @@ export const auditEn: Record<string, string> = {
   "signées ÷ toutes les soumissions, toutes périodes": "signed ÷ all quotes, all periods",
   "Gagnées ÷ (gagnées + refusées), pour la période choisie": "Won ÷ (won + refused), for the chosen period",
   "gagnées ÷ décidées": "won ÷ decided",
+  // QA backend follow-up (#9, #29, #60)
+  "120 caractères maximum.": "120 characters maximum.",
+  "Annotations enregistrées, mais l’image annotée n’a pas pu être créée : le PDF montrera la photo sans dessin.": "Annotations saved, but the drawn image could not be created: the PDF will show the photo without the drawing.",
+  "Dessin absent du PDF : ouvrez « Annoter » et enregistrez de nouveau.": "Drawing missing from the PDF: open « Annotate » and save again.",
+  "Durée de conservation des dossiers (mois)": "Record retention period (months)",
+  "Durée entre 1 et 600 mois.": "Between 1 and 600 months.",
+  "Impossible de charger les paramètres Loi 25": "Couldn't load the Law 25 settings",
+  "Seul un administrateur de la compagnie peut modifier ces paramètres.": "Only an administrator of the company can change these settings.",
+  "Soit {n} ans.": "That is {n} years.",
+  "Texte de consentement": "Consent wording",
+  "Texte montré aux clients": "Text shown to clients",
+  "signées ÷ soumissions filtrées": "signed ÷ filtered quotes",
+  "{n} caractères maximum.": "{n} characters maximum.",
 }

@@ -91,7 +91,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
   }
 
   // Conversion: a new client is sent with the conversion (created in the same transaction), not before.
-  const [pendingClient, setPendingClient] = useState<{ input: ClientInput; force: boolean; smsConsent: boolean } | null>(null)
+  const [pendingClient, setPendingClient] = useState<{ input: ClientInput; force: boolean; smsConsent: boolean; consentText?: string } | null>(null)
   // Conversion: the server's « clients existants qui correspondent au lead », and duplicates it reported.
   const [leadMatches, setLeadMatches] = useState<DuplicateMatch[] | null>(null)
   const [dupMatches, setDupMatches] = useState<DuplicateMatch[] | null>(null)
@@ -272,7 +272,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
         templateId: templateId || undefined,
       })
       // The consent checkbox of the new-client form: recorded on the client the conversion created.
-      if (pending?.smsConsent) await recordConsent(q.clientId, { channel: 'sms', is_granted: true, source: 'verbal' }).catch((e) => toast(t("Le consentement aux textos n'a pas pu être enregistré : {error}", { error: errorMessage(e) })))
+      if (pending?.smsConsent) await recordConsent(q.clientId, { channel: 'sms', is_granted: true, source: 'verbal', evidence: pending.consentText ?? null }).catch((e) => toast(t("Le consentement aux textos n'a pas pu être enregistré : {error}", { error: errorMessage(e) })))
       toast(t('Soumission {no} créée', { no: q.no }))
       onClose()
       navigate(`/soumissions/${q.id}`)
@@ -342,7 +342,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
           onDeferred={
             converting
               ? (input, o) => {
-                  const pending = { input, force: o.force, smsConsent: o.smsConsent }
+                  const pending = { input, force: o.force, smsConsent: o.smsConsent, consentText: o.consentText }
                   setPendingClient(pending)
                   setClientId(undefined)
                   setClientMode('search')

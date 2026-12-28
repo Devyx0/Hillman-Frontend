@@ -8,7 +8,8 @@ import { useAuth } from '../../auth/AuthContext'
 import { useApp } from '../../context/AppContext'
 import { registerClientCompany } from '../../data/clients'
 import { COMPANIES, companyById, type Client, type CompanyId } from '../../data/mock'
-import { PRIVACY, activeSources } from '../../data/settings'
+import { activeSources } from '../../data/settings'
+import { useConsentText } from '../../data/consent-text'
 import { addClient, findDuplicateClients, useStore } from '../../data/store'
 import { API_MODE } from '../../api/config'
 import { errorMessage } from '../../api/http'
@@ -41,7 +42,7 @@ interface Props {
    * API mode, lead conversion: the client is not created here but sent with the conversion (one transaction).
    * Receives the validated fields; `force` when a likely duplicate was shown and the user creates anyway.
    */
-  onDeferred?: (input: ClientInput, opts: { force: boolean; smsConsent: boolean }) => void
+  onDeferred?: (input: ClientInput, opts: { force: boolean; smsConsent: boolean; consentText?: string }) => void
   onCancel: () => void
   cancelLabel?: string
 }
@@ -106,6 +107,8 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
   }
   const invalid = Object.values(errors).some(Boolean)
   const companyName = companyById(company).name
+  // QA #60: the company's own wording (Paramètres › Loi 25) when set; kept with the consent as proof.
+  const consentText = useConsentText(company, companyName)
 
   /** API mode: create through the server (it checks duplicates in that company unless forced). */
   const submitApi = async () => {
@@ -125,7 +128,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
       source: f.source,
     }
     if (onDeferred) {
-      onDeferred(input, { force: dups.length > 0, smsConsent: f.consentSms })
+      onDeferred(input, { force: dups.length > 0, smsConsent: f.consentSms, consentText })
       return
     }
     setBusy(true)
@@ -135,7 +138,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
         input,
         company,
         // A duplicate already shown (locally or by the server) and confirmed with « Créer quand même ».
-        { force: dups.length > 0, smsConsent: f.consentSms },
+        { force: dups.length > 0, smsConsent: f.consentSms, consentText },
       )
       toast(t('Client créé : {name}', { name: `${client.first} ${client.last}`.trim() || (client.company ?? '') }))
       if (consentError) toast(t("Le consentement aux textos n'a pas pu être enregistré : {error}", { error: errorMessage(consentError) }))
@@ -276,7 +279,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
               <ShieldCheck className="w-4 h-4" />
               {t('Consentement aux textos (Loi 25)')}
             </span>
-            {t(PRIVACY.smsConsentText, { compagnie: companyName })}
+            {consentText}
           </span>
         </label>
 
