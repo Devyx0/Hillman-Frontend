@@ -39,7 +39,7 @@ export default function LeadForm({ prefill = {}, onCreated, onCancel }: { prefil
   const repId = repChoice === '' || repsFor(company).some((r) => r.id === repChoice) ? repChoice : (defaultRep(company) ?? repsFor(company)[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const [f, setF] = useState({ name: prefill.name ?? '', phone: prefill.phone ?? '', email: prefill.email ?? '', city: prefill.city ?? '', source: prefill.source ?? sources[0] ?? 'Autre', message: '' })
+  const [f, setF] = useState({ name: prefill.name ?? '', phone: prefill.phone ?? '', email: prefill.email ?? '', city: prefill.city ?? '', source: prefill.source ?? '', address: '', message: '' })
   const [tried, setTried] = useState(false)
   const set = <K extends keyof typeof f>(k: K, v: string) => setF((prev) => ({ ...prev, [k]: v }))
 
@@ -48,6 +48,8 @@ export default function LeadForm({ prefill = {}, onCreated, onCancel }: { prefil
     contact: !f.phone.trim() && !f.email.trim() ? t('Entrez un téléphone ou un courriel.') : '',
     email: f.email.trim() && !EMAIL_RE.test(f.email.trim()) ? t('Courriel invalide.') : '',
     phone: API_MODE && f.phone.trim() && !isValidPhone(f.phone) ? t('Numéro de téléphone invalide (10 chiffres attendus).') : '',
+    // QA #13: no source is picked for the user.
+    source: !f.source ? t('Choisissez la source.') : '',
   }
   const invalid = Object.values(errors).some(Boolean)
   const known = findDuplicateClients({ phone: f.phone, email: f.email }).filter((c) => !API_MODE || c.companyId === company)
@@ -56,7 +58,7 @@ export default function LeadForm({ prefill = {}, onCreated, onCancel }: { prefil
     setBusy(true)
     setServerError(null)
     try {
-      const lead = await createLead({ name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), city: f.city.trim(), company, channel: f.source, message: f.message.trim(), repId })
+      const lead = await createLead({ name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), city: f.city.trim(), company, channel: f.source, message: f.message.trim(), repId, address: f.address.trim() })
       toast(t('Lead ajouté : {name}', { name: lead.name }))
       onCreated(lead)
     } catch (err) {
@@ -100,24 +102,34 @@ export default function LeadForm({ prefill = {}, onCreated, onCancel }: { prefil
         </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t('Téléphone')}>
-            <input className="form-input tnum" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="418 555-0123" aria-invalid={tried && !!errors.contact} />
+            <input className="form-input tnum" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="418 555-0123" aria-invalid={tried && !!(errors.contact || errors.phone)} />
+            {/* QA #20: each error under its own field. */}
+            {err(errors.phone)}
           </Field>
           <Field label={t('Courriel')}>
             <input className="form-input" type="email" inputMode="email" value={f.email} onChange={(e) => set('email', e.target.value)} aria-invalid={tried && !!(errors.email || errors.contact)} />
+            {err(errors.email)}
           </Field>
-          {(err(errors.contact) || err(errors.email) || err(errors.phone)) && <div className="sm:col-span-2 -mt-1">{err(errors.contact) ?? err(errors.email) ?? err(errors.phone)}</div>}
+          {err(errors.contact) && <div className="sm:col-span-2 -mt-1">{err(errors.contact)}</div>}
+          {API_MODE && (
+            <Field label={t('Adresse')} className="sm:col-span-2">
+              <input className="form-input" value={f.address} onChange={(e) => set('address', e.target.value)} autoComplete="street-address" />
+            </Field>
+          )}
           <Field label={t('Ville')}>
             <input className="form-input" value={f.city} onChange={(e) => set('city', e.target.value)} />
           </Field>
           <Field label={t('Source')}>
-            <Dropdown className="form-input" value={f.source} onChange={(e) => set('source', e.target.value)}>
-              {!sources.includes(f.source) && <option value={f.source}>{t(f.source)}</option>}
+            <Dropdown className="form-input" value={f.source} onChange={(e) => set('source', e.target.value)} aria-invalid={tried && !!errors.source}>
+              <option value="">{t('Choisir la source…')}</option>
+              {f.source && !sources.includes(f.source) && <option value={f.source}>{t(f.source)}</option>}
               {sources.map((s) => (
                 <option key={s} value={s}>
                   {t(s)}
                 </option>
               ))}
             </Dropdown>
+            {err(errors.source)}
           </Field>
           {!scoped && companies.length > 1 && (
             <Field label={t('Compagnie')}>

@@ -215,12 +215,13 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
               {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Demande » takes the rest). */}
               <table className="w-full min-w-[1180px] table-fixed">
                 <colgroup>
-                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '16%' }} />
                   <col />
                   <col style={{ width: '10%' }} />
+                  <col style={{ width: '10%' }} />
+                  {/* QA #21: wide enough for the longest stage (« Rendez-vous réservé », « Appointment booked »). */}
+                  <col style={{ width: '13rem' }} />
                   <col style={{ width: '11%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '12%' }} />
                   <col style={{ width: '8%' }} />
                   <col style={{ width: '6.5rem' }} />
                 </colgroup>
@@ -495,8 +496,8 @@ function StagePicker({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
       items={items}
       trigger={
         <>
-          <span className="truncate">{name}</span>
-          <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+          <span className="truncate" title={name}>{name}</span>
+          <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
         </>
       }
       triggerClassName={cn('inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap hover:brightness-95', pill)}

@@ -405,26 +405,43 @@ export function ApiCostItemsTab() {
 function PriceCell({ value, label, disabled, onSave }: { value: string | null | undefined; label: string; disabled: boolean; onSave: (v: string) => Promise<boolean> }) {
   const initial = decimalText(value)
   const [text, setText] = useState(initial)
+  // QA #55: why a value was put back, shown at the cell (and announced), not only in a passing toast.
+  const [err, setErr] = useState('')
   const commit = async () => {
     const v = cleanDecimal(text)
     if (v === initial || (value != null && v !== '' && Number(v) === Number(value))) return setText(initial)
     if (!PRICE_RE.test(v)) {
-      toast(t('Prix invalide (ex. "12.50").'))
+      const why = v === '' ? t('Entrez un montant (0 si aucun).') : v.startsWith('-') ? t('Le montant ne peut pas être négatif.') : t('Prix invalide (ex. "12.50").')
+      setErr(why)
+      toast(why)
       return setText(initial)
     }
+    setErr('')
     if (!(await onSave(v))) setText(initial)
   }
   return (
-    <input
-      aria-label={label}
-      inputMode="decimal"
-      disabled={disabled}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => void commit()}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      className="form-input h-8 w-20 text-right tnum ml-auto"
-    />
+    <span className="relative inline-block ml-auto">
+      <input
+        aria-label={label}
+        inputMode="decimal"
+        disabled={disabled}
+        value={text}
+        aria-invalid={!!err}
+        title={err || undefined}
+        onChange={(e) => {
+          setText(e.target.value)
+          if (err) setErr('')
+        }}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        className={cn('form-input h-8 w-20 text-right tnum', err && 'border-tone-critical-ink')}
+      />
+      {err && (
+        <span role="alert" className="absolute right-0 top-full mt-0.5 z-10 whitespace-nowrap text-2xs font-semibold text-tone-critical-ink bg-white rounded px-1 shadow-card">
+          {err}
+        </span>
+      )}
+    </span>
   )
 }
 

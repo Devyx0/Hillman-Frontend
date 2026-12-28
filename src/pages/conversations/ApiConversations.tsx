@@ -231,7 +231,10 @@ export default function ApiConversations() {
               {visible.map((r) => (
                 <ThreadRow key={r.id} r={r} active={active?.id === r.id} showCompany={scope === 'all'} onOpen={() => open(r.id)} />
               ))}
-              {cursor && (
+              {/* QA #47: the server has no conversation search, so a search filters what is loaded: « Charger plus » would
+                  page the unfiltered list and seem to do nothing. Said instead of offered. */}
+              {cursor && query.trim() && <p className="p-3 text-center text-2xs text-ink-mute">{t('La recherche porte sur les conversations récentes déjà chargées.')}</p>}
+              {cursor && !query.trim() && (
                 <div className="p-3 flex justify-center">
                   <button className="btn btn-xs btn-secondary" onClick={() => void loadMore()} disabled={more}>
                     {more && <LoaderCircle className="w-3.5 h-3.5 animate-spin" />}

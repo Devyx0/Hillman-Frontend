@@ -354,3 +354,36 @@ export function jobHasDeposit(job: { quoteNo: string; company: string }): boolea
   if (!q) return job.company !== 'sg'
   return !!depositStep(quoteSchedule(q))
 }
+
+/**
+ * Québec statutory holidays of a year, as "YYYY-MM-DD" → name (QA #6: not offered when booking). New Year's Day, Good
+ * Friday, Patriots' Day (Monday before May 25), Saint-Jean-Baptiste, Canada Day, Labour Day, Thanksgiving, Christmas.
+ */
+export function quebecHolidays(year: number): Record<string, string> {
+  const iso = (m: number, d: number) => `${year}-${pad2(m)}-${pad2(d)}`
+  const nthMonday = (m: number, n: number) => {
+    const first = new Date(Date.UTC(year, m - 1, 1)).getUTCDay()
+    return 1 + ((8 - first) % 7) + (n - 1) * 7
+  }
+  // Easter (anonymous Gregorian algorithm), then Good Friday.
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451)
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1
+  const goodFriday = new Date(Date.UTC(year, month - 1, day - 2))
+  const may25 = new Date(Date.UTC(year, 4, 25)).getUTCDay()
+  const patriots = 25 - (may25 === 1 ? 7 : (may25 + 6) % 7)
+  return {
+    [iso(1, 1)]: 'Jour de l’An',
+    [iso(goodFriday.getUTCMonth() + 1, goodFriday.getUTCDate())]: 'Vendredi saint',
+    [iso(5, patriots)]: 'Journée nationale des patriotes',
+    [iso(6, 24)]: 'Fête nationale',
+    [iso(7, 1)]: 'Fête du Canada',
+    [iso(9, nthMonday(9, 1))]: 'Fête du Travail',
+    [iso(10, nthMonday(10, 2))]: 'Action de grâce',
+    [iso(12, 25)]: 'Noël',
+  }
+}
+
+/** Name of the Québec holiday on "YYYY-MM-DD", or undefined. */
+export const holidayOn = (isoDate: string) => quebecHolidays(Number(isoDate.slice(0, 4)))[isoDate.slice(0, 10)]

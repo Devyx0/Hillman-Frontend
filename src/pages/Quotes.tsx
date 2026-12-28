@@ -134,8 +134,10 @@ export default function Quotes() {
   const myCompanies = useMemo(() => user?.companies ?? [], [user])
   const [params] = useSearchParams()
   const forceError = params.get('erreur') === '1'
+  // ?vue=callback / ?vue=opened: the tab to open (the « Voir tout » links of the Today page, QA #18).
+  const startView = params.get('vue')
 
-  const [view, setView] = useState<View>('all')
+  const [view, setView] = useState<View>(() => (VIEWS.some((v) => v.value === startView) ? (startView as View) : 'all'))
   const [query, setQuery] = useState('')
   const [dq, setDq] = useState('')
   const [statuses, setStatuses] = useState<string[]>([])
@@ -275,7 +277,8 @@ export default function Quotes() {
     return undefined
   }
   const { items: page, pager } = usePagination(results, `${filterKey}|${sort?.key ?? ''}${sort?.dir ?? ''}`, {
-    remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore, total: listTotal() } : undefined,
+    // QA #25: the server's count of this list (all pages, same filters) first.
+    remote: remote.enabled ? { hasMore: remote.hasMore, loadMore: remote.loadMore, total: remote.total ?? listTotal() } : undefined,
   })
   /** A tab's count: the summary's for the status-based tabs, else the list's. */
   const viewCount = (v: (typeof VIEWS)[number]): number | string => {
@@ -475,7 +478,8 @@ export default function Quotes() {
       />
       <div className={cn('grid gap-3 md:gap-4', showMargin ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-3')}>
         <Stat iconSide icon={Hourglass} label={t('En attente')} value={waiting ? '…' : moneyShort(pendingAmount)} />
-        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} />
+        {/* QA #70: says what it measures (the group table divides by decided quotes only). */}
+        <Stat iconSide icon={PenLine} label={t('Taux de signature')} value={waiting ? '…' : pct(signRate)} sub={t('signées ÷ toutes les soumissions, toutes périodes')} />
         <Stat iconSide icon={Eye} label={t('Ouvertes, sans réponse')} value={typeof openedNoReply === 'number' ? num(openedNoReply) : openedNoReply} />
         {showMargin && <Stat iconSide icon={Percent} label={t('Marge moyenne')} value={pct(avgMargin)} />}
       </div>
@@ -652,8 +656,10 @@ export default function Quotes() {
         ) : load === 'error' || remote.error ? (
           <ErrorState title={t('Impossible de charger les soumissions')} onRetry={() => (remote.error ? remote.retry() : setAttempt((a) => a + 1))} />
         ) : results.length === 0 ? (
-          <Empty icon={FileSearch} title={scoped.length ? t('Aucune soumission ne correspond') : t('Aucune soumission pour le moment')}>
-            {scoped.length ? (
+          // QA #28: a search, a filter or a tab other than « Toutes » that finds nothing says so (the server list can be
+          // filtered while nothing is in memory yet).
+          <Empty icon={FileSearch} title={scoped.length || filtered || dq || view !== 'all' ? t('Aucune soumission ne correspond à vos filtres') : t('Aucune soumission pour le moment')}>
+            {scoped.length || filtered || dq || view !== 'all' ? (
               <>
                 {t('Essayez un autre mot-clé ou retirez des filtres.')}
                 {filtered ? (
@@ -679,7 +685,7 @@ export default function Quotes() {
           <div className="relative overflow-x-auto hidden xl:block">
             {/* Fixed layout: each column keeps its share of the width whatever the rows hold (« Client » takes the rest). */}
             {/* Fits the content area from xl (1280px) up: « Courriel » and « Compagnie » come in at 2xl. */}
-            <table className="w-full table-fixed min-w-[900px]">
+            <table className="w-full table-fixed min-w-[940px]">
               {/* Short columns get a set width that fits their heading (never shared out, so headings can't run together on
                   a narrow screen); « Courriel » and « Compagnie » take a share of the width and « Client » the rest. */}
               <colgroup>
@@ -693,7 +699,8 @@ export default function Quotes() {
                 <col style={{ width: '4.5rem' }} />
                 <col style={{ width: '6rem' }} />
                 {costs && <col style={{ width: '5.5rem' }} />}
-                <col style={{ width: '9.5rem' }} />
+                {/* QA #24: room for the longest status (« Rappel courriel envoyé », « Email reminder sent »). */}
+                <col style={{ width: '12rem' }} />
                 <col style={{ width: '5rem' }} />
                 <col style={{ width: '5.5rem' }} />
               </colgroup>

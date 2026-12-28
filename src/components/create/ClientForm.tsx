@@ -67,7 +67,8 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
     city: prefill.city ?? '',
     postal: prefill.postal ?? '',
     type: prefill.type && TYPES.includes(prefill.type) ? prefill.type : 'Résidentiel',
-    source: prefill.source ?? sources[0] ?? 'Autre',
+    // QA #13: no source is picked for the user (it is optional on a client).
+    source: prefill.source ?? (API_MODE ? '' : (sources[0] ?? 'Autre')),
     consentSms: false,
     // Language for everything sent to the client (portal, PDF, emails, texts). French by default.
     language: 'fr' as Lang,
@@ -197,7 +198,7 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
           <Field label={t('Prénom')}>
             <input className="form-input" value={f.first} onChange={(e) => set('first', e.target.value)} autoComplete="off" aria-invalid={tried && !!errors.name} autoFocus />
           </Field>
-          <Field label={t('Nom')}>
+          <Field label={t('Nom de famille')}>
             <input className="form-input" value={f.last} onChange={(e) => set('last', e.target.value)} autoComplete="off" aria-invalid={tried && !!errors.name} />
           </Field>
           {err(errors.name) && <div className="sm:col-span-2 -mt-1">{err(errors.name)}</div>}
@@ -257,7 +258,8 @@ export default function ClientForm({ prefill = {}, company: fixedCompany, existi
           </fieldset>
           <Field label={t('Source')} className="sm:col-span-2">
             <Dropdown className="form-input" value={f.source} onChange={(e) => set('source', e.target.value)}>
-              {!sources.includes(f.source) && <option value={f.source}>{t(f.source)}</option>}
+              <option value="">{t('Aucune')}</option>
+              {f.source && !sources.includes(f.source) && <option value={f.source}>{t(f.source)}</option>}
               {sources.map((s) => (
                 <option key={s} value={s}>
                   {t(s)}

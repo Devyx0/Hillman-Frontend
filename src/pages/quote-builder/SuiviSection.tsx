@@ -24,7 +24,7 @@ const DAY = 864e5
 const addDays = (iso: string, n: number) => new Date(new Date(iso + 'T12:00').getTime() + n * DAY).toISOString().slice(0, 10)
 const daysBetween = (from: string, to: string) => Math.floor((new Date(to + 'T12:00').getTime() - new Date(from + 'T12:00').getTime()) / DAY)
 const fmtDate = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
-const fmtDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const fmtDateTime = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 const METHODS = ['Virement Interac', 'Chèque', 'Carte de crédit', 'Comptant', 'Financement']
 

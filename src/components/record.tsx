@@ -628,6 +628,14 @@ export function TabPanel({ children, footer }: { children: ReactNode; footer?: R
 
 /** Vertical activity timeline (mockup: `Y0`). */
 export function Timeline({ items, fill }: { items: TimelineItem[]; fill?: boolean }) {
+  // QA #69: an empty timeline says so instead of a blank white box.
+  if (items.length === 0)
+    return (
+      <div className={cn('bg-white rounded-xl shadow-card p-5 flex flex-col items-center justify-center text-center', fill && PANEL_HEIGHT)}>
+        <p className="text-sm font-semibold text-ink">{t('Aucune activité pour l’instant')}</p>
+        <p className="text-xs text-ink-mute mt-1 max-w-sm">{t('Les soumissions, rendez-vous et messages de ce client apparaissent dans leurs onglets.')}</p>
+      </div>
+    )
   return (
     <ol className={cn('bg-white rounded-xl shadow-card p-5', fill && cn(PANEL_HEIGHT, 'overflow-y-auto nav-scroll'))}>
       {items.map((it, i) => (

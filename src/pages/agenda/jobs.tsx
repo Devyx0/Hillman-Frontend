@@ -356,8 +356,8 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
   const [repId, setRepId] = useState(editing?.repId ?? (repOptions.find((r) => r.id === user?.repId) ?? repOptions[0])?.id ?? '')
   // A new absence can cover several reps at once (one absence each); editing changes one.
   const multi = !editing && manager && repOptions.length > 1
-  // Starts with the user's own rep when they are one, else nobody (never a rep picked out of sight).
-  const [repIds, setRepIds] = useState<string[]>(() => (repOptions.some((r) => r.id === user?.repId) ? [user!.repId!] : []))
+  // QA #53: a manager's list starts with nobody ticked (the signed-in admin was ticked out of sight, then refused).
+  const [repIds, setRepIds] = useState<string[]>([])
   const chosen = multi ? repIds : repId ? [repId] : []
   const allChosen = repOptions.length > 0 && repOptions.every((r) => repIds.includes(r.id))
   const toggleRep = (id: string) => setRepIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))

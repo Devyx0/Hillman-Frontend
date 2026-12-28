@@ -202,7 +202,8 @@ function HourGutter() {
   return (
     <div className="w-12 shrink-0">
       {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
-        <div key={i} style={{ height: HOUR_HEIGHT }} className="text-2xs text-ink-mute tnum text-right pr-2 -mt-1.5">
+        // QA #48: a relative nudge, not a negative margin (margins added up, 6 px more each hour).
+        <div key={i} style={{ height: HOUR_HEIGHT }} className="relative -top-1.5 text-2xs text-ink-mute tnum text-right pr-2">
           {getLang() === 'en' ? `${(DAY_START + i) % 12 || 12} ${DAY_START + i < 12 ? 'AM' : 'PM'}` : `${DAY_START + i} h`}
         </div>
       ))}

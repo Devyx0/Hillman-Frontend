@@ -613,7 +613,7 @@ function ClientRecord({ client, detail }: { client: Client; detail: ApiClientDet
                 { value: 'activite', label: t('Activité'), icon: Activity },
               ]}
             />
-            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
+            {tab === 'conversation' && (API_MODE ? <ApiContactThread contact={{ client_id: client.id }} name={fullName(client)} company={activeCompany} lang={lang} fill noPhone={!textPhone} /> : <ThreadPanel key={lang} thread={thread} phone={textPhone} lang={lang} />)}
             {tab === 'logicia' && !API_MODE && (
               <TabPanel>
                 <LogiciaHistory client={client} />

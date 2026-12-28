@@ -44,6 +44,8 @@ export type AuditAction = 'create' | 'update' | 'delete' | 'status_change' | 'pr
 export interface Page<T> {
   items: T[]
   next_cursor: string | null
+  /** All matching rows across pages (GET /quotes, same filters); absent on lists that don't count. */
+  total?: number
 }
 
 // ── Reference data ───────────────────────────────────────────────────────────

@@ -115,13 +115,14 @@ const CHIP_TONE = {
 }
 
 /** Pressable chip (mockup: `Ma`). */
-export function ToggleChip({ active, onClick, children, tone = 'ink' }: { active: boolean; onClick?: () => void; children: ReactNode; tone?: keyof typeof CHIP_TONE }) {
+export function ToggleChip({ active, onClick, children, tone = 'ink', disabled }: { active: boolean; onClick?: () => void; children: ReactNode; tone?: keyof typeof CHIP_TONE; disabled?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-pressed={active}
-      className={cn('h-8 px-3 rounded-md border text-xs font-semibold transition-colors inline-flex items-center gap-1.5', active ? CHIP_TONE[tone] : 'bg-white border-hairline-strong text-ink-mute hover:text-ink hover:border-ink/40')}
+      className={cn('h-8 px-3 rounded-md border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:line-through', active ? CHIP_TONE[tone] : 'bg-white border-hairline-strong text-ink-mute hover:text-ink hover:border-ink/40')}
     >
       {active && <Check className="w-3.5 h-3.5" />}
       {children}

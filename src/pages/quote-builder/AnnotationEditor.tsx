@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ArrowUpRight, Circle, Eraser, Save, Type, Undo2, X } from 'lucide-react'
 import type { QuotePhoto, Shape, ShapeKind } from '../../data/quote-builder'
 import { t } from '../../i18n'
+import { confirmAction } from '../../components/states'
 import { cn } from '../../lib/utils'
 
 const COLORS = ['#e5484d', '#f5a524', '#ffffff', '#3b82f6', '#16a34a']
@@ -126,12 +127,27 @@ export function AnnotationEditor({ photo, onSave, onClose }: { photo: QuotePhoto
     drawShapes(g, drag ? [...shapes, drag] : shapes, w, h)
   }, [ready, shapes, drag])
 
-  // Escape closes.
+  // QA #42: closing with drawings not saved asks first (Fermer and Escape).
+  const start = useRef(JSON.stringify(photo.shapes ?? []))
+  const asking = useRef(false)
+  const requestClose = async () => {
+    if (asking.current) return
+    if (JSON.stringify(shapes) === start.current) return onClose()
+    asking.current = true
+    const ok = await confirmAction({ title: t('Fermer sans enregistrer ?'), body: t('Les flèches, cercles et textes ajoutés seront perdus.'), confirmLabel: t('Fermer sans enregistrer'), danger: true })
+    asking.current = false
+    if (ok) onClose()
+  }
+  const closeRef = useRef(requestClose)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    closeRef.current = requestClose
+  })
+  // Escape closes (after the same question).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !asking.current && void closeRef.current()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
   const point = (e: ReactPointerEvent) => {
     const r = canvas.current!.getBoundingClientRect()
@@ -172,7 +188,7 @@ export function AnnotationEditor({ photo, onSave, onClose }: { photo: QuotePhoto
     <div className="fixed inset-0 z-[80] flex flex-col bg-ink/95 text-white" role="dialog" aria-modal="true" aria-label={t('Annoter la photo')}>
       <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-white/10">
         <p className="text-sm font-semibold mr-auto truncate">{t('Annoter · {label}', { label: t(photo.label) })}</p>
-        <button className="btn btn-sm bg-white/10 hover:bg-white/20 text-white" onClick={onClose}>
+        <button className="btn btn-sm bg-white/10 hover:bg-white/20 text-white" onClick={() => void requestClose()}>
           <X className="w-4 h-4" />
           {t('Fermer')}
         </button>

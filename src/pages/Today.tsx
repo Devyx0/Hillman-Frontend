@@ -220,17 +220,27 @@ export default function Today() {
         </Card>
 
         {/* Follow-ups run on their own (Paramètres → Suivis automatiques): a read-only list, nothing to tick off. */}
-        <Card className="xl:col-span-2" title={t('Suivis planifiés')} icon={PhoneCall} pad={false}>
+        <Card
+          className="xl:col-span-2"
+          title={t('Suivis planifiés')}
+          icon={PhoneCall}
+          pad={false}
+          actions={
+            <Link to="/soumissions?vue=callback" className="text-2xs font-bold text-primary-press">
+              {t('Voir tout')} <ArrowRight className="inline w-3 h-3" />
+            </Link>
+          }
+        >
           {followUps.length === 0 ? (
             <Empty icon={PhoneCall} title={t('Aucun suivi en attente')} />
           ) : (
             <div className="h-full overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-fixed">
                 <thead className="border-b border-hairline">
                   <tr>
                     <th className="th">{t('Client')}</th>
-                    <th className="th">{t('Téléphone')}</th>
-                    {showRep && <th className="th">{t('Représentant')}</th>}
+                    <th className="th w-40">{t('Téléphone')}</th>
+                    {showRep && <th className="th w-14 2xl:w-32" title={t('Représentant')}><span className="2xl:hidden">{t('Rep.')}</span><span className="hidden 2xl:inline">{t('Représentant')}</span></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
@@ -240,8 +250,8 @@ export default function Today() {
                       <tr key={q.id}>
                         <td className="td">
                           <Link to={`/soumissions/${q.id}`} className="block min-w-0 hover:underline">
-                            <span className="block text-ink font-medium truncate max-w-[14rem]">{client ? fullName(client) : '—'}</span>
-                            <span className="block text-xs text-ink-mute truncate max-w-[14rem]">
+                            <span className="block text-ink font-medium truncate">{client ? fullName(client) : '—'}</span>
+                            <span className="block text-xs text-ink-mute truncate">
                               <span className="tnum">{q.no}</span> · {q.id === 'q64320' ? t('Ouverte 3 fois · question sur le contreplaqué') : t(q.workType)}
                             </span>
                           </Link>
@@ -250,8 +260,8 @@ export default function Today() {
                           <PhoneLink phone={client?.phone} />
                         </td>
                         {showRep && (
-                          <td className="td">
-                            <RepCell id={q.repId} />
+                          <td className="td" title={repById(q.repId)?.name}>
+                            <RepCell id={q.repId} nameFrom="2xl" />
                           </td>
                         )}
                       </tr>
@@ -265,20 +275,30 @@ export default function Today() {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 md:gap-6">
-        <Card className="xl:col-span-3" title={tx('today', 'Soumissions ouvertes')} icon={Eye} pad={false}>
+        <Card
+          className="xl:col-span-3"
+          title={tx('today', 'Soumissions ouvertes')}
+          icon={Eye}
+          pad={false}
+          actions={
+            <Link to="/soumissions?vue=opened" className="text-2xs font-bold text-primary-press">
+              {t('Voir tout')} <ArrowRight className="inline w-3 h-3" />
+            </Link>
+          }
+        >
           {opened.length === 0 ? (
             <Empty icon={Eye} title={t('Aucune soumission ouverte récemment')} />
           ) : (
             <div className="h-full overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-fixed">
                 <thead className="border-b border-hairline">
                   <tr>
                     <th className="th">{t('Client')}</th>
-                    <th className="th">{t('Soumission')}</th>
-                    <th className="th">{t('Téléphone')}</th>
-                    <th className="th text-right" title={t('Nombre de fois que le client a ouvert la soumission')}>{t('Ouvertures')}</th>
-                    <th className="th text-right">{t('Montant')}</th>
-                    {showRep && <th className="th">{t('Représentant')}</th>}
+                    <th className="th w-24">{t('Soumission')}</th>
+                    <th className="th w-40">{t('Téléphone')}</th>
+                    <th className="th w-24 text-right" title={t('Nombre de fois que le client a ouvert la soumission')}>{t('Ouvertures')}</th>
+                    <th className="th w-28 text-right">{t('Montant')}</th>
+                    {showRep && <th className="th w-14 2xl:w-32" title={t('Représentant')}><span className="2xl:hidden">{t('Rep.')}</span><span className="hidden 2xl:inline">{t('Représentant')}</span></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
@@ -287,7 +307,7 @@ export default function Today() {
                     return (
                       <tr key={q.id} className="hover:bg-sand/60">
                         <td className="td">
-                          <Link to={`/soumissions/${q.id}`} className="block text-ink font-medium truncate max-w-[14rem] hover:underline">
+                          <Link to={`/soumissions/${q.id}`} className="block text-ink font-medium truncate hover:underline">
                             {client ? fullName(client) : '—'}
                           </Link>
                         </td>
@@ -307,8 +327,8 @@ export default function Today() {
                         </td>
                         <td className="td text-right font-semibold text-ink tnum whitespace-nowrap">{money(q.amount, false)}</td>
                         {showRep && (
-                          <td className="td">
-                            <RepCell id={q.repId} />
+                          <td className="td" title={repById(q.repId)?.name}>
+                            <RepCell id={q.repId} nameFrom="2xl" />
                           </td>
                         )}
                       </tr>
@@ -335,13 +355,13 @@ export default function Today() {
             <Empty icon={Bot} title={t('Aucun nouveau lead')} />
           ) : (
             <div className="h-full overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-fixed">
                 <thead className="border-b border-hairline">
                   <tr>
                     <th className="th">{t('Nom')}</th>
-                    <th className="th">{t('Téléphone')}</th>
-                    <th className="th">{t('Ville / RDV')}</th>
-                    {showRep && <th className="th">{t('Représentant')}</th>}
+                    <th className="th w-40">{t('Téléphone')}</th>
+                    <th className="th w-[28%]">{t('Ville / RDV')}</th>
+                    {showRep && <th className="th w-14 2xl:w-32" title={t('Représentant')}><span className="2xl:hidden">{t('Rep.')}</span><span className="hidden 2xl:inline">{t('Représentant')}</span></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
@@ -352,7 +372,7 @@ export default function Today() {
                     return (
                     <tr key={l.id} className="hover:bg-sand/60">
                       <td className="td">
-                        <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate max-w-[12rem] hover:underline">
+                        <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate hover:underline">
                           {l.name}
                         </Link>
                       </td>
@@ -362,7 +382,7 @@ export default function Today() {
                       <td className="td">
                         <span className="line-clamp-1">{booked ? t('RDV · {date}', { date: booked }) : l.city || '—'}</span>
                       </td>
-                      {showRep && <td className="td">{l.repId ? <RepCell id={l.repId} /> : '—'}</td>}
+                      {showRep && <td className="td" title={repById(l.repId)?.name}>{l.repId ? <RepCell id={l.repId} nameFrom="2xl" /> : '—'}</td>}
                     </tr>
                     )
                   })}
@@ -389,12 +409,12 @@ function PhoneLink({ phone }: { phone?: string }) {
 }
 
 /** The rep's avatar and first name; with `nameFrom="xl"` the name only shows on wide screens (narrow columns). */
-function RepCell({ id, nameFrom }: { id: string; nameFrom?: 'xl' }) {
+function RepCell({ id, nameFrom }: { id: string; nameFrom?: 'xl' | '2xl' }) {
   const rep = repById(id)
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap min-w-0 max-w-full">
       <RepAvatar id={id} size="xs" />
-      <span className={cn('truncate', nameFrom === 'xl' && 'hidden xl:inline')}>{rep?.first ?? '—'}</span>
+      <span className={cn('truncate', nameFrom === 'xl' && 'hidden xl:inline', nameFrom === '2xl' && 'hidden 2xl:inline')}>{rep?.first ?? '—'}</span>
     </span>
   )
 }

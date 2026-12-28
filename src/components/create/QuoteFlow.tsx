@@ -138,7 +138,8 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
   }, [company])
   const sources = activeSources()
   const [sourceChoice, setSourceChoice] = useState<string | null>(null)
-  const source = sourceChoice ?? (lead?.channel && sources.includes(lead.channel) ? lead.channel : (sources[0] ?? ''))
+  // QA #13: the lead's source when there is one, else nothing picked (the step asks for it).
+  const source = sourceChoice ?? (lead?.channel && sources.includes(lead.channel) ? lead.channel : '')
   const [busy, setBusy] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
   // API mode: clients found on the server for the search (the lists hold only part of them).
@@ -529,6 +530,7 @@ export default function QuoteFlow({ prefill, onClose }: { prefill: CreatePrefill
             {API_MODE && !converting && (
               <Field label={t('Source')}>
                 <Dropdown className="form-input" value={source} onChange={(e) => setSourceChoice(e.target.value)}>
+                  <option value="">{t('Choisir la source…')}</option>
                   {sources.map((s) => (
                     <option key={s} value={s}>
                       {t(s)}

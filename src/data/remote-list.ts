@@ -29,6 +29,7 @@ interface Entry {
   limit: number
   ids: string[]
   next: string | null
+  total?: number
   /** When the first page was last read (0: never). */
   at: number
   loading: boolean
@@ -66,14 +67,14 @@ async function readPage(kind: ListKind, query: ListQuery, cursor: string | undef
   const q = { ...clean(query), cursor, limit }
   if (kind === 'quotes') {
     const p = await api.listQuotes(q as Parameters<typeof api.listQuotes>[0])
-    return { ids: mergeRows('quotes', p.items), next: p.next_cursor }
+    return { ids: mergeRows('quotes', p.items), next: p.next_cursor, total: typeof p.total === 'number' ? p.total : undefined }
   }
   if (kind === 'clients') {
     const p = await api.listClients(q as Parameters<typeof api.listClients>[0])
-    return { ids: mergeRows('clients', p.items), next: p.next_cursor }
+    return { ids: mergeRows('clients', p.items), next: p.next_cursor, total: typeof p.total === 'number' ? p.total : undefined }
   }
   const p = await api.listLeads(q as Parameters<typeof api.listLeads>[0])
-  return { ids: mergeRows('leads', p.items), next: p.next_cursor }
+  return { ids: mergeRows('leads', p.items), next: p.next_cursor, total: typeof p.total === 'number' ? p.total : undefined }
 }
 
 function entryFor(kind: ListKind, query: ListQuery, limit: number) {
@@ -103,6 +104,7 @@ async function load(e: Entry, more: boolean) {
       e.stale = false
     }
     e.next = page.next
+    if (!more) e.total = page.total
   } catch (err) {
     if (req !== e.req) return
     console.warn('List load failed', err)
@@ -131,6 +133,8 @@ export interface RemoteList<T> {
   error: boolean
   /** The server has more rows than `rows`. */
   hasMore: boolean
+  /** Every matching row, all pages (QA #25); undefined when the server does not count. */
+  total?: number
   loadMore: () => void
   retry: () => void
 }
@@ -160,6 +164,7 @@ export function useRemoteList<K extends ListKind>(kind: K, query: ListQuery | nu
     busy: e.loading,
     error: e.error && !e.at,
     hasMore: !!e.next,
+    total: e.total,
     loadMore: () => void load(e, true),
     retry: () => void load(e, false),
   }

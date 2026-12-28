@@ -20,7 +20,7 @@ import { cn } from '../lib/utils'
 const MAX_SMS = 1600
 
 /** The messages of a thread (scrolls to the newest) and, unless `readOnly`, the SMS composer. */
-export function ApiThreadView({ state, name, company, lang = 'fr', className, readOnly }: { state: ThreadState; name: string; company?: CompanyId; lang?: Lang; className?: string; readOnly?: boolean }) {
+export function ApiThreadView({ state, name, company, lang = 'fr', className, readOnly, noPhone }: { state: ThreadState; name: string; company?: CompanyId; lang?: Lang; className?: string; readOnly?: boolean; noPhone?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null)
   // A programmed text can be cancelled until it leaves (not in a read-only thread).
   const chat = useMemo(
@@ -78,13 +78,13 @@ export function ApiThreadView({ state, name, company, lang = 'fr', className, re
           </>
         )}
       </div>
-      {!readOnly && !state.error && <SmsComposer state={state} name={name} company={company} lang={lang} />}
+      {!readOnly && !state.error && <SmsComposer state={state} name={name} company={company} lang={lang} noPhone={noPhone} />}
     </div>
   )
 }
 
 /** Text box, quick replies and « Envoyer »: the SMS leaves from the company's number (Twilio). */
-function SmsComposer({ state, name, company, lang }: { state: ThreadState; name: string; company?: CompanyId; lang: Lang }) {
+function SmsComposer({ state, name, company, lang, noPhone }: { state: ThreadState; name: string; company?: CompanyId; lang: Lang; noPhone?: boolean }) {
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
@@ -130,6 +130,12 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
           {t('Langue du client : {lang}', { lang: langName(lang) })}
         </span>
       </div>
+      {/* QA #68: no number to text: said up front, and sending stays off. */}
+      {noPhone && (
+        <Notice tone="critical" className="mb-2">
+          {t('Aucun numéro de téléphone : ajoutez-en un à la fiche pour envoyer un texto.')}
+        </Notice>
+      )}
       {problem && (
         <Notice tone="critical" className="mb-2">
           {problem}
@@ -198,8 +204,8 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
             {text.length} / {MAX_SMS}
           </span>
           <span className="ml-auto" />
-          <ScheduleSend disabled={!text.trim() || tooLong || state.sending} onSchedule={(iso) => send(iso)} align="right" />
-          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending} className="btn btn-xs btn-primary">
+          <ScheduleSend disabled={!text.trim() || tooLong || state.sending || noPhone} onSchedule={(iso) => send(iso)} align="right" />
+          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending || noPhone} className="btn btn-xs btn-primary">
             {state.sending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {t('Envoyer')}
           </button>
@@ -214,11 +220,11 @@ function SmsComposer({ state, name, company, lang }: { state: ThreadState; name:
  * `fill`: from lg up, the box takes the height left in its column (RecordLayout `fit`) instead of a fixed height;
  * the messages are positioned absolutely so a long thread never makes the row taller.
  */
-export function ApiContactThread({ contact, name, company, lang, fill }: { contact: ContactRef; name: string; company?: CompanyId; lang?: Lang; fill?: boolean }) {
+export function ApiContactThread({ contact, name, company, lang, fill, noPhone }: { contact: ContactRef; name: string; company?: CompanyId; lang?: Lang; fill?: boolean; noPhone?: boolean }) {
   const state = useThread({ contact })
   return (
     <div className={cn('bg-white rounded-xl shadow-card overflow-hidden', fill && 'lg:relative lg:flex-1 lg:min-h-0')}>
-      <ApiThreadView state={state} name={name} company={company} lang={lang} className={cn('h-[34rem]', fill && 'lg:h-auto lg:absolute lg:inset-0')} />
+      <ApiThreadView state={state} name={name} company={company} lang={lang} noPhone={noPhone} className={cn('h-[34rem]', fill && 'lg:h-auto lg:absolute lg:inset-0')} />
     </div>
   )
 }

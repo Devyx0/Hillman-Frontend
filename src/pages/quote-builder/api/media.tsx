@@ -27,7 +27,7 @@ import { documentsChanged } from './sending'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
-const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const when = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 // ── Photos ───────────────────────────────────────────────────────────────────
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/heic']
@@ -387,6 +387,12 @@ const actionOf = (a: string): ActionStyle => ACTIONS[a] ?? { label: a, icon: His
 const TABLE_LABEL: Record<string, string> = { quotes: 'Soumission', quote_addons: 'Ajout', quote_cost_lines: 'Ligne de coûtant', clients: 'Client' }
 
 const FIELD_LABEL: Record<string, string> = {
+  refusal_reason_key: 'Raison du refus',
+  follow_up_stop_reason: 'Relances arrêtées (raison)',
+  follow_ups_stopped_at: 'Relances arrêtées le',
+  first_sent_at: 'Premier envoi',
+  last_viewed_at: 'Dernière ouverture',
+  caa_member_number: 'No de membre CAA',
   status: 'Statut',
   base_price: 'Prix de base',
   discount_amount: 'Escompte',
@@ -452,8 +458,21 @@ const showValue = (field: string, v: unknown): string => {
     if (!Number.isNaN(d.getTime())) return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
   }
   if (field === 'notes_html' && typeof v === 'string') return v.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || '—'
+  // QA #14: no raw ids or raw timestamps.
+  if (field === 'refusal_reason_key' && typeof v === 'string') return t(REFUSAL_FR[v as keyof typeof REFUSAL_FR] ?? v.replace(/_/g, ' '))
+  if (field === 'follow_up_stop_reason' && typeof v === 'string') return t(STOP_REASON_FR[v] ?? v.replace(/_/g, ' '))
+  if (typeof v === 'string' && (/_user_id$|_by$/.test(field) || field === 'user_id')) return repById(v)?.name ?? t('Un utilisateur')
+  if (typeof v === 'string' && /_at$/.test(field) && !Number.isNaN(Date.parse(v)))
+    return new Date(v).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (typeof v === 'string' && /_id$/.test(field) && /^[0-9a-f-]{36}$/i.test(v)) return t('(lien)')
   const s = typeof v === 'string' ? v : JSON.stringify(v)
   return s.length > 80 ? s.slice(0, 77) + '…' : s
+}
+
+/** Why the follow-ups stopped (follow_up_stop_reason). */
+const STOP_REASON_FR: Record<string, string> = {
+  accepted_at_office: 'Acceptée au bureau', cancelled_by_user: 'Arrêtées par un utilisateur', client_replied: 'Le client a répondu',
+  quote_deleted: 'Soumission supprimée', refused: 'Refusée', signed: 'Signée',
 }
 
 /** "Aujourd'hui", "Hier", or the date: the day headings of the log. */
@@ -461,9 +480,9 @@ const dayLabel = (iso: string) => {
   const d = localDate(iso)
   if (d === TODAY) return t("Aujourd'hui")
   if (d === localDate(new Date(Date.now() - 864e5))) return t('Hier')
-  return new Date(iso).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  return new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleDateString(locale(), { timeZone: 'America/Toronto', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 }
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+const timeOf = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleTimeString(locale(), { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' })
 
 export function ApiHistorySection({ s }: { s: S }) {
   const { quote } = s

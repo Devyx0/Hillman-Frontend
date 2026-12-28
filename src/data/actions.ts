@@ -131,6 +131,8 @@ export interface LeadInput {
   company: CompanyId
   /** Responsable; empty = unassigned (admin / coordination only). */
   repId?: string
+  /** Street address: not taken by POST /leads, saved right after with PATCH (QA #22). */
+  address?: string
 }
 
 export async function createLead(input: LeadInput): Promise<Lead> {
@@ -149,6 +151,13 @@ export async function createLead(input: LeadInput): Promise<Lead> {
     city: nz(input.city),
     request_message: nz(input.message),
   })
+  if (input.address?.trim()) {
+    try {
+      return cacheLead(await api.updateLead(created.id, { address: input.address.trim() }))
+    } catch {
+      /* the lead exists; the address can be added from the lead */
+    }
+  }
   return cacheLead(created)
 }
 

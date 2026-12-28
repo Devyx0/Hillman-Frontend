@@ -11,12 +11,14 @@ import type { ApiQuote, CatalogueScopeItem, ExpertiseStatus, GutterSide, Obligat
 import { BuilderSection } from '../../../components/quote-shared'
 import { Field } from '../../../components/ui'
 import { REF, repsOf } from '../../../data/api-sync'
-import { t } from '../../../i18n'
+import { getLang, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
 import { editable, htmlToText, parseMoney, parseQty, textToHtml, type ApiQuoteState } from './useApiQuote'
 import { Dropdown } from '../../../components/dropdown'
 import { NumberInput } from '../../../components/number-input'
+import { useLeaveGuard } from '../../../lib/leave-guard'
+import { confirmAction } from '../../../components/states'
 import { AddressPicker, GoogleMapsLink } from '../../../components/address-picker'
 
 type S = ApiQuoteState & { quote: ApiQuote }
@@ -38,9 +40,12 @@ function useSynced<T>(source: T) {
 }
 
 function SaveBar({ dirty, busy, onSave, onReset }: { dirty: boolean; busy?: boolean; onSave: () => void; onReset: () => void }) {
+  // QA #30: leaving with changes not saved asks first, and the bar stays in view at the bottom of the screen.
+  useLeaveGuard(dirty)
   if (!dirty) return null
   return (
-    <div className="flex justify-end gap-2 pt-3">
+    <div className="sticky bottom-0 z-[2] -mx-1 px-1 flex items-center justify-end gap-2 pt-3 pb-3 bg-white/95 backdrop-blur border-t border-hairline mt-3">
+      <span className="mr-auto text-2xs font-semibold text-tone-warn-ink">{t('Modifications non enregistrées')}</span>
       <button type="button" className="btn btn-sm btn-ghost" onClick={onReset} disabled={busy}>
         {t('Annuler')}
       </button>
@@ -515,7 +520,14 @@ export function ApiTravauxSection({ s }: { s: S }) {
                       <IconBtn label={t('Modifier')} onClick={() => setEditing({ id: it.id, section: it.section_title, text: it.text })}>
                         <Pencil className="w-3.5 h-3.5" />
                       </IconBtn>
-                      <IconBtn label={t('Retirer')} onClick={() => void run(() => api.removeScopeItem(quote.id, it.id))}>
+                      <IconBtn
+                        label={t('Retirer')}
+                        onClick={async () => {
+                          // QA #35: a clause is removed only after a confirmation.
+                          if (await confirmAction({ title: t('Retirer cette clause ?'), body: it.text.length > 160 ? it.text.slice(0, 157) + '…' : it.text, confirmLabel: t('Retirer'), danger: true }))
+                            void run(() => api.removeScopeItem(quote.id, it.id), t('Clause retirée'))
+                        }}
+                      >
                         <Trash2 className="w-3.5 h-3.5" />
                       </IconBtn>
                     </div>
@@ -806,8 +818,10 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
       return n
     })
     if (draft === undefined) return
+    // QA #38: say why the value went back instead of silently restoring it.
+    if (draft.trim().startsWith('-')) return toast(t('La quantité ne peut pas être négative : la valeur précédente est conservée.'))
     const parsed = parseQty(draft)
-    if (parsed === undefined || parsed === null) return toast(t('Quantité invalide (ex. 12,5).'))
+    if (parsed === undefined || parsed === null) return toast(t('Quantité invalide (ex. 12,5) : la valeur précédente est conservée.'))
     if (Number(parsed) === Number(current)) return
     void run(() => api.editCostLine(quote.id, lineId, parsed))
   }
@@ -826,7 +840,61 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
     <BuilderSection id="coutants" title={costView ? t('Coûtants') : t('Matériaux et main-d’œuvre')}>
       {lines.length === 0 && <p className="text-sm text-ink-mute mb-3">{t('Aucune ligne. Ajoutez des items du catalogue.')}</p>}
       {lines.length > 0 && (
-        <div className="overflow-x-auto -mx-5 px-5">
+        // Phones (QA #11): one card per line, no sideways scroll.
+        <div className="md:hidden space-y-4">
+          {cats.map((cat) => (
+            <div key={cat}>
+              <p className="text-2xs font-semibold text-ink-mute uppercase tracking-wide mb-1.5">{cat}</p>
+              <ul className="divide-y divide-hairline border-y border-hairline">
+                {lines
+                  .filter((l) => l.category_label === cat)
+                  .map((l) => (
+                    <li key={l.id} className="py-2.5 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <p className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{l.description}</p>
+                        <IconBtn label={t('Retirer')} onClick={() => void run(() => api.removeCostLine(quote.id, l.id))}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </IconBtn>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <NumberInput
+                          className="form-input h-8 w-20 text-right tnum"
+                          inputMode="decimal"
+                          value={qtyDraft[l.id] ?? editable(l.quantity)}
+                          onChange={(e) => setQtyDraft((d) => ({ ...d, [l.id]: e.target.value }))}
+                          onBlur={() => saveQty(l.id, l.quantity)}
+                          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                          aria-label={t('Quantité')}
+                        />
+                        <span className="text-ink-mute min-w-0 truncate">
+                          {l.unit ?? ''} × {money(toNum(l.unit_price))}
+                        </span>
+                        <span className="ml-auto tnum font-semibold">{money(lineTotal(l.quantity, l.unit_price))}</span>
+                      </div>
+                      {costView && (
+                        <p className="text-xs text-ink-mute tnum">
+                          {t('Coût')} : {l.unit_cost == null ? '—' : `${money(toNum(l.unit_cost))} × ${editable(l.quantity)} = ${money(lineTotal(l.quantity, l.unit_cost))}`}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))}
+          <div className="flex items-center justify-between text-sm font-semibold">
+            <span>{t('Total vendant suggéré')}</span>
+            <span className="tnum">{money(sell)}</span>
+          </div>
+          {costView && (
+            <div className="flex items-center justify-between text-sm text-ink-mute -mt-2">
+              <span>{t('Coût')}</span>
+              <span className="tnum">{money(cost)}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {lines.length > 0 && (
+        <div className="hidden md:block overflow-x-auto -mx-5 px-5">
           <table className="w-full min-w-[640px] text-sm [&_td]:px-2 [&_th]:px-2">
             <thead className="border-b border-hairline">
               <tr>
@@ -925,6 +993,9 @@ export function ApiCoutantsSection({ s, extra }: { s: S; extra?: ReactNode }) {
 }
 
 // ── Prix (base price, discount, "=", add-ons, totals) ────────────────────────
+/** Empty amount hint in the UI language (QA #34): 0,00 in French, 0.00 in English. */
+const zeroAmount = () => (getLang() === 'en' ? '0.00' : '0,00')
+
 export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: ReactNode; addons?: boolean }) {
   const { quote, catalogue, costView, run } = s
   const toForm = (q: ApiQuote) => ({ base: editable(q.base_price), discount: toNum(q.discount_amount) ? editable(q.discount_amount) : '', comments: q.price_comments ?? '' })
@@ -937,11 +1008,19 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
   // Add-ons with an option_group are the protection options (ApiTierOptions): not listed twice.
   const plain = quote.addons.filter((a) => !a.option_group)
 
+  // QA #33: the reason a price can't be saved shows under its field.
+  const [priceErr, setPriceErr] = useState<{ base?: string; discount?: string }>({})
   const savePrice = () => {
     const base = parseMoney(price.value.base)
     const discount = parseMoney(price.value.discount)
-    if (base === undefined) return toast(t('Prix invalide (ex. 18450,00).'))
-    if (discount === undefined) return toast(t('Escompte invalide (ex. 250,00).'))
+    const errs: { base?: string; discount?: string } = {}
+    if (price.value.base.trim().startsWith('-')) errs.base = t('Le prix ne peut pas être négatif.')
+    else if (base === undefined) errs.base = t('Prix invalide (ex. 18450,00).')
+    if (price.value.discount.trim().startsWith('-')) errs.discount = t('L’escompte ne peut pas être négatif.')
+    else if (discount === undefined) errs.discount = t('Escompte invalide (ex. 250,00).')
+    else if (discount && base && Number(discount) > Number(base) + included) errs.discount = t('L’escompte ne peut pas dépasser le prix ({price}).', { price: money(Number(base) + included) })
+    setPriceErr(errs)
+    if (errs.base || errs.discount) return
     void run(
       () => api.updateQuote(quote.id, { base_price: base, discount_amount: discount ?? '0.00', price_comments: nz(price.value.comments) }),
       t('Prix enregistré'),
@@ -979,22 +1058,44 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
     if (await run(() => api.addAddon(quote.id, { description: custom.description.trim(), amount }), t('Ajout créé'))) setCustom({ description: '', amount: '' })
   }
 
+  // QA #62: a quote made from a template starts at $0 (templates keep no selling price); offer the suggested sell of
+  // its cost lines instead of leaving a $0 quote with a negative margin. Nothing changes until the user clicks.
+  const suggested = quote.cost_lines.reduce((n, l) => n + lineTotal(l.quantity, l.unit_price), 0)
+  const noPrice = toNum(quote.base_price) <= 0 && suggested > 0
+
   return (
     <BuilderSection id="prix" title={t('Prix')}>
+      {noPrice && (
+        <div className="mb-4 rounded-lg border border-tone-warn-ink/30 bg-tone-warn-soft px-3.5 py-3 flex flex-wrap items-center gap-3 text-sm">
+          <p className="flex-1 min-w-[14rem] text-tone-warn-ink">
+            {t('Aucun prix de base. Le vendant suggéré des matériaux et de la main-d’œuvre est de {amount}.', { amount: money(suggested) })}
+          </p>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            disabled={s.pending > 0}
+            onClick={() => void run(() => api.updateQuote(quote.id, { base_price: suggested.toFixed(2) }), t('Prix enregistré')).then((q) => q && price.setValue(toForm(q)))}
+          >
+            {t('Utiliser {amount} comme prix', { amount: money(suggested) })}
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-6">
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('Prix de base (avant taxes)')}>
-              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.base} onChange={(e) => price.setValue({ ...price.value, base: e.target.value })} placeholder="0,00" />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.base} onChange={(e) => price.setValue({ ...price.value, base: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.base} />
+              {priceErr.base && <span role="alert" className="text-2xs font-semibold text-tone-critical-ink">{priceErr.base}</span>}
             </Field>
             <Field label={t('Escompte')}>
-              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.discount} onChange={(e) => price.setValue({ ...price.value, discount: e.target.value })} placeholder="0,00" />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.discount} onChange={(e) => price.setValue({ ...price.value, discount: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.discount} />
+              {priceErr.discount && <span role="alert" className="text-2xs font-semibold text-tone-critical-ink">{priceErr.discount}</span>}
             </Field>
           </div>
           <Field label={t('Commentaires sur le prix')}>
             <textarea className="form-input py-2 min-h-16" rows={2} value={price.value.comments} onChange={(e) => price.setValue({ ...price.value, comments: e.target.value })} />
           </Field>
-          <SaveBar dirty={price.dirty} busy={s.pending > 0} onSave={savePrice} onReset={price.reset} />
+          <SaveBar dirty={price.dirty} busy={s.pending > 0} onSave={savePrice} onReset={() => (setPriceErr({}), price.reset())} />
           <div className="rounded-lg bg-sand p-3">
             <p className="label-caps mb-1.5">{t('Prix à partir du total (« = »)')}</p>
             <div className="flex gap-2">
@@ -1088,7 +1189,7 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
           </div>
           <div className="flex gap-2">
             <input className="form-input flex-1 min-w-0" value={custom.description} onChange={(e) => setCustom({ ...custom, description: e.target.value })} placeholder={t('Ajout libre')} aria-label={t('Description')} />
-            <NumberInput className="form-input w-28 text-right tnum" inputMode="decimal" value={custom.amount} onChange={(e) => setCustom({ ...custom, amount: e.target.value })} placeholder="0,00" aria-label={t('Montant')} />
+            <NumberInput className="form-input w-28 text-right tnum" inputMode="decimal" value={custom.amount} onChange={(e) => setCustom({ ...custom, amount: e.target.value })} placeholder={zeroAmount()} aria-label={t('Montant')} />
             <button className="btn btn-sm btn-secondary" onClick={addCustom} disabled={!custom.description.trim() || s.pending > 0}>
               <Plus className="w-4 h-4" />
             </button>

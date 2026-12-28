@@ -65,6 +65,8 @@ export function ApiNumberingTab() {
 function NextNumberCard({ numbering, canEdit, onSaved }: { numbering: QuoteNumbering; canEdit: boolean; onSaved: (n: QuoteNumbering) => void }) {
   const [next, setNext] = useState(String(numbering.next_number))
   const [saving, setSaving] = useState(false)
+  // QA #59: the server's refusal stays on the card (its number can be above « highest used »: imported quotes).
+  const [serverErr, setServerErr] = useState('')
   const highest = numbering.highest_used ?? 0
   const n = Number(next)
   const error = !next || !Number.isInteger(n) || n < 1 || n > MAX_NUMBER ? t('Nombre entier positif') : n <= highest ? t('Doit être supérieur à {n} (déjà utilisé)', { n: highest }) : ''
@@ -72,20 +74,18 @@ function NextNumberCard({ numbering, canEdit, onSaved }: { numbering: QuoteNumbe
 
   const save = async () => {
     setSaving(true)
+    setServerErr('')
     try {
       onSaved(await api.setQuoteNumbering(n))
       toast(t('Numérotation enregistrée'))
     } catch (e) {
+      // The server's own words (« Doit être supérieur à N (déjà utilisé) », in the UI language).
+      setServerErr(errorMessage(e))
+      toast(errorMessage(e))
       if (e instanceof ApiError && e.status === 422) {
-        // Another quote took a number meanwhile: reload the highest used and say which one.
-        try {
-          const fresh = await api.getQuoteNumbering()
-          toast(t('Doit être supérieur à {n} (déjà utilisé)', { n: fresh.highest_used ?? 0 }))
-          onSaved(fresh)
-        } catch {
-          toast(errorMessage(e))
-        }
-      } else toast(errorMessage(e))
+        // Another quote may have taken a number meanwhile: reload the highest used.
+        api.getQuoteNumbering().then(onSaved, () => undefined)
+      }
     } finally {
       setSaving(false)
     }
@@ -95,7 +95,10 @@ function NextNumberCard({ numbering, canEdit, onSaved }: { numbering: QuoteNumbe
     <Card title={t('Prochain numéro de soumission')} icon={ListOrdered}>
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t('Prochain numéro')} className="w-48">
-          <input className="form-input tnum" inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value.replace(/\D/g, ''))} disabled={!canEdit} aria-invalid={canEdit && !!error} />
+          <input className="form-input tnum" inputMode="numeric" value={next} onChange={(e) => {
+              setNext(e.target.value.replace(/\D/g, ''))
+              setServerErr('')
+            }} disabled={!canEdit} aria-invalid={canEdit && !!error} />
         </Field>
         <p className="text-sm text-ink-mute pb-2">{numbering.highest_used === null ? t('Aucun numéro utilisé pour l’instant.') : t('Plus haut numéro utilisé : {n}', { n: numbering.highest_used })}</p>
         {canEdit && (
@@ -105,9 +108,9 @@ function NextNumberCard({ numbering, canEdit, onSaved }: { numbering: QuoteNumbe
           </button>
         )}
       </div>
-      {canEdit && error && (
+      {canEdit && (error || serverErr) && (
         <div className="mt-3">
-          <Notice tone="critical">{error}</Notice>
+          <Notice tone="critical">{error || serverErr}</Notice>
         </div>
       )}
       {!canEdit && <p className="text-2xs text-ink-mute mt-2">{t('La numérotation est partagée par les compagnies : réservée aux administrateurs de toutes les compagnies.')}</p>}

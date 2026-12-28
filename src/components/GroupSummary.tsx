@@ -128,7 +128,11 @@ export function GroupSummaryCard() {
                 <th className="th text-right">{t('Ouvertes')}</th>
                 <th className="th text-right">{t('Gagnées')}</th>
                 <th className="th text-right">{t('Refusées')}</th>
-                <th className="th text-right">{t('Taux de signature')}</th>
+                {/* QA #70: what this rate measures (the Quotes page counts every quote). */}
+                <th className="th text-right" title={t('Gagnées ÷ (gagnées + refusées), pour la période choisie')}>
+                  {t('Taux de signature')}
+                  <span className="block normal-case font-normal tracking-normal text-2xs text-ink-faint">{t('gagnées ÷ décidées')}</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">

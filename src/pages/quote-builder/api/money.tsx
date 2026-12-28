@@ -107,6 +107,12 @@ export function ApiPaymentSchedule({ s }: { s: S }) {
   }, [quote.company_id, quote.payment_schedule_id])
   const total = num(quote.totals.total)
   const steps = quote.payment_schedule?.steps ?? []
+  // QA #63: amounts to the cent, the last step taking the rounding so they add up to the total (as the client page).
+  const amounts = (() => {
+    const each = steps.map((x) => Math.round(total * num(x.percent)) / 100)
+    if (each.length) each[each.length - 1] = Math.round((total - each.slice(0, -1).reduce((n, v) => n + v, 0)) * 100) / 100
+    return each
+  })()
   const pick = (id: string | null) => run(() => api.updateQuote(quote.id, { payment_schedule_id: id }), t('Calendrier des paiements enregistré'))
   return (
     <>
@@ -131,7 +137,7 @@ export function ApiPaymentSchedule({ s }: { s: S }) {
             <div key={i} className="rounded-lg border border-hairline p-3">
               <p className="text-xs text-ink-mute">{step.label}</p>
               <p className="text-lg font-semibold tnum">{pct(step.percent)}</p>
-              <p className="text-xs tnum text-ink-secondary">{money((total * num(step.percent)) / 100, false)}</p>
+              <p className="text-xs tnum text-ink-secondary">{money(amounts[i])}</p>
             </div>
           ))}
         </div>
@@ -188,9 +194,14 @@ export function ApiActualProfit({ s }: { s: S }) {
     if (m === undefined) return toast(t('Montant invalide.'))
     void call(() => api.setFinalAmount(quote.id, m), t('Montant final enregistré'))
   }
+  // QA #64: why a cost can't be added shows under the amount.
+  const [amountErr, setAmountErr] = useState('')
   const addEntry = async (e: FormEvent) => {
     e.preventDefault()
     const m = parseMoney(entry.amount)
+    const err = entry.amount.trim().startsWith('-') ? t('Le montant ne peut pas être négatif.') : entry.amount.trim() && m === undefined ? t('Montant invalide.') : ''
+    setAmountErr(err)
+    if (err) return
     if (!entry.label.trim() || !m) return toast(t('Entrez un libellé et un montant.'))
     if (await call(() => api.addCostEntry(quote.id, { kind: entry.kind, label: entry.label.trim(), amount: m, incurred_on: entry.date || null }), t('Coût ajouté')))
       setEntry({ ...entry, label: '', amount: '' })
@@ -266,7 +277,19 @@ export function ApiActualProfit({ s }: { s: S }) {
                         <input className="form-input" value={entry.label} maxLength={200} onChange={(e) => setEntry({ ...entry, label: e.target.value })} placeholder={t('ex. Facture Bardeaux Québec')} />
                       </Field>
                       <Field label={t('Montant')}>
-                        <NumberInput className="form-input tnum" wrapClassName="flex w-full" inputMode="decimal" value={entry.amount} onChange={(e) => setEntry({ ...entry, amount: e.target.value })} suffix="$" />
+                        <NumberInput
+                          className="form-input tnum"
+                          wrapClassName="flex w-full"
+                          inputMode="decimal"
+                          value={entry.amount}
+                          aria-invalid={!!amountErr}
+                          onChange={(e) => {
+                            setEntry({ ...entry, amount: e.target.value })
+                            setAmountErr('')
+                          }}
+                          suffix="$"
+                        />
+                        {amountErr && <span role="alert" className="text-2xs font-semibold text-tone-critical-ink">{amountErr}</span>}
                       </Field>
                       <Field label={t('Date')}>
                         <input type="date" className="form-input" value={entry.date} max={TODAY} onChange={(e) => setEntry({ ...entry, date: e.target.value })} />
@@ -567,7 +590,11 @@ export function ApiPaymentDialog({ s, onClose }: { s: S; onClose: () => void }) 
                       <span className="flex-1 min-w-0 truncate">{x.label}</span>
                       <span className="text-xs text-ink-mute tnum">{pct(x.percent)}</span>
                       <span className="tnum w-24 text-right">{money(num(x.amount), false)}</span>
-                      <span className={cn('text-2xs font-semibold rounded px-1.5 py-0.5 w-20 text-center', STEP_TONE[x.status])}>{t(STEP_LABEL[x.status])}</span>
+                      {(() => {
+                        // QA #31: nothing is « paid » on a quote not signed, or on a $0 step, until money is received.
+                        const st = x.status === 'paid' && num(x.paid) <= 0 && (!signed || num(x.amount) <= 0) ? 'due' : x.status
+                        return <span className={cn('text-2xs font-semibold rounded px-1.5 py-0.5 w-20 text-center', STEP_TONE[st])}>{t(STEP_LABEL[st])}</span>
+                      })()}
                     </div>
                   ))}
                 </div>

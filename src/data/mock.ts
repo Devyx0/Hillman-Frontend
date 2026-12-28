@@ -9,6 +9,7 @@ import { findIndexed } from './indexed'
 import { GUTTER_SEEDS, costForFeet, seedGutterQuote } from './gutter-quantities'
 import { JOB_QUOTES } from './job-quotes'
 import { API_MODE } from '../api/config'
+import { localDate } from '../api/mappers'
 
 export type CompanyId = 'toit' | 'sg' | 'reno'
 
@@ -23,13 +24,8 @@ export interface Company {
   dot: string
 }
 
-/** Today's date. The demo data is frozen on 2026-10-20; with the backend it is the real (local) date. */
-export const TODAY = API_MODE
-  ? (() => {
-      const d = new Date()
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    })()
-  : '2026-10-20'
+/** Today's date. The demo data is frozen on 2026-10-20; with the backend it is the real date in Québec (QA #16). */
+export const TODAY = API_MODE ? localDate(new Date()) : '2026-10-20'
 
 export const COMPANY_NAMES: Record<CompanyId, string> = {
   toit: 'Toitures Hillman',

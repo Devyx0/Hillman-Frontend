@@ -72,6 +72,10 @@ export default function Agenda() {
   // Estimates: appointments of the shown reps, by type and search; absences / busy blocks only when not narrowing.
   const evts = calendarEvents(visibleRepIds).filter((e) => {
     if (e.kind !== 'appt') return !q && !filters.type
+    // QA #51: a company's calendar shows its own appointments (a rep of both companies has both); time off stays.
+    const co = (e as { companyId?: CompanyId }).companyId
+    const shownCo = filters.company || (scope !== 'all' ? scope : '')
+    if (API_MODE && co && shownCo && co !== shownCo && e.type !== 'Non dispo') return false
     if (filters.type && e.type !== filters.type) return false
     return !q || normalize([personOf(e), e.title, e.city, e.type, e.quoteNo].filter(Boolean).join(' ')).includes(q)
   })

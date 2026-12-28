@@ -99,12 +99,29 @@ export const http = {
 }
 
 /** UI message for any error thrown by the API layer. */
+/**
+ * Server messages that carry a value (« Doit être supérieur à 12 ») can't be dictionary keys: translated by pattern
+ * when the English dictionary has the pattern's text (QA #15, #59).
+ */
+const SERVER_PATTERNS: { re: RegExp; fr: string }[] = [
+  { re: /^Doit être supérieur à (.+) \(déjà utilisé\)\.$/, fr: 'Doit être supérieur à {n} (déjà utilisé).' },
+]
+function translateServer(message: string): string {
+  const direct = t(message)
+  if (direct !== message) return direct
+  for (const p of SERVER_PATTERNS) {
+    const m = message.match(p.re)
+    if (m) return t(p.fr, { n: m[1] })
+  }
+  return direct
+}
+
 export function errorMessage(e: unknown, fallback = 'Une erreur est survenue. Réessayez dans un moment.'): string {
   // Messages are French (the API's and this client's); `t` translates the ones the dictionaries know.
   if (e instanceof ApiError) {
     // Zod validation: show the first field message when the API gives one (each part translated on its own).
     const detail = (e.code === 'VALIDATION' || e.code === 'BAD_REQUEST') && Array.isArray(e.details) ? (e.details[0] as { message?: string } | undefined)?.message : undefined
-    return detail ? `${t(e.message)} ${t(detail)}` : t(e.message)
+    return detail ? `${translateServer(e.message)} ${translateServer(detail)}` : translateServer(e.message)
   }
   if (e instanceof Error && e.message) return t(e.message)
   return t(fallback)

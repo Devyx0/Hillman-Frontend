@@ -24,6 +24,8 @@ import { API_VISIT_TYPES, ScheduleConflictError, appointmentReminderSteps, cance
 import type { ApiFollowUpStep, ClientNotification } from '../../api/types'
 import { errorMessage } from '../../api/http'
 import { APPOINTMENTS } from '../../data/mock'
+import { useApp } from '../../context/AppContext'
+import { companyUuid } from '../../data/api-sync'
 
 /** "Mardi 20 octobre" for a day index. */
 export const longDay = (day: number) => capitalize(dayDate(day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }))
@@ -56,13 +58,17 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
   const canEdit = access.moveAppointment(a)
   const ctx: MessageCtx = {
     name,
-    first: name.split(' ')[0],
-    company: companyById(rep.company === 'all' ? 'toit' : rep.company).name,
+    // QA #52: no person known → no first name (the template then drops « {prénom} » instead of writing « — »).
+    first: name === '—' ? '' : name.split(' ')[0],
+    // QA #51: the appointment's own company signs the text (a rep of both companies is « all »).
+    company: companyById(a.companyId ?? (rep.company === 'all' ? 'toit' : rep.company)).name,
     rep: rep.first,
     quoteNo: quote?.no,
     lang: clientLang(client),
     contact: smsContact({ clientId: client?.id, leadId: lead?.id }),
     date: inLang(clientLang(client), () => t('{date} à {time}', { date: dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), time: formatHour(a.start) })),
+    day: inLang(clientLang(client), () => dayDate(a.day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })),
+    time: inLang(clientLang(client), () => formatHour(a.start)),
   }
   const cancel = async () => {
     const where = t('{city} · {day} à {time}.', { city: a.city || t(a.title), day: longDay(a.day), time: formatHour(a.start) })
@@ -116,8 +122,8 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
       <div className="p-5 space-y-5">
         <div className={cn('rounded-xl p-4 border-l-4', `bg-${rep.color} text-${rep.color}-ink border-${rep.color}-ink`)}>
           <p className="text-lg font-semibold">
-            {a.city}
-            {a.title ? ` · ${t(a.title)}` : ''}
+            {/* QA #50: no leading « · » when the event has no city. */}
+            {[a.city, a.title && t(a.title)].filter(Boolean).join(' · ') || t(a.type)}
           </p>
           <p className="text-sm mt-1 flex items-center gap-1.5">
             <Clock className="w-4 h-4" />
@@ -301,7 +307,16 @@ export function AppointmentForm({
   const editQuote = editing?.quoteNo ? QUOTES.find((q) => q.no === editing.quoteNo) : undefined
   const defaultSlot = nextFreeSlot(prefill?.repId ?? reps[0]?.id ?? 'jph')
   const [repId, setRepId] = useState(editing?.repId ?? prefill?.repId ?? reps[0]?.id ?? '')
+  const { scope } = useApp()
   const [quoteId, setQuoteId] = useState(editQuote?.id ?? prefill?.quoteId ?? '')
+  // QA #50: the client of a visit with no quote (the API takes client_id); a quote brings its own client.
+  const [clientId, setClientId] = useState(editing?.clientId ?? '')
+  const [clientQuery, setClientQuery] = useState('')
+  // Only the appointment's company: the server refuses a client of the other one.
+  const pickRep = reps.find((r) => r.id === repId)
+  const clientCompany = companyUuid(editing?.companyId ?? (scope !== 'all' ? scope : pickRep && pickRep.company !== 'all' ? pickRep.company : undefined))
+  const clientSearch = useRemoteList('clients', API_MODE && !quoteId && clientQuery.trim().length >= 2 ? { search: clientQuery.trim(), company: clientCompany } : null, { limit: 8 })
+  const pickedClient = clientId ? clientById(clientId) : undefined
   const [type, setType] = useState(editing?.type ?? 'Estimation')
 
   const [subject, setSubject] = useState(editing ? [editing.city, editing.title].filter(Boolean).join(', ') : (prefill?.subject ?? ''))
@@ -363,8 +378,9 @@ export function AppointmentForm({
           subject: subject.trim(),
           description,
           quoteId: quoteId || undefined,
-          clientId: editing?.clientId,
+          clientId: quoteId ? undefined : clientId || undefined,
           leadId: editing?.leadId,
+          scope,
           force,
         })
         setConflict(null)
@@ -469,6 +485,48 @@ export function AppointmentForm({
             options={quoteOptions}
           />
         </Field>
+        {API_MODE && !quoteId && !editing?.leadId && (
+          <Field label={t('Client (facultatif)')}>
+            {clientId ? (
+              <div className="flex items-center gap-2 form-input">
+                <UserRound className="w-4 h-4 text-ink-mute shrink-0" />
+                <span className="flex-1 min-w-0 truncate">{pickedClient ? fullName(pickedClient) : t('Client lié')}</span>
+                <button type="button" className="text-xs font-semibold text-primary-press" onClick={() => setClientId('')}>
+                  {t('Retirer')}
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <input className="form-input" value={clientQuery} onChange={(ev) => setClientQuery(ev.target.value)} placeholder={t('Rechercher un client (nom, téléphone)…')} aria-label={t('Rechercher un client')} />
+                {clientQuery.trim().length >= 2 && (
+                  <ul className="absolute z-20 left-0 right-0 mt-1 bg-white rounded-lg shadow-float border border-hairline max-h-56 overflow-y-auto">
+                    {clientSearch.loading ? (
+                      <li className="px-3 py-2 text-sm text-ink-mute">{t('Chargement…')}</li>
+                    ) : clientSearch.rows.length === 0 ? (
+                      <li className="px-3 py-2 text-sm text-ink-mute">{t('Aucun client trouvé')}</li>
+                    ) : (
+                      clientSearch.rows.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="w-full text-left px-3 py-2 text-sm hover:bg-sand"
+                            onClick={() => {
+                              setClientId(c.id)
+                              setClientQuery('')
+                            }}
+                          >
+                            <span className="font-medium text-ink">{fullName(c)}</span>
+                            <span className="block text-xs text-ink-mute truncate">{[c.phone, c.city].filter(Boolean).join(' · ')}</span>
+                          </button>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+          </Field>
+        )}
         <Field label={t('Représentant')}>
           <Select value={repId} onChange={setRepId} options={reps.map((r) => ({ value: r.id, label: r.name, icon: <RepAvatar id={r.id} size="xs" /> }))} disabled={reps.length < 2} />
         </Field>
@@ -478,7 +536,8 @@ export function AppointmentForm({
             {prefill.slotNote}
           </p>
         )}
-        {warnings.length > 0 && (
+        {/* QA #49: once the server has answered, its list of conflicts is the one warning shown. */}
+        {warnings.length > 0 && !serverConflicts && (
           <Notice>
             <p className="font-semibold">{t('{name} n’est pas disponible à ce moment :', { name: repById(repId)?.first ?? '' })}</p>
             <ul className="list-disc pl-4 mt-1 space-y-0.5">

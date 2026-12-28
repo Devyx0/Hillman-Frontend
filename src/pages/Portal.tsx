@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, Download, FileText, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
+import { ArrowRight, BadgePercent, LoaderCircle, CalendarClock, CalendarPlus, Check, ChevronDown, CircleHelp, Download, FileText, FileX, Hammer, Lock, Mail, MessageSquare, PenLine, Phone, Plus, Tablet, Wallet, X } from 'lucide-react'
 import { RepAvatar } from '../components/ui'
 import { Notice } from '../components/states'
 import { companyById, fullName, repById, type Client } from '../data/mock'
@@ -109,7 +109,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
     ? REFUSAL_REASONS.filter((r) => r !== 'Pas de réponse du client').map((r) => ({ value: r, label: r }))
     : (token ? extras?.refusalReasons : undefined)?.map((r) => ({ value: r.key, label: r.label }))
       ?? (token ? REFUSAL_CHOICES.map((r) => ({ value: r, label: r })) : staffReasons.map((r) => ({ value: r.key, label: r.label })))
-  const { included, exclusions } = server ? apiPortalScope(server) : portalScope(q)
+  const { included, exclusions, toVerify = [] } = server ? apiPortalScope(server) : { ...portalScope(q), toVerify: [] as string[] }
   // The work address: the quote's site on the server, else the client's address (parts left out when empty).
   const siteAddress = (server
     ? [[server.site_civic_number, server.site_street].filter(Boolean).join(' '), server.site_city]
@@ -119,6 +119,8 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
   const setAddon = async (id: string, on: boolean) => {
     if (!server) return
     if (token) setDetail((await publicSetAddon(token, id, on)).detail)
+    // QA #39: the staff preview is read-only; the client's choices are made on their own link (or on the tablet).
+    else if (!tablet) toast(t('Aperçu client : rien n’est enregistré. Le client fait ce choix depuis son lien.'))
     else {
       await api.editAddon(server.id, id, { is_included: on })
       await reload()
@@ -128,6 +130,8 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
   const setCaa = async (member: string | null) => {
     if (!server) return
     if (token) setDetail((await publicSetCaa(token, member)).detail)
+    // QA #39: read-only preview (staff set the CAA number on the quote's Price tab); the tablet saves it.
+    else if (!tablet) toast(t('Aperçu client : rien n’est enregistré. Le client fait ce choix depuis son lien.'))
     else {
       await api.updateQuote(server.id, { caa_member_number: member })
       await reload()
@@ -417,7 +421,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
             </PortalSection>
           )}
 
-          {(included.length > 0 || exclusions.length > 0) && (
+          {(included.length > 0 || exclusions.length > 0 || toVerify.length > 0) && (
           <PortalSection title={q.company === 'reno' ? t('Travaux prévus') : t('Ce qui est inclus')}>
             <div className="divide-y divide-hairline border-y border-hairline">
               {included.map((s) => {
@@ -457,6 +461,23 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                 )
               })}
             </div>
+            {toVerify.length > 0 && (
+              <div className="mt-4 rounded-lg border border-tone-warn-ink/30 bg-tone-warn-soft px-3.5 py-3">
+                <p className={cn('font-semibold text-tone-warn-ink flex items-center gap-2', big ? 'text-md' : 'text-sm')}>
+                  <CircleHelp className="w-4 h-4 shrink-0" />
+                  {t('À vérifier sur place')}
+                </p>
+                <p className="text-xs text-ink-mute mt-0.5">{t('Ces éléments seront confirmés lors de l’inspection ; ils ne sont pas inclus tant qu’ils ne sont pas vérifiés.')}</p>
+                <ul className="mt-2 space-y-1">
+                  {toVerify.map((l) => (
+                    <li key={l} className={cn('text-ink-secondary flex gap-2', big ? 'text-md' : 'text-sm')}>
+                      <span className="w-1 h-1 rounded-full bg-ink-faint mt-2 shrink-0" />
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {exclusions.length > 0 && (
               <p className="mt-4 text-xs text-ink-mute">
                 <span className="font-semibold text-ink-secondary">{t('Exclus :')}</span> {exclusions.join(' · ')}
@@ -1030,6 +1051,8 @@ function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote
   const discount = toNum(detail.caa_discount_amount ?? 0)
   const save = async (member: string | null) => {
     if (busy) return
+    // QA #40: same rule as the server (6 to 20 digits, spaces and dashes allowed), said before sending.
+    if (member !== null && !/^\d{6,20}$/.test(member.replace(/[\s-]/g, ''))) return toast(t('Numéro de membre CAA invalide : de 6 à 20 chiffres.'))
     setBusy(true)
     try {
       await onSave(member)

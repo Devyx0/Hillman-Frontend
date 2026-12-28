@@ -47,9 +47,11 @@ export function apiPortalPricing(detail: ApiQuote, workType: string): Pricing {
  * marked « inclus » (or « à vérifier », flagged) go under their section too, those « non inclus » become exclusions,
  * as does any scope section named « Exclusions ».
  */
-export function apiPortalScope(detail: ApiQuote): { included: { name: string; lines: string[] }[]; exclusions: string[] } {
+export function apiPortalScope(detail: ApiQuote): { included: { name: string; lines: string[] }[]; exclusions: string[]; toVerify: string[] } {
   const sections = new Map<string, string[]>()
   const exclusions: string[] = []
+  // QA #67: « à vérifier » items get their own list, never under « Ce qui est inclus » with a green check.
+  const toVerify: string[] = []
   const add = (name: string, line: string) => {
     const key = name.trim() || t('Travaux')
     sections.set(key, [...(sections.get(key) ?? []), line])
@@ -60,9 +62,10 @@ export function apiPortalScope(detail: ApiQuote): { included: { name: string; li
   }
   for (const e of [...detail.expertise_items].sort((a, b) => a.sort_order - b.sort_order)) {
     if (e.status === 'not_included') exclusions.push(e.text)
-    else add(e.section_name, e.status === 'to_verify' ? `${e.text} (${t('à vérifier')})` : e.text)
+    else if (e.status === 'to_verify') toVerify.push(e.text)
+    else add(e.section_name, e.text)
   }
-  return { included: [...sections].map(([name, lines]) => ({ name, lines })), exclusions }
+  return { included: [...sections].map(([name, lines]) => ({ name, lines })), exclusions, toVerify }
 }
 
 /** The client's protection tier / CAA choice: saved on the quote's draft and its amount. */

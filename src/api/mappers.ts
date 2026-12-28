@@ -155,18 +155,31 @@ export function subtotalFromTotal(total: number, gstRate = 0.05, qstRate = 0.099
 // ── Dates ────────────────────────────────────────────────────────────────────
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** Local calendar date (YYYY-MM-DD) of a timestamp or a Date. */
+/**
+ * Dates are Québec dates whatever the device's time zone (QA #16): the companies, their clients and the dates the
+ * server stores (quote date, due dates) are all in Québec, so a sent or signed date matches « today » everywhere.
+ */
+const QC_PARTS = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+function qcParts(d: Date) {
+  const p = Object.fromEntries(QC_PARTS.formatToParts(d).map((x) => [x.type, x.value]))
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${pad(Number(p.hour) % 24)}:${p.minute}` }
+}
+
+/** Québec calendar date (YYYY-MM-DD) of a timestamp or a Date. */
 export function localDate(v: string | Date | null | undefined): string {
   if (!v) return ''
   const d = typeof v === 'string' ? new Date(v) : v
   if (Number.isNaN(d.getTime())) return typeof v === 'string' ? v.slice(0, 10) : ''
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  // A bare date ("2026-12-24") is already a calendar date: kept as is.
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v
+  return qcParts(d).date
 }
 
-/** "YYYY-MM-DD HH:MM" in local time. */
+/** "YYYY-MM-DD HH:MM" in Québec time. */
 export function localDateTime(v: string | null | undefined): string {
   if (!v) return ''
   const d = new Date(v)
   if (Number.isNaN(d.getTime())) return v
-  return `${localDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const p = qcParts(d)
+  return `${p.date} ${p.time}`
 }

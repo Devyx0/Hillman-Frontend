@@ -20,7 +20,7 @@ import { ErrorState, SkeletonRows, confirmAction } from './states'
 import { Badge, Drawer, Empty, Field } from './ui'
 import { Dropdown } from './dropdown'
 
-const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const when = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 const CHANNEL_LABEL: Record<ConsentChannel, string> = { sms: 'Textos', email: 'Courriels' }
 const SOURCE_LABEL: Record<string, string> = {
@@ -382,7 +382,7 @@ export function EditClientDrawer({ client, onClose }: { client: Client; onClose:
           <Field label={t('Prénom')}>
             <input className="form-input" value={f.first} onChange={(e) => set('first', e.target.value)} autoFocus />
           </Field>
-          <Field label={t('Nom')}>
+          <Field label={t('Nom de famille')}>
             <input className="form-input" value={f.last} onChange={(e) => set('last', e.target.value)} />
           </Field>
           <Field label={t('Type de client')}>

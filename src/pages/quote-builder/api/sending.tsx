@@ -20,7 +20,7 @@ import { refreshClient } from '../../../data/api-sync'
 import { toast } from '../../../lib/toast'
 import { cn } from '../../../lib/utils'
 import type { ApiQuoteState } from './useApiQuote'
-import { formatPhone } from '../../../api/mappers'
+import { formatPhone, toNum } from '../../../api/mappers'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
@@ -39,8 +39,8 @@ function useQuoteEvent(name: string, quoteId: string, fn: () => void) {
 /** ApiDocumentsSection calls this after storing a PDF, so the send form offers it. */
 export const documentsChanged = (quoteId: string) => fire(QUOTE_DOCUMENTS_EVENT, quoteId)
 
-const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-const day = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+const when = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const day = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 const CHANNEL_LABEL: Record<MessageChannel, string> = { email: 'Courriel', sms: 'Texto' }
 const STATUS_LABEL: Record<MessageStatus, [string, Tone]> = {
@@ -79,6 +79,28 @@ export function ApiSendSection({ s }: { s: S }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per quote
   }, [quote.client_id])
+  // QA #44: channels the client put on « Ne pas déranger » (latest consent withdrawn, a STOP included): turned off and
+  // locked here, since the server refuses them (CONSENT_WITHDRAWN).
+  const [blocked, setBlocked] = useState<Partial<Record<MessageChannel, boolean>>>({})
+  useEffect(() => {
+    let live = true
+    api.listConsents(quote.client_id).then(
+      (data) => {
+        if (!live) return
+        const off = (ch: MessageChannel) => {
+          const c = data.current.find((x) => x.channel === ch && (!x.company_id || x.company_id === quote.company_id))
+          return !!c && !c.is_granted
+        }
+        const b = { email: off('email'), sms: off('sms') }
+        setBlocked(b)
+        setChannels((ch) => ({ email: ch.email && !b.email, sms: ch.sms && !b.sms }))
+      },
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [quote.client_id, quote.company_id])
   const [docs, setDocs] = useState<{ status: 'loading' | 'ready' | 'error'; rows: ApiDocument[] }>({ status: 'loading', rows: [] })
   const [docId, setDocId] = useState('')
   const [step, setStep] = useState<null | 'pdf' | 'send'>(null)
@@ -104,6 +126,9 @@ export function ApiSendSection({ s }: { s: S }) {
     if (!chosen.length) return setProblem(t('Choisissez au moins un canal (courriel ou texto)'))
     if (channels.email && !email) return setProblem(t('Ce client n’a pas d’adresse courriel.'))
     if (channels.sms && !phone) return setProblem(t('Ce client n’a pas de numéro de téléphone.'))
+    if (chosen.some((c) => blocked[c])) return setProblem(t('Le client a demandé de ne pas être joint par ce canal (Ne pas déranger).'))
+    // QA #3: the server refuses a $0 quote (422 NO_PRICE).
+    if (toNum(quote.totals.total) <= 0) return setProblem(t('Cette soumission est à 0,00 $ : ajoutez un prix avant de l’envoyer.'))
     if (quote.first_sent_at) {
       const ok = await confirmAction({ title: t('Renvoyer la soumission?'), body: t('Le client recevra le même lien une autre fois.'), confirmLabel: t('Renvoyer') })
       if (!ok) return
@@ -135,15 +160,22 @@ export function ApiSendSection({ s }: { s: S }) {
           <div>
             <p className="label-caps mb-1.5">{t('Canaux')}</p>
             <div className="flex flex-wrap gap-1.5">
-              <ToggleChip active={channels.email} onClick={() => setChannels({ ...channels, email: !channels.email })}>
+              <ToggleChip active={channels.email} disabled={!!blocked.email} onClick={() => setChannels({ ...channels, email: !channels.email })}>
                 <Mail className="w-3.5 h-3.5" />
                 {t('Courriel')}
               </ToggleChip>
-              <ToggleChip active={channels.sms} onClick={() => setChannels({ ...channels, sms: !channels.sms })}>
+              <ToggleChip active={channels.sms} disabled={!!blocked.sms} onClick={() => setChannels({ ...channels, sms: !channels.sms })}>
                 <MessageSquare className="w-3.5 h-3.5" />
                 {t('Texto')}
               </ToggleChip>
             </div>
+            {(blocked.email || blocked.sms) && (
+              <p role="status" className="mt-2 text-2xs font-semibold text-tone-critical-ink">
+                {t('Ne pas déranger : {channels}. Ce canal ne peut pas être utilisé pour ce client.', {
+                  channels: [blocked.email && t('Courriel'), blocked.sms && t('Texto')].filter(Boolean).join(', '),
+                })}
+              </p>
+            )}
             <dl className="mt-3 grid grid-cols-[90px_minmax(0,1fr)] gap-y-1.5 text-sm">
               <dt className="text-ink-mute">{t('Courriel')}</dt>
               <dd className={cn('truncate', email ? 'text-ink-secondary' : 'text-tone-critical-ink')}>{email || t('Aucune adresse courriel')}</dd>

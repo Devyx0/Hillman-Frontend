@@ -14,6 +14,7 @@ import { ABSENCES, BUSY_BLOCKS, BUSY_SOURCE, CALENDAR_LINKS, TODAY_DAY, agendaCl
 import { REF, cacheLead, companySlug, companyUuid, ensureRep } from './api-sync'
 import { commit } from './store'
 import { formatPhone, toNum } from '../api/mappers'
+import { formatHour } from '../lib/utils'
 
 // ── Types and time ───────────────────────────────────────────────────────────
 const TYPE_FR: Partial<Record<AppointmentType, string>> = { estimation: 'Estimation', inspection: 'Inspection', signature: 'Signature', client_revisit: 'Revoir le client' }
@@ -292,15 +293,22 @@ async function write(run: () => Promise<ApiAppointment>) {
 export function conflictLabel(c: ScheduleConflict) {
   const s = dayHour(c.starts_at)
   const e = dayHour(c.ends_at)
-  const hm = (h: number) => `${Math.floor(h)} h ${pad(Math.round((h % 1) * 60))}`
+  // QA #49: the UI language's time format (10:00 AM in English, 10 h 00 in French).
+  const hm = (h: number) => formatHour(h)
   return { when: `${hm(s.hour)} – ${hm(e.hour)}`, what: c.subject ?? null, sameDay: s.day === e.day, day: s.day }
 }
 
-/** The company an entry with no quote / client / lead belongs to: the rep's (or the selected) company. */
+/**
+ * The company an entry with no quote / client / lead belongs to: the selected company first (QA #51: a rep of both
+ * companies booked from Signature Gouttières went to Toitures), else the rep's.
+ */
 function companyFor(repId: string, scope?: string): Uuid | undefined {
-  for (const [slug, reps] of REF.reps) if (reps.some((r) => r.id === repId)) return companyUuid(slug)
   if (scope && scope !== 'all') return companyUuid(scope)
-  return REF.me?.memberships.length === 1 ? REF.me.memberships[0].company_id : undefined
+  const mine = [...REF.reps].filter(([, reps]) => reps.some((r) => r.id === repId))
+  if (mine.length === 1) return companyUuid(mine[0][0])
+  if (REF.me?.memberships.length === 1) return REF.me.memberships[0].company_id
+  // A rep of both companies seen from « Toutes les compagnies »: their first company, as before (the server needs one).
+  return mine.length ? companyUuid(mine[0][0]) : undefined
 }
 
 export interface VisitInput {
@@ -334,7 +342,7 @@ export async function saveVisit(v: VisitInput) {
   const linked = v.quoteId || v.clientId || v.leadId
   const row = await write(() =>
     v.editingId
-      ? api.updateAppointment(v.editingId, { ...body, quote_id: v.quoteId ?? null })
+      ? api.updateAppointment(v.editingId, { ...body, quote_id: v.quoteId ?? null, ...(!v.quoteId && !v.leadId ? { client_id: v.clientId ?? null } : {}) })
       : api.createAppointment({
           ...body,
           type: body.type!,

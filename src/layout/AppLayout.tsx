@@ -281,6 +281,7 @@ function CommandPalette() {
   })()
   const searching = remoteQuotes.busy || remoteClients.busy || remoteLeads.busy || (API_MODE && query.trim().length >= 2 && query.trim() !== dq)
   if (!paletteOpen) return null
+  const noResults = !searching && query.trim().length > 0 && !results.quotes.length && !results.clients.length && !results.leads.length
   const go = (to: string) => {
     setPaletteOpen(false)
     navigate(to)
@@ -296,7 +297,14 @@ function CommandPalette() {
           <kbd className="text-2xs text-ink-mute bg-sand px-1.5 py-0.5 rounded">{t('Échap')}</kbd>
         </div>
         <div className="max-h-[60vh] overflow-y-auto p-2">
-          <p className="label-caps px-3 pt-2 pb-1">{t('Soumissions')}</p>
+          {/* QA #61: a search that finds nothing says so, instead of two bare headings. */}
+          {noResults && (
+            <div className="px-3 py-8 text-center">
+              <p className="text-sm font-semibold text-ink">{t('Aucun résultat pour « {q} »', { q: query.trim() })}</p>
+              <p className="text-xs text-ink-mute mt-1">{t('Essayez un nom, un numéro de téléphone, une adresse ou un no de soumission.')}</p>
+            </div>
+          )}
+          {results.quotes.length > 0 && <p className="label-caps px-3 pt-2 pb-1">{t('Soumissions')}</p>}
           {results.quotes.map((q) => (
             <button key={q.id} onClick={() => go(`/soumissions/${q.id}`)} className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-sand text-left">
               <FilePenLine className="w-4 h-4 text-ink-mute shrink-0" />
@@ -306,7 +314,7 @@ function CommandPalette() {
               <span className="text-sm font-semibold tnum shrink-0 sm:w-24 text-right">{money(q.amount, false)}</span>
             </button>
           ))}
-          <p className="label-caps px-3 pt-3 pb-1">{t('Clients')}</p>
+          {results.clients.length > 0 && <p className="label-caps px-3 pt-3 pb-1">{t('Clients')}</p>}
           {results.clients.map((c) => (
             <button key={c.id} onClick={() => go(`/clients/${c.id}`)} className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-sand text-left">
               <Users className="w-4 h-4 text-ink-mute shrink-0" />

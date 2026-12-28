@@ -16,7 +16,7 @@ import { BuilderSection, ToggleChip } from '../../components/quote-shared'
 import type { Builder } from './useQuoteBuilder'
 
 const longDate = (iso: string) => new Date(iso + 'T12:00').toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })
-const shortDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const shortDateTime = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /** Lines printed in the "Travaux" block, translated and with their tokens filled in. */
 function printedScope(b: Builder): string[] {
@@ -207,6 +207,8 @@ export interface ApiSendInfo {
   /** GET /quotes/:id accepted_at / accepted_via: when and how the quote was accepted (null: not accepted). */
   acceptedAt?: string | null
   acceptedVia?: 'client_portal' | 'office' | null
+  /** Total is $0: the server refuses signing (QA #3), so the tablet signature is not offered. */
+  noPrice?: boolean
 }
 
 /**
@@ -301,13 +303,14 @@ export function EnvoiSection({ b, api }: { b: Builder; api?: ApiSendInfo }) {
               {!api && <CopyLinkButton path={`/portail/${quote.no}`} label={t("Copier le lien de l'aperçu client")} />}
             </div>
             <div className="flex gap-1.5 min-w-0">
-              <a href={`#/portail/${quote.no}?mode=tablette`} target="_blank" rel="noreferrer" className={cn('btn btn-sm btn-secondary flex-1 min-w-0', signed && 'pointer-events-none opacity-50')} aria-disabled={signed}>
+              <a href={`#/portail/${quote.no}?mode=tablette`} target="_blank" rel="noreferrer" className={cn('btn btn-sm btn-secondary flex-1 min-w-0', (signed || api?.noPrice) && 'pointer-events-none opacity-50')} aria-disabled={signed || api?.noPrice} title={api?.noPrice ? t('Ajoutez un prix avant de faire signer la soumission.') : undefined}>
                 <Tablet className="w-4 h-4" />
                 {t('Signer sur la tablette')}
               </a>
-              <CopyLinkButton path={`/portail/${quote.no}?mode=tablette`} label={t('Copier le lien de signature sur tablette')} disabled={signed} />
+              <CopyLinkButton path={`/portail/${quote.no}?mode=tablette`} label={t('Copier le lien de signature sur tablette')} disabled={signed || api?.noPrice} />
             </div>
           </div>
+          {api?.noPrice && !signed && <p className="text-xs text-tone-critical-ink">{t('Cette soumission est à 0,00 $ : ajoutez un prix avant de l’envoyer ou de la faire signer.')}</p>}
           {!api && (
             <>
           {b.missing.length > 0 && <Notice>{t('Photos obligatoires manquantes : {list}.', { list: b.missing.map((m) => t(m)).join(', ') })}</Notice>}

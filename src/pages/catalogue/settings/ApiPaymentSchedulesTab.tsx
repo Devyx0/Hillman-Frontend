@@ -149,7 +149,7 @@ export function ApiPaymentSchedulesTab() {
             {canEdit && draft?.id !== null && (
               <button className="btn btn-xs btn-ghost" onClick={() => void addSchedule()}>
                 <Plus className="w-3.5 h-3.5" />
-                {t('Calendrier')}
+                {t('Ajouter un calendrier de paiement')}
               </button>
             )}
           </div>

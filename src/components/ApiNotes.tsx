@@ -17,7 +17,7 @@ import { PANEL_HEIGHT } from '../lib/panel'
 import { cn } from '../lib/utils'
 import { ErrorState, SkeletonRows, confirmAction } from './states'
 
-const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const when = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 export function ApiNotes({ subject, id, company, className, fill }: { subject: NoteSubject; id: string; company?: CompanyId; className?: string; fill?: boolean }) {
   const { user } = useAuth()
@@ -117,11 +117,12 @@ export function ApiNotes({ subject, id, company, className, fill }: { subject: N
                 <span className="font-semibold text-ink-secondary">{`${n.author_first_name ?? ''} ${n.author_last_name ?? ''}`.trim() || t('Système')}</span> · {when(n.created_at)}
                 {n.updated_at !== n.created_at && <span>· {t('modifiée')}</span>}
                 {canEdit(n) && editing?.id !== n.id && (
-                  <span className="ml-auto flex gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
-                    <button onClick={() => setEditing({ id: n.id, body: n.body })} className="p-1 rounded hover:bg-white" aria-label={t('Modifier la note')}>
+                  // QA #23 / #43: always visible (they only showed on hover, so they went unnoticed, and never on touch).
+                  <span className="ml-auto flex gap-0.5">
+                    <button onClick={() => setEditing({ id: n.id, body: n.body })} className="p-1 rounded text-ink-mute hover:text-ink hover:bg-white" aria-label={t('Modifier la note')} title={t('Modifier la note')}>
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => void remove(n)} className="p-1 rounded hover:bg-white" aria-label={t('Supprimer la note')}>
+                    <button onClick={() => void remove(n)} className="p-1 rounded text-ink-mute hover:text-tone-critical-ink hover:bg-white" aria-label={t('Supprimer la note')} title={t('Supprimer la note')}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </span>

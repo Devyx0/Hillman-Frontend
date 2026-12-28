@@ -14,7 +14,7 @@ import { leadStageStyle, stageStyleFor, useCustomStages } from '../data/lead-sta
 import { ME, REPS, clientById, clientLang, companyById, fullName, repById } from '../data/mock'
 import { addAppointment, quoteById, updateLead, useStore } from '../data/store'
 import { getLang, locale, t, tIn } from '../i18n'
-import { AGENDA_TZ, TODAY_DAY, agendaClock, dayDate } from '../data/calendar'
+import { AGENDA_TZ, TODAY_DAY, agendaClock, agendaNowHour, dayDate, dayFromIso, dayIso, holidayOn } from '../data/calendar'
 import { openCreate } from '../lib/create'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
@@ -51,6 +51,15 @@ const slotHour = (time: string) => {
 
 /** With the backend: the next three working days from today (today only for the times still ahead). */
 const SLOT_TIMES = ['8 h 30', '10 h 00', '13 h 30', '15 h 00']
+
+/** Times offered in the booking panel's time picker: every half hour, 7:00 to 18:30. */
+const BOOK_HOURS = Array.from({ length: 24 }, (_, i) => 7 + i / 2)
+const hourLabel = (h: number) => {
+  const min = Math.round((h % 1) * 60)
+  return getLang() === 'en'
+    ? new Date(2000, 0, 1, Math.floor(h), min).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })
+    : `${Math.floor(h)} h ${String(min).padStart(2, '0')}`
+}
 function upcomingSlots(): { day: string; index: number; times: string[] }[] {
   const now = new Date()
   const nowHour = now.getHours() + now.getMinutes() / 60
@@ -58,7 +67,7 @@ function upcomingSlots(): { day: string; index: number; times: string[] }[] {
   for (let offset = 0; out.length < 3 && offset < 14; offset++) {
     const index = TODAY_DAY + offset
     const date = dayDate(index)
-    if (date.getDay() === 0 || date.getDay() === 6) continue
+    if (date.getDay() === 0 || date.getDay() === 6 || holidayOn(dayIso(index))) continue
     const times = offset === 0 ? SLOT_TIMES.filter((x) => slotHour(x) > nowHour + 1) : SLOT_TIMES
     if (!times.length) continue
     const label = date.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
@@ -70,12 +79,16 @@ function upcomingSlots(): { day: string; index: number; times: string[] }[] {
 type Tab = 'conversation' | 'activite' | 'notes'
 
 /** « Jeu. 22 oct. · 9 h 00 » (« Thu, Oct 22 · 9:00 a.m. ») for an appointment's start, at the agenda's time zone. */
-function visitLabel(iso: string, lang: 'fr' | 'en' = getLang()) {
+function visitParts(iso: string, lang: 'fr' | 'en' = getLang()) {
   const d = new Date(iso)
   const day = d.toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { timeZone: AGENDA_TZ, weekday: 'short', day: 'numeric', month: 'short' })
   const c = agendaClock(d)
   const time = lang === 'en' ? d.toLocaleTimeString('en-CA', { timeZone: AGENDA_TZ, hour: 'numeric', minute: '2-digit' }) : `${c.h} h ${String(c.min).padStart(2, '0')}`
-  return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${time}`
+  return { day: `${day.charAt(0).toUpperCase()}${day.slice(1)}`, time }
+}
+function visitLabel(iso: string, lang: 'fr' | 'en' = getLang()) {
+  const p = visitParts(iso, lang)
+  return `${p.day} · ${p.time}`
 }
 
 /** Visit types shown on a lead (absences and work days are not). */
@@ -94,6 +107,12 @@ export default function LeadDetail() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed each time the drawer opens
   const slots = useMemo(() => (API_MODE ? upcomingSlots() : SLOTS.map((x) => ({ ...x, index: SLOT_DAY[x.day] ?? 3 }))), [booking])
   const [slot, setSlot] = useState<string | null>(null)
+  // API mode booking panel (QA #4–6): representative, any date and time, the error shown in the panel.
+  const [bookRep, setBookRep] = useState('')
+  const [bookDate, setBookDate] = useState('')
+  const [bookHour, setBookHour] = useState<number | null>(null)
+  const [bookError, setBookError] = useState<string | null>(null)
+  const [bookBusy, setBookBusy] = useState(false)
   const found = leadById(id)
   // API mode: the lead as stored, with its client and the quotes created from it.
   const [detail, setDetail] = useState<ApiLeadDetail | null>(null)
@@ -276,38 +295,62 @@ export default function LeadDetail() {
   /** "Ajouter" a visit: with a quote, the agenda opens prefilled from it (same as the quote screen). */
   const addVisit = () => {
     if (quote) navigate(`/agenda?nouveau=${quote.id}`)
+    else if (API_MODE) openBooking()
     else setBooking(true)
   }
 
   const book = (key: string) => {
     const [day, time] = key.split(' · ')
     const start = slotHour(time)
-    const dayIndex = API_MODE ? (slots.find((x) => x.day === day)?.index ?? TODAY_DAY) : (SLOT_DAY[day] ?? 3)
-    if (API_MODE) {
-      // POST /appointments on the lead (an unassigned lead books in the user's own agenda: the server's default for
-      // a rep). The server moves a new / contacted / qualified lead to « RDV réservé »; saveVisit re-reads the lead.
-      const visit = (force: boolean) => saveVisit({ repId: rep.id, day: dayIndex, start, end: start + 1, type: 'Estimation', quoteId: quote?.id, clientId: lead.clientId, leadId: lead.id, force })
-      void (async () => {
-        try {
-          await visit(false).catch(async (e) => {
-            if (!(e instanceof ScheduleConflictError)) throw e
-            const busy = e.conflicts.map(conflictLabel).map((c) => `${c.when} · ${c.what ?? t('Occupé')}`).join('\n')
-            const ok = await confirmAction({ title: t('Le représentant est déjà occupé'), body: busy, confirmLabel: t('Réserver quand même') })
-            if (!ok) throw null
-            return visit(true)
-          })
-          setVisitsKey((k) => k + 1)
-          toast(`${t('Estimation réservée')} · ${t(key)}`)
-        } catch (e) {
-          if (e !== null) toast(errorMessage(e))
-        }
-      })()
-      return
-    }
+    const dayIndex = SLOT_DAY[day] ?? 3
     addAppointment({ repId: rep.id || ME.id, day: dayIndex, start, end: start + 1, title: profile?.work ?? 'Estimation', city: lead.city, type: 'Estimation', clientId: lead.clientId, leadId: lead.id, quoteNo: quote?.no })
     updateLead(lead.id, { status: 'RDV réservé', booked: key })
     toast(`${t('Estimation réservée')} · ${t(key)}`)
   }
+
+  /**
+   * API mode: POST /appointments on the lead for the chosen representative, day and time. The server moves a new /
+   * contacted / qualified lead to « RDV réservé »; saveVisit re-reads the lead. Resolves true once booked; a refusal
+   * (no representative, past time…) is shown in the panel, which stays open.
+   */
+  const bookVisit = async (): Promise<boolean> => {
+    setBookError(null)
+    if (!bookRep) return setBookError(t('Choisissez le représentant.')), false
+    if (!bookDate || bookHour === null) return setBookError(t('Choisissez la date et l’heure.')), false
+    const holiday = holidayOn(bookDate)
+    if (holiday) return setBookError(t('Le {date} est un jour férié ({name}).', { date: bookDate, name: t(holiday) })), false
+    const dayIndex = dayFromIso(bookDate)
+    if (dayIndex < TODAY_DAY || (dayIndex === TODAY_DAY && bookHour <= agendaNowHour())) return setBookError(t('Cette heure est déjà passée.')), false
+    const visit = (force: boolean) => saveVisit({ repId: bookRep, day: dayIndex, start: bookHour, end: bookHour + 1, type: 'Estimation', quoteId: quote?.id, clientId: lead.clientId, leadId: lead.id, force })
+    setBookBusy(true)
+    try {
+      await visit(false).catch(async (e) => {
+        if (!(e instanceof ScheduleConflictError)) throw e
+        const busy = e.conflicts.map(conflictLabel).map((c) => `${c.when} · ${c.what ?? t('Occupé')}`).join('\n')
+        const ok = await confirmAction({ title: t('Le représentant est déjà occupé'), body: busy, confirmLabel: t('Réserver quand même') })
+        if (!ok) throw null
+        return visit(true)
+      })
+      setVisitsKey((k) => k + 1)
+      toast(`${t('Estimation réservée')} · ${visitLabel(new Date(`${bookDate}T12:00:00`).toISOString()).split(' · ')[0]} · ${hourLabel(bookHour)}`)
+      return true
+    } catch (e) {
+      if (e !== null) setBookError(errorMessage(e))
+      return false
+    } finally {
+      setBookBusy(false)
+    }
+  }
+  const openBooking = () => {
+    // Defaults: the lead's owner, the first free working day.
+    setBookRep(rep.id)
+    setBookDate(slots[0] ? dayIso(slots[0].index) : dayIso(TODAY_DAY + 1))
+    setBookHour(null)
+    setBookError(null)
+    setBooking(true)
+  }
+  /** Times of the chosen day: past ones are not offered today. */
+  const bookTimes = BOOK_HOURS.filter((h) => !bookDate || dayFromIso(bookDate) !== TODAY_DAY || h > agendaNowHour())
 
   const aiSummary = (detail?.ai_summary ?? lead.aiSummary ?? '').trim()
   const address = profile ? t(profile.address) : [lead.address, lead.city].filter(Boolean).join(', ')
@@ -446,7 +489,7 @@ export default function LeadDetail() {
               ]}
             />
             <MenuButton label={t('Actions')} icon={Settings2} items={actionItems} />
-            <ComposeDrawer kind={compose} ctx={compose === 'reminder' && reminderDate ? { ...ctx, date: reminderDate } : ctx} onClose={() => setCompose(null)} />
+            <ComposeDrawer kind={compose} ctx={compose === 'reminder' && reminderDate ? { ...ctx, date: reminderDate, ...(API_MODE && nextVisit ? visitParts(nextVisit.starts_at, lang) : {}) } : ctx} onClose={() => setCompose(null)} />
           </>
         }
       />
@@ -609,6 +652,72 @@ export default function LeadDetail() {
         }}
         title={t('Réserver une estimation')}
       >
+        {API_MODE ? (
+          <div className="p-5 space-y-5">
+            <Field label={t('Représentant')}>
+              <Dropdown className="form-input" value={bookRep} onChange={(e) => setBookRep(e.target.value)} aria-label={t('Représentant')}>
+                <option value="">{t('Choisir…')}</option>
+                {ownerChoices.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </Dropdown>
+            </Field>
+            {slots.length > 0 && (
+              <div>
+                <p className="label-caps mb-2">{t('Prochaines plages')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {slots.flatMap((d) =>
+                    d.times.map((time) => {
+                      const iso = dayIso(d.index)
+                      const h = slotHour(time)
+                      const on = bookDate === iso && bookHour === h
+                      return (
+                        <button key={`${iso}-${time}`} type="button" onClick={() => (setBookDate(iso), setBookHour(h), setBookError(null))} className={cn('h-9 px-3 rounded-md text-sm font-semibold border', on ? 'bg-primary text-white border-primary' : 'border-hairline-strong text-ink-secondary hover:border-primary')}>
+                          {d.day} · {hourLabel(h)}
+                        </button>
+                      )
+                    }),
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t('Date')}>
+                <input type="date" className="form-input" min={dayIso(TODAY_DAY)} value={bookDate} onChange={(e) => (setBookDate(e.target.value), setBookError(null))} />
+              </Field>
+              <Field label={t('Heure')}>
+                <Dropdown className="form-input" value={bookHour === null ? '' : String(bookHour)} onChange={(e) => (setBookHour(e.target.value === '' ? null : Number(e.target.value)), setBookError(null))} aria-label={t('Heure')}>
+                  <option value="">{t('Choisir…')}</option>
+                  {bookTimes.map((h) => (
+                    <option key={h} value={String(h)}>
+                      {hourLabel(h)}
+                    </option>
+                  ))}
+                </Dropdown>
+              </Field>
+            </div>
+            {bookDate && holidayOn(bookDate) && <p className="text-xs text-tone-critical-ink">{t('Jour férié : {name}', { name: t(holidayOn(bookDate)!) })}</p>}
+            {bookError && (
+              <p className="text-sm text-tone-critical-ink" role="alert">
+                {bookError}
+              </p>
+            )}
+            <button
+              disabled={bookBusy}
+              className="btn btn-md btn-primary w-full"
+              onClick={() =>
+                void bookVisit().then((ok) => {
+                  if (ok) setBooking(false)
+                })
+              }
+            >
+              {bookBusy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <CalendarCheck className="w-4 h-4" />}
+              {t('Confirmer')}
+            </button>
+          </div>
+        ) : (
         <div className="p-5 space-y-5">
           <div className="flex items-center gap-3">
             <RepAvatar id={rep.id} size="md" />
@@ -642,6 +751,7 @@ export default function LeadDetail() {
             {t('Confirmer')}
           </button>
         </div>
+        )}
       </Drawer>
     </Page>
   )

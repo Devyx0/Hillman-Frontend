@@ -23,6 +23,9 @@ export interface MessageCtx {
   company?: string
   quoteNo?: string
   date?: string
+  /** An appointment's day and hour apart, for templates written « le {date} à {heure} » (`date` keeps both, for the built-in ones). */
+  day?: string
+  time?: string
   /**
    * The client's language (`clientLang(client)`): templates, subjects and AI rewrites are drafted in
    * it, whatever the rep's UI language. Default French.
@@ -72,7 +75,7 @@ const PREFERRED_PURPOSE: Record<Exclude<MessageKind, 'sequence'>, (c: MessageCtx
 }
 
 /** Merge-field values of a compose context ({prénom} {représentant} {compagnie} {no} {date}). */
-const mergeOf = (c: MessageCtx): MergeValues => ({ prénom: c.first, représentant: c.rep, compagnie: c.company, no: c.quoteNo, date: c.date })
+const mergeOf = (c: MessageCtx): MergeValues => ({ prénom: c.first, représentant: c.rep, compagnie: c.company, no: c.quoteNo, date: c.time ? (c.day ?? c.date) : c.date, heure: c.time })
 
 /**
  * SMS consent of a client for a company (GET /clients/:id/consents): true / false once read; undefined while loading,
@@ -183,6 +186,8 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
     }
   }
   const templates = TEMPLATES.filter((t) => kind && t.kinds.includes(kind))
+  /** Merge fields left in the text or subject (« {date} »). */
+  const unfilled = kind === 'sequence' ? [] : [...new Set(`${subject} ${text}`.match(/\{[\p{Ll}_]+\}/gu) ?? [])]
   const applyApi = (tpl: ApiMessageTemplate) => {
     const v = mergeOf(ctx)
     setTemplateId(tpl.id)
@@ -338,10 +343,16 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
               {noContact && <p className="text-2xs text-tone-critical-ink">{t('Aucun client ou lead lié : ouvrez sa fiche pour lui envoyer un texto.')}</p>}
             </>
           )}
+          {/* QA #19: a merge field the template could not fill ({date} with no appointment…) blocks sending. */}
+          {unfilled.length > 0 && (
+            <p role="alert" className="text-2xs font-semibold text-tone-critical-ink">
+              {t('Remplacez {fields} dans le message avant de l’envoyer.', { fields: unfilled.join(', ') })}
+            </p>
+          )}
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
             {/* A real text can be programmed (scheduled_for); the demo keeps its fake one. */}
             {realSms ? (
-              <ScheduleSend size="sm" label disabled={sending || !text.trim() || text.length > 1600} onSchedule={(iso) => sendSms(iso)} />
+              <ScheduleSend size="sm" label disabled={sending || !text.trim() || text.length > 1600 || unfilled.length > 0} onSchedule={(iso) => sendSms(iso)} />
             ) : !API_MODE ? (
               <button
                 className="btn btn-sm btn-ghost"
@@ -357,7 +368,7 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
             )}
             <button
               className="btn btn-sm btn-primary"
-              disabled={sending || noContact || (realSms && (!text.trim() || text.length > 1600))}
+              disabled={sending || noContact || unfilled.length > 0 || (realSms && (!text.trim() || text.length > 1600))}
               title={noContact ? t('Aucun client ou lead lié : ouvrez sa fiche pour lui envoyer un texto.') : undefined}
               onClick={() => {
                 if (realSms) return void sendSms()

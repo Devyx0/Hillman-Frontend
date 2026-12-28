@@ -288,6 +288,7 @@ export interface MergeValues {
   compagnie?: string
   no?: string
   date?: string
+  heure?: string
 }
 
 /**

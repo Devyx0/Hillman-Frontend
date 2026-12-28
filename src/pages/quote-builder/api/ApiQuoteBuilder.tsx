@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { GutterObligations } from '../../../api/types'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, MapPin, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Archive, CircleDollarSign, Copy, Download, Ellipsis, Eye, FileQuestion, GitBranch, LoaderCircle, Lock, MapPin, Send, Trash2 } from 'lucide-react'
 import * as api from '../../../api/endpoints'
 import { errorMessage } from '../../../api/http'
 import { OPEN_API_STATUSES, toNum } from '../../../api/mappers'
@@ -13,7 +13,7 @@ import { refusalLabel } from '../../../data/refusal-reasons'
 import { useAuth } from '../../../auth/AuthContext'
 import { useAccess } from '../../../auth/access'
 import { StatusPicker } from '../../../components/quote-shared'
-import { ErrorState, NoAccess, confirmAction } from '../../../components/states'
+import { ErrorState, Loading, NoAccess, confirmAction } from '../../../components/states'
 import { CompanyBadge, Empty, OldBadge, Page, RecordLink, RepAvatar, type Icon } from '../../../components/ui'
 import { deleteQuotes, duplicateQuote } from '../../../data/actions'
 import { clientById, fullName, repById } from '../../../data/mock'
@@ -38,7 +38,7 @@ import { SuiviSection } from '../SuiviSection'
 
 type S = ApiQuoteState & { quote: NonNullable<ApiQuoteState['quote']> }
 
-const longDate = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })
+const longDate = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00Z' : iso).toLocaleDateString(locale(), { timeZone: 'America/Toronto', day: 'numeric', month: 'long', year: 'numeric' })
 
 export default function ApiQuoteBuilder({ id }: { id: string }) {
   useStore()
@@ -82,6 +82,8 @@ export default function ApiQuoteBuilder({ id }: { id: string }) {
         </div>
       </Page>
     )
+  // Just deleted (QA #41): the cached row is gone before the page leaves; the editor needs it.
+  if (!record) return <Loading className="min-h-[50vh]" />
   return <Editor s={state as S} />
 }
 
@@ -144,6 +146,14 @@ function Editor({ s }: { s: S }) {
         </fieldset>
       </div>
     ) : null
+  // Signed quote (QA #1): what the client signed (price, CAA, payment terms, clauses, cost lines, add-ons, obligations,
+  // printed notes) is locked by the server; status, assignment, internal notes, photos, payments stay editable.
+  const signed = isSignedQuote(quote)
+  const locked = (children: ReactNode) => (
+    <fieldset disabled={signed} className="min-w-0 space-y-6">
+      {children}
+    </fieldset>
+  )
 
   return (
     <Page wide className="pb-28 xl:pb-10">
@@ -187,30 +197,39 @@ function Editor({ s }: { s: S }) {
             'details',
             <>
               <ApiInfosSection s={s} />
-              <ApiObligationsSection s={s} />
-              {/* Signature Gouttières: the gutter form is Obligations above; « Quantités » is the quote's cost lines, with the
-                  quantities computed from the form next to them. */}
-              {company === 'sg' && quote.work_type?.obligation_form === 'gutter' && <ApiQuantitesSection s={s} b={b} />}
+              {locked(
+                <>
+                  <ApiObligationsSection s={s} />
+                  {/* Signature Gouttières: the gutter form is Obligations above; « Quantités » is the quote's cost lines, with the
+                      quantities computed from the form next to them. */}
+                  {company === 'sg' && quote.work_type?.obligation_form === 'gutter' && <ApiQuantitesSection s={s} b={b} />}
+                </>,
+              )}
             </>,
+            signed ? <SignedLockNote /> : undefined,
           )}
           {panel(
             'travaux',
-            <>
-              <ApiTravauxSection s={s} />
-              <ApiExpertisesSection s={s} />
-              <ApiGarantiesSection s={s} />
-            </>,
+            locked(
+              <>
+                <ApiTravauxSection s={s} />
+                <ApiExpertisesSection s={s} />
+                <ApiGarantiesSection s={s} />
+              </>,
+            ),
+            signed ? <SignedLockNote /> : undefined,
           )}
           {panel(
             'prix',
             <>
+              {locked(
               <ApiPrixSection
                 s={s}
                 // Signature Gouttières: no Add-ons list; its offers are the protection plans below.
                 addons={company !== 'sg'}
                 extra={
                   <>
-                    <div className="mt-6 grid md:grid-cols-2 gap-4 empty:hidden">
+                    <div className="mt-6 grid md:grid-cols-2 gap-4 empty:hidden [&>*]:min-w-0">
                       <ApiCaaOption s={s} always={company === 'sg'} />
                       {(company === 'sg' || hasOptions) && <ApiTierOptions s={s} always={company === 'sg'} />}
                     </div>
@@ -218,20 +237,24 @@ function Editor({ s }: { s: S }) {
                   </>
                 }
               />
-              <ApiCoutantsSection s={s} extra={isAdmin ? <ApiActualProfit s={s} /> : undefined} />
+              )}
+              {locked(<ApiCoutantsSection s={s} />)}
+              {/* Actual profit stays editable after signing; QA #65: shown once the quote is signed (nothing is « signed » before). */}
+              {isAdmin && signed && (
+                <div className="bg-white rounded-xl shadow-card px-4 md:px-6 pb-4 md:pb-6 pt-px">
+                  <ApiActualProfit s={s} />
+                </div>
+              )}
             </>,
+            signed ? <SignedLockNote /> : undefined,
           )}
           {panel(
             'fichiers',
             <>
-              <ApiNotesSection
-                s={s}
-                extra={
-                  <div className="mt-4">
-                    <ApiWorkOrderNote s={s} />
-                  </div>
-                }
-              />
+              {locked(<ApiNotesSection s={s} />)}
+              <div className="bg-white rounded-xl shadow-card p-4 md:p-6">
+                <ApiWorkOrderNote s={s} />
+              </div>
               <BuilderSection id="internes" title={t('Notes internes')}>
                 <p className="text-xs text-ink-mute -mt-2 mb-3">{t('Visibles par l’équipe seulement, jamais imprimées.')}</p>
                 <ApiNotes subject="quote" id={quote.id} company={s.company} className="p-0 shadow-none" />
@@ -247,7 +270,7 @@ function Editor({ s }: { s: S }) {
                 <>
                   <ApiDocumentsSection s={s} />
                   <ApiSendSection s={s} />
-                  <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at, acceptedAt: quote.accepted_at, acceptedVia: quote.accepted_via }} />
+                  <EnvoiSection b={b} api={{ sentAt: quote.first_sent_at, views: quote.view_count, lastViewed: quote.last_viewed_at, acceptedAt: quote.accepted_at, acceptedVia: quote.accepted_via, noPrice: toNum(quote.totals.total) <= 0 }} />
                 </>,
               )}
           {panel('suivi', <SuiviSection b={b} payments={false} version={quote.updated_at} followUps={<ApiFollowUpsCard s={s} />} onStatusChange={() => void s.run(() => api.getQuote(quote.id))} />)}
@@ -264,7 +287,8 @@ function Editor({ s }: { s: S }) {
           <p className="text-2xs text-ink-mute leading-tight">{t('Total taxes incluses')}</p>
           <p className="font-semibold tnum text-ink">{money(toNum(quote.totals.total))}</p>
         </div>
-        {!readOnly && (
+        {/* QA #31: payments are recorded on a signed quote only (the server refuses the others). */}
+        {!readOnly && canPay(quote) && (
           <button className="btn btn-sm btn-secondary" onClick={() => setPaying(true)} aria-label={t('Enregistrer un paiement')} title={t('Enregistrer un paiement')}>
             <CircleDollarSign className="w-4 h-4" />
           </button>
@@ -335,15 +359,17 @@ function Header({ s, b, onTab }: { s: S; b: Builder; onTab: (tab: TabId) => void
   const more: { icon: Icon; label: string; run: () => void; danger?: boolean }[] = [
     { icon: Copy, label: t('Dupliquer'), run: () => void copy(false) },
     { icon: GitBranch, label: t('Nouvelle version'), run: () => setVersionLabel('') },
-    ...(can('delete') && s.isAdmin ? [{ icon: Trash2, label: t('Supprimer'), run: () => void remove(), danger: true }] : []),
+    // A signed quote can't be deleted (QA #2: the server refuses it).
+    ...(can('delete') && s.isAdmin && !isSignedQuote(quote) ? [{ icon: Trash2, label: t('Supprimer'), run: () => void remove(), danger: true }] : []),
   ]
 
   return (
     <div className="space-y-4">
-      <button onClick={() => navigate('/soumissions')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-mute hover:text-ink">
+      {/* A link, so unsaved changes are asked about first (QA #30 leave guard). */}
+      <Link to="/soumissions" className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-mute hover:text-ink">
         <ArrowLeft className="w-3.5 h-3.5" />
         {t('Soumissions')}
-      </button>
+      </Link>
       <div className="bg-white rounded-xl shadow-card p-4 md:p-5 flex flex-col lg:flex-row lg:items-center gap-4">
         <div className="min-w-0 flex-1 space-y-2">
           <p className="eyebrow text-ink-mute tnum flex flex-wrap items-center gap-2">
@@ -505,11 +531,15 @@ function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) 
           </div>
         )}
       </div>
+      {/* QA #31 / #66: disabled with a hint until the quote is signed (the server refuses payments before). */}
       {!readOnly && (
-        <button className="btn btn-md btn-primary w-full" onClick={onRecordPayment}>
-          <CircleDollarSign className="w-4 h-4" />
-          {t('Enregistrer un paiement')}
-        </button>
+        <div>
+          <button className="btn btn-md btn-primary w-full" onClick={onRecordPayment} disabled={!canPay(quote)}>
+            <CircleDollarSign className="w-4 h-4" />
+            {t('Enregistrer un paiement')}
+          </button>
+          {!canPay(quote) && <p className="text-2xs text-ink-mute mt-1.5 text-center">{t('Les paiements s’enregistrent une fois la soumission signée.')}</p>}
+        </div>
       )}
       <div className="bg-white rounded-xl shadow-card p-5 space-y-2 text-sm">
         <p className="label-caps">{t('Suivi')}</p>
@@ -534,3 +564,19 @@ function Summary({ s, onRecordPayment }: { s: S; onRecordPayment: () => void }) 
   )
 }
 
+
+/** Accepted, or a signed / completed / paid status (imported history): the server locks its content (QA #1). */
+/** Payments need the client's acceptance on record (the server checks accepted_at, not the status: an imported « signed » quote without it is refused). */
+const canPay = (q: { accepted_at: string | null }) => !!q.accepted_at
+
+const isSignedQuote = (q: { accepted_at: string | null; status: string }) =>
+  !!q.accepted_at || ['signed', 'completed', 'paid'].includes(q.status)
+
+function SignedLockNote() {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-hairline bg-white px-4 py-3 text-sm text-ink-secondary" role="note">
+      <Lock className="w-4 h-4 mt-0.5 shrink-0 text-ink-mute" />
+      <p>{t('Soumission signée : son contenu et son prix sont verrouillés. Pour les modifier, créez une nouvelle version (menu ⋯ › Nouvelle version).')}</p>
+    </div>
+  )
+}
