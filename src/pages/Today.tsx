@@ -359,8 +359,9 @@ export default function Today() {
                 <thead className="border-b border-hairline">
                   <tr>
                     <th className="th">{t('Nom')}</th>
-                    <th className="th w-40">{t('Téléphone')}</th>
-                    <th className="th w-[28%]">{t('Ville / RDV')}</th>
+                    {/* QA #73: narrower phone and city columns, so the name has room (it also wraps to two lines). */}
+                    <th className="th w-36">{t('Téléphone')}</th>
+                    <th className="th w-[24%]">{t('Ville / RDV')}</th>
                     {showRep && <th className="th w-14 2xl:w-32" title={t('Représentant')}><span className="2xl:hidden">{t('Rep.')}</span><span className="hidden 2xl:inline">{t('Représentant')}</span></th>}
                   </tr>
                 </thead>
@@ -372,7 +373,7 @@ export default function Today() {
                     return (
                     <tr key={l.id} className="hover:bg-sand/60">
                       <td className="td">
-                        <Link to={`/leads/${l.id}`} className="block text-ink font-medium truncate hover:underline">
+                        <Link to={`/leads/${l.id}`} title={l.name} className="block text-ink font-medium line-clamp-2 break-words leading-snug hover:underline">
                           {l.name}
                         </Link>
                       </td>

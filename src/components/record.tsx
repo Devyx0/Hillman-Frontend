@@ -28,6 +28,8 @@ export type ChatMessage = Message & {
   cancel?: () => void
   /** Provider error shown under a failed message (French, translated at display). */
   error?: string
+  /** QA #88: not sent because the client withdrew (or never gave) consent: no « Retry ». */
+  noRetry?: boolean
   /** A sent e-mail read from its stored HTML (API mode): shown as an e-mail card instead of plain text. */
   email?: EmailView
 }

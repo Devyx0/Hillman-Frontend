@@ -20,7 +20,7 @@ import { CLIENTS, COMPANIES, LEADS, QUOTES, THREADS, clientById, fullName, repBy
 import { t } from '../i18n'
 import { LanguageSwitch } from '../i18n/LanguageProvider'
 import { useRestoreStaffLanguage } from '../pages/portal/shell'
-import { onToast, toast } from '../lib/toast'
+import { toast } from '../lib/toast'
 import { openCreate } from '../lib/create'
 import CreateHost from '../components/create/CreateHost'
 import { ConfirmHost, Loading } from '../components/states'
@@ -476,23 +476,6 @@ function ViewAsBanner() {
   )
 }
 
-function Toaster() {
-  const [message, setMessage] = useState<string | null>(null)
-  useEffect(() => {
-    onToast((m) => {
-      setMessage(m)
-      window.setTimeout(() => setMessage(null), 2600)
-    })
-  }, [])
-  if (!message) return null
-  return (
-    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] bg-ink text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-float menu-in flex items-center gap-2">
-      <span className="w-1.5 h-1.5 rounded-full bg-lime" />
-      {message}
-    </div>
-  )
-}
-
 export default function AppLayout() {
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -606,7 +589,6 @@ export default function AppLayout() {
       <CreateHost />
       <ConfirmHost />
       {API_MODE && <CalendarReturn />}
-      <Toaster />
     </div>
   )
 }

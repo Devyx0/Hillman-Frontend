@@ -12,7 +12,7 @@ import { PICKABLE_STATUSES } from '../api/mappers'
 import type { QuoteStatusRecord, StatusChange } from '../data/store'
 import { t } from '../i18n'
 import { cn } from '../lib/utils'
-import { HoverTip, QuoteStatusBadge, statusDetail, useChangeStatus } from './quote-status'
+import { HoverTip, QuoteStatusBadge, canSetStatus, isSignedRecord, statusDetail, useChangeStatus } from './quote-status'
 import { Field, StatusBadge, statusToneClass, statusToneStyle } from './ui'
 import { styleLabel } from '../data/status-style'
 
@@ -75,7 +75,8 @@ export function StatusPicker({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div role="menu" className={cn('absolute top-full mt-1 z-50 w-60 bg-white rounded-lg border border-hairline shadow-xl py-1 menu-in', align === 'right' ? 'right-0' : 'left-0')}>
-            {STATUS_DEFS.filter(({ name }) => !API_MODE || PICKABLE_STATUSES.includes(name)).map(({ name: s }) => (
+            {/* QA #71: a signed quote only offers the statuses after signing. */}
+            {STATUS_DEFS.filter(({ name }) => (!API_MODE || PICKABLE_STATUSES.includes(name)) && canSetStatus(q, name)).map(({ name: s }) => (
               <button
                 key={s}
                 role="menuitem"
@@ -86,6 +87,7 @@ export function StatusPicker({
                 {s === q.status && <Check className="w-3.5 h-3.5 text-primary-press" />}
               </button>
             ))}
+            {isSignedRecord(q) && <p className="px-3 pt-1.5 pb-1 text-2xs text-ink-mute border-t border-hairline mt-1">{t('Soumission signée : pour la modifier, créez une nouvelle version.')}</p>}
           </div>
         </>
       )}
@@ -122,7 +124,8 @@ export function ToggleChip({ active, onClick, children, tone = 'ink', disabled }
       onClick={onClick}
       disabled={disabled}
       aria-pressed={active}
-      className={cn('h-8 px-3 rounded-md border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:line-through', active ? CHIP_TONE[tone] : 'bg-white border-hairline-strong text-ink-mute hover:text-ink hover:border-ink/40')}
+      // QA #75: disabled (e.g. locked on a signed quote) looks dimmed, not struck through; the chosen one stays readable.
+      className={cn('h-8 px-3 rounded-md border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 disabled:cursor-not-allowed', active ? cn(CHIP_TONE[tone], 'disabled:opacity-75') : 'bg-white border-hairline-strong text-ink-mute hover:text-ink hover:border-ink/40 disabled:opacity-45 disabled:hover:text-ink-mute disabled:hover:border-hairline-strong')}
     >
       {active && <Check className="w-3.5 h-3.5" />}
       {children}

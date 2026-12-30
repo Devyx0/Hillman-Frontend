@@ -16,7 +16,9 @@ import { StatusPicker } from '../../../components/quote-shared'
 import { ErrorState, Loading, NoAccess, confirmAction } from '../../../components/states'
 import { CompanyBadge, Empty, OldBadge, Page, RecordLink, RepAvatar, type Icon } from '../../../components/ui'
 import { deleteQuotes, duplicateQuote } from '../../../data/actions'
-import { clientById, fullName, repById } from '../../../data/mock'
+import { clientById, companyById, fullName, repById } from '../../../data/mock'
+import { roleIn } from '../../../data/api-sync'
+import { useApp } from '../../../context/AppContext'
 import { quoteById, useStore } from '../../../data/store'
 import { locale, t } from '../../../i18n'
 import { toast } from '../../../lib/toast'
@@ -44,6 +46,17 @@ export default function ApiQuoteBuilder({ id }: { id: string }) {
   useStore()
   const state = useApiQuote(id)
   const access = useAccess()
+  // QA #81: a quote opened by link while another company is selected switches the header (logo, menu) to the
+  // quote's company; the Groupe Hillman view is kept as it is.
+  const { scope, setScope } = useApp()
+  const { user } = useAuth()
+  const quoteCompany = state.company
+  useEffect(() => {
+    // Same membership test as setScope, so the toast never announces a switch that didn't happen.
+    if (!quoteCompany || scope === 'all' || scope === quoteCompany || !roleIn(quoteCompany) || (user && !user.companies.includes(quoteCompany))) return
+    setScope(quoteCompany)
+    toast(t('Compte : {name}', { name: companyById(quoteCompany)?.name ?? '' }))
+  }, [quoteCompany]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (state.load === 'loading')
     return (
@@ -229,7 +242,9 @@ function Editor({ s }: { s: S }) {
                 addons={company !== 'sg'}
                 extra={
                   <>
-                    <div className="mt-6 grid md:grid-cols-2 gap-4 empty:hidden [&>*]:min-w-0">
+                    {/* QA #87: CAA and the plans stacked until the screen is wide; side by side next to the menus, plan
+                        names wrapped a word or two per line. */}
+                    <div className="mt-6 grid 2xl:grid-cols-2 gap-4 empty:hidden [&>*]:min-w-0">
                       <ApiCaaOption s={s} always={company === 'sg'} />
                       {(company === 'sg' || hasOptions) && <ApiTierOptions s={s} always={company === 'sg'} />}
                     </div>

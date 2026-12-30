@@ -246,7 +246,7 @@ function SendResult({ r }: { r: SendQuoteResult }) {
             {m.channel === 'email' ? <Mail className="w-3.5 h-3.5 text-ink-mute" /> : <MessageSquare className="w-3.5 h-3.5 text-ink-mute" />}
             <span className="text-ink-secondary truncate min-w-0 flex-1">{m.channel === 'sms' ? formatPhone(m.to_address) : m.to_address}</span>
             <StatusBadge status={m.status} />
-            {m.failure_reason && <span className="basis-full text-2xs text-tone-critical-ink">{m.failure_reason}</span>}
+            {m.failure_reason && <span className="basis-full text-2xs text-tone-critical-ink">{t(m.failure_reason)}</span>}
           </li>
         ))}
       </ul>
@@ -335,7 +335,7 @@ function SendHistory({ quote, reloadKey }: { quote: ApiQuote; reloadKey: number 
                     {t(m.purpose === 'follow_up' ? 'Relance' : 'Soumission')} · {t(CHANNEL_LABEL[m.channel]).toLowerCase()}
                   </td>
                   <td className="py-1.5 pr-2 text-ink-secondary whitespace-nowrap">{m.purpose === 'follow_up' ? t('Automatique') : [m.sender_first_name, m.sender_last_name].filter(Boolean).join(' ') || '—'}</td>
-                  <td className="py-1.5" title={m.failure_reason ?? undefined}>
+                  <td className="py-1.5" title={m.failure_reason ? t(m.failure_reason) : undefined}>
                     <StatusBadge status={m.status} />
                   </td>
                 </tr>
@@ -369,9 +369,9 @@ function stepState(st: ApiQuoteFollowUpStep, next: boolean): [ReactNode, string]
     case 'scheduled':
       return [t('Envoi en cours'), 'text-ink-mute']
     case 'failed':
-      return [st.failure_reason ? `${t('Échec')} · ${st.failure_reason}` : t('Échec'), 'text-tone-critical-ink']
+      return [st.failure_reason ? `${t('Échec')} · ${t(st.failure_reason)}` : t('Échec'), 'text-tone-critical-ink']
     case 'cancelled':
-      return [st.failure_reason ? `${t('Non envoyé')} · ${st.failure_reason}` : t('Non envoyé'), 'text-ink-mute']
+      return [st.failure_reason ? `${t('Non envoyé')} · ${t(st.failure_reason)}` : t('Non envoyé'), 'text-ink-mute']
     case 'waiting':
       return [t("J+{d} après l'envoi", { d: st.offset_days }), 'text-ink-mute']
     case 'stopped':

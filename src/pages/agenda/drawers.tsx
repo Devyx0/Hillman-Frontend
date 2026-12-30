@@ -2,7 +2,7 @@
  * Agenda appointment drawers: details (edit / move / cancel) and the booking form
  * (create or edit, pre-filled from a quote with `?nouveau=<quote>`).
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Ban, Bell, BellOff, CalendarClock, CalendarPlus, Clock, FilePenLine, Info, MapPin, Navigation, Pencil, Phone, Sparkles, UserRound } from 'lucide-react'
 import { MessageButton, type MessageCtx, smsContact } from '../../components/messaging'
@@ -104,7 +104,7 @@ export function AppointmentDrawer({ a, onClose, onEdit }: { a: CalEvent | null; 
     } else removeAppointment(a.id)
     if (!sent) toast(t('Rendez-vous annulé'))
     else if (sent.status === 'sent' || sent.status === 'scheduled') toast(t('Rendez-vous annulé · client avisé par texto'))
-    else toast(t('Rendez-vous annulé · texto non envoyé : {why}', { why: sent.status === 'not_sent' ? sent.reason : (sent.failure_reason ?? t('échec de l’envoi')) }))
+    else toast(t('Rendez-vous annulé · texto non envoyé : {why}', { why: sent.status === 'not_sent' ? t(sent.reason) : sent.failure_reason ? t(sent.failure_reason) : t('échec de l’envoi') }))
     onClose()
   }
   const reminderOn = a.reminder !== false
@@ -289,6 +289,25 @@ export function prefillFromQuote(q: Quote, repId = q.repId): AppointmentPrefill 
 }
 
 /** Create (or edit, with `editing`) an appointment. */
+/** datetime-local value → ms (local time), or null when incomplete or invalid. */
+const localMs = (v: string): number | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v)
+  if (!m) return null
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+  return Number.isNaN(d.getTime()) ? null : d.getTime()
+}
+/** Same, only for a real date (from 2000 on): not one a year is still being typed into (« 0202-… »). */
+const realMs = (v: string): number | null => {
+  const ms = localMs(v)
+  return ms !== null && new Date(ms).getFullYear() >= 2000 ? ms : null
+}
+/** ms → datetime-local value (local time). */
+const localIso = (ms: number) => {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 export function AppointmentForm({
   open,
   onClose,
@@ -306,7 +325,8 @@ export function AppointmentForm({
 }) {
   const editQuote = editing?.quoteNo ? QUOTES.find((q) => q.no === editing.quoteNo) : undefined
   const defaultSlot = nextFreeSlot(prefill?.repId ?? reps[0]?.id ?? 'jph')
-  const [repId, setRepId] = useState(editing?.repId ?? prefill?.repId ?? reps[0]?.id ?? '')
+  // A column clicked for someone who is not a rep of the company falls back to the first rep offered (QA #76).
+  const [repId, setRepId] = useState(editing?.repId ?? (reps.some((r) => r.id === prefill?.repId) ? prefill!.repId! : reps[0]?.id) ?? '')
   const { scope } = useApp()
   const [quoteId, setQuoteId] = useState(editQuote?.id ?? prefill?.quoteId ?? '')
   // QA #50: the client of a visit with no quote (the API takes client_id); a quote brings its own client.
@@ -322,6 +342,8 @@ export function AppointmentForm({
   const [subject, setSubject] = useState(editing ? [editing.city, editing.title].filter(Boolean).join(', ') : (prefill?.subject ?? ''))
   const [start, setStart] = useState(editing ? isoAt(editing.day, editing.start) : (prefill?.start ?? isoAt(defaultSlot.day, defaultSlot.h)))
   const [end, setEnd] = useState(editing ? isoAt(editing.day, editing.end) : (prefill?.end ?? isoAt(defaultSlot.day, defaultSlot.h + 1)))
+  /** Last known duration (ms), kept while the start date is mid-typing. */
+  const lenRef = useRef<number | null>(null)
   const [description, setDescription] = useState(editing?.notes ?? prefill?.description ?? '')
   const [reminder, setReminder] = useState(editing ? editing.reminder !== false : true)
   const [error, setError] = useState('')
@@ -456,11 +478,15 @@ export function AppointmentForm({
               value={start}
               onChange={(ev) => {
                 const v = ev.target.value
-                // keep the same duration when the start moves
-                if (v && start && end && dayFromIso(end) === dayFromIso(start)) {
-                  const len = hourFromIso(end) - hourFromIso(start)
-                  setEnd(isoAt(dayFromIso(v), Math.min(23.5, hourFromIso(v) + Math.max(0.5, len))))
-                }
+                // QA #91: the end keeps the same duration when the start moves. While a year is being typed the value
+                // passes through dates like 0002-…; the end only moves once the start is a real date, using the
+                // duration measured before the edit (the end used to come out invalid and show empty).
+                // The duration is measured only between two real dates, and kept while the start is half-typed
+                // (a start like 0202-… gave an end in year 3852).
+                const a = realMs(start), z = realMs(end)
+                if (a !== null && z !== null && z > a) lenRef.current = z - a
+                const s = realMs(v)
+                if (s !== null) setEnd(localIso(s + (lenRef.current ?? 3600000)))
                 setStart(v)
               }}
             />

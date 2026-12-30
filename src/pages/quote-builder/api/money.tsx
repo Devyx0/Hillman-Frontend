@@ -2,6 +2,7 @@
  * Quote parts saved on the server (frontend audit #14–#19): CAA-Québec member discount, payment schedule, real profit
  * (admin), work-order note, attached files and payments received.
  */
+import { termsListStages } from './terms'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { BadgeCheck, ChevronDown, CircleDollarSign, ClipboardList, Download, FileText, LoaderCircle, Plus, Scale, Trash2, Upload, X } from 'lucide-react'
@@ -83,7 +84,7 @@ export function ApiCaaOption({ s, always }: { s: S; always?: boolean }) {
       {saved && num(quote.caa_discount_amount) > 0 && (
         <p className="text-xs text-tone-good-ink tnum flex items-center gap-1">
           <BadgeCheck className="w-3.5 h-3.5" />
-          {t('Rabais CAA : − {amount}', { amount: money(num(quote.caa_discount_amount), false) })}
+          {t('Rabais CAA : − {amount}', { amount: money(num(quote.caa_discount_amount)) })}
         </p>
       )}
     </div>
@@ -91,6 +92,7 @@ export function ApiCaaOption({ s, always }: { s: S; always?: boolean }) {
 }
 
 // ── #15 Payment schedule ─────────────────────────────────────────────────────
+
 /** The company's schedules as chips; the steps shown are the copy kept on the quote, split over the tax-included total. */
 export function ApiPaymentSchedule({ s }: { s: S }) {
   const { quote, run, readOnly } = s
@@ -113,7 +115,9 @@ export function ApiPaymentSchedule({ s }: { s: S }) {
     if (each.length) each[each.length - 1] = Math.round((total - each.slice(0, -1).reduce((n, v) => n + v, 0)) * 100) / 100
     return each
   })()
-  const pick = (id: string | null) => run(() => api.updateQuote(quote.id, { payment_schedule_id: id }), t('Calendrier des paiements enregistré'))
+  // QA #10: choosing a schedule also drops terms text that only lists payment stages (the schedule prints them).
+  const pick = (id: string | null) =>
+    run(() => api.updateQuote(quote.id, { payment_schedule_id: id, ...(id && termsListStages(quote.payment_terms) ? { payment_terms: null } : {}) }), t('Calendrier des paiements enregistré'))
   return (
     <>
       <p className="label-caps mt-6 mb-2">{t('Calendrier des paiements')}</p>

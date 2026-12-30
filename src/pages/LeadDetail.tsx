@@ -7,7 +7,7 @@ import { NoAccessPage } from '../auth/guards'
 import { ComposeDrawer, type MessageCtx, type MessageKind, smsContact } from '../components/messaging'
 import { ApiContactThread } from '../components/api-thread'
 import { InfoGroups, Notes, RecordHeader, RecordLayout, ThreadPanel, Timeline, type TimelineItem } from '../components/record'
-import { ComingSoon, confirmAction } from '../components/states'
+import { ComingSoon, Notice, confirmAction } from '../components/states'
 import { CompanyBadge, Drawer, Empty, Field, Page, RepAvatar, Tabs } from '../components/ui'
 import { DEFAULT_LEAD_REP, LEAD_LOST, LEAD_PROFILES, LEAD_STAGES, LEAD_STATUS, channelStyle, isCustomStageKey, leadById, leadStage, threadForLead } from '../data/leads'
 import { leadStageStyle, stageStyleFor, useCustomStages } from '../data/lead-stages'
@@ -99,7 +99,7 @@ export default function LeadDetail() {
   useStore()
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const access = useAccess()
   const [tab, setTab] = useState<Tab>('conversation')
   const [booking, setBooking] = useState(false)
@@ -493,6 +493,10 @@ export default function LeadDetail() {
           </>
         }
       />
+      {/* QA #85: a rep also sees the leads they created (the server's rule); say why when it is assigned to someone else. */}
+      {!can('leads.viewAll') && lead.createdBy && lead.createdBy === user?.repId && lead.repId && lead.repId !== user?.repId && (
+        <Notice tone="info" className="mb-4">{t('Vous voyez ce lead parce que vous l’avez créé. Il est assigné à {name}.', { name: repById(lead.repId)?.name ?? t('un autre représentant') })}</Notice>
+      )}
 
       <RecordLayout
         fit={tab === 'conversation' || tab === 'activite' || tab === 'notes'}

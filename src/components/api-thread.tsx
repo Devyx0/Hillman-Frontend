@@ -73,7 +73,7 @@ export function ApiThreadView({ state, name, company, lang = 'fr', className, re
               </div>
             )}
             {chat.map((m) => (
-              <MessageBubble key={m.id} m={m} thread={thread} onRetry={m.channel === 'sms' && !readOnly ? retry : undefined} />
+              <MessageBubble key={m.id} m={m} thread={thread} onRetry={m.channel === 'sms' && !readOnly && !m.noRetry ? retry : undefined} />
             ))}
           </>
         )}
@@ -90,6 +90,8 @@ function SmsComposer({ state, name, company, lang, noPhone }: { state: ThreadSta
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const co = company ? companyById(company) : undefined
   const tooLong = text.length > MAX_SMS
+  // QA #19: a merge field left in the text ({date} with no appointment…) blocks sending until it is replaced.
+  const unfilled = [...new Set(text.match(/\{[\p{Ll}_]+\}/gu) ?? [])]
   // The company's SMS templates (Paramètres › Modèles de messages), read when the menu is first opened.
   const [wantTemplates, setWantTemplates] = useState(false)
   const coUuid = companyUuid(company) ?? state.conversation?.company_id
@@ -103,7 +105,7 @@ function SmsComposer({ state, name, company, lang, noPhone }: { state: ThreadSta
 
   const send = async (scheduledFor?: string) => {
     const body = text.trim()
-    if (!body || tooLong || state.sending) return
+    if (!body || tooLong || state.sending || unfilled.length) return
     setProblem(null)
     try {
       const m = await state.send(body, scheduledFor)
@@ -140,6 +142,9 @@ function SmsComposer({ state, name, company, lang, noPhone }: { state: ThreadSta
         <Notice tone="critical" className="mb-2">
           {problem}
         </Notice>
+      )}
+      {unfilled.length > 0 && (
+        <Notice className="mb-2">{t('Remplacez {fields} dans le message avant de l’envoyer.', { fields: unfilled.join(', ') })}</Notice>
       )}
       <div className="rounded-lg border border-hairline-input focus-within:ring-2 focus-within:ring-ring focus-within:border-primary">
         <textarea
@@ -204,8 +209,8 @@ function SmsComposer({ state, name, company, lang, noPhone }: { state: ThreadSta
             {text.length} / {MAX_SMS}
           </span>
           <span className="ml-auto" />
-          <ScheduleSend disabled={!text.trim() || tooLong || state.sending || noPhone} onSchedule={(iso) => send(iso)} align="right" />
-          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending || noPhone} className="btn btn-xs btn-primary">
+          <ScheduleSend disabled={!text.trim() || tooLong || state.sending || noPhone || unfilled.length > 0} onSchedule={(iso) => send(iso)} align="right" />
+          <button type="button" onClick={() => void send()} disabled={!text.trim() || tooLong || state.sending || noPhone || unfilled.length > 0} className="btn btn-xs btn-primary">
             {state.sending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {t('Envoyer')}
           </button>

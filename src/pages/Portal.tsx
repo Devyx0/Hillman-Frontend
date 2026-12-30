@@ -279,6 +279,8 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
     )
 
   const signDisabled = !name.trim() || !signed || !agreed
+  // QA #3: a quote with no price can't be signed (the server refuses it): no sign button, and the client is told why.
+  const noPrice = pricing.total <= 0
 
   return (
     <Shell q={q} tablet={tablet} padBottom={!tablet}>
@@ -319,6 +321,11 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
 
           <PortalSection title={t('Prix')}>
             <PriceTable pricing={pricing} big={big} />
+            {noPrice && (
+              <p className={cn('mt-4 rounded-lg bg-tone-warn-soft text-tone-warn-ink px-3.5 py-3', big ? 'text-md' : 'text-sm')}>
+                {t('Cette soumission n’a pas encore de prix : elle ne peut pas être signée. Votre représentant vous enverra la version finale.')}
+              </p>
+            )}
           </PortalSection>
 
           {(pricing.tiers || (apiPlans && apiPlans.length > 0)) && (
@@ -375,7 +382,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
 
           {server && caaOffered && (
             <PortalSection title={t('Rabais CAA-Québec')} kicker={t('Options')}>
-              <ApiCaaBox detail={server} pct={caaPct} max={settings?.caa_discount_max ?? server.caa_discount_max ?? null} big={big} locked={isSigned || isClosed} onSave={setCaa} />
+              <ApiCaaBox detail={server} pct={caaPct} max={settings?.caa_discount_max ?? server.caa_discount_max ?? null} big={big} locked={isSigned || isClosed} onSave={setCaa} preview={!token && !tablet} />
             </PortalSection>
           )}
 
@@ -503,14 +510,14 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
           </div>
           <SharedFiles files={extras?.attachments} />
 
-          {tablet && step === 'review' && (
+          {tablet && step === 'review' && !noPrice && (
             <button onClick={() => goTo('sign', 'signer')} className="btn btn-lg btn-primary w-full h-14 text-lg">
               <PenLine className="w-5 h-5" />
               {t('Passer à la signature · {total}', { total: money(pricing.total) })}
             </button>
           )}
 
-          {step === 'sign' && (
+          {step === 'sign' && !noPrice && (
             <PortalSection id="signer" title={t('Accepter la soumission')} className="border-2 border-primary">
               <div className="space-y-4">
                 <TermsAccordion text={settings?.terms_and_conditions} />
@@ -578,7 +585,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
               <p className="text-3xl font-semibold tnum tracking-tight mt-1">{money(pricing.total)}</p>
               {pricing.caaDiscount > 0 && <p className="text-xs font-semibold text-tone-good-ink tnum">{t('Rabais CAA inclus : −{amount}', { amount: money(pricing.caaDiscount) })}</p>}
               <p className="text-xs text-ink-mute">{t("taxes incluses · valide jusqu'au {date}", { date: validUntil(q).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) })}</p>
-              {step !== 'sign' && (
+              {step !== 'sign' && !noPrice && (
                 <button onClick={() => goTo('sign', 'signer')} className="btn btn-lg btn-primary w-full mt-5">
                   <PenLine className="w-4 h-4" />
                   {t('Accepter et signer')}
@@ -609,7 +616,7 @@ function PortalQuote({ q, client, tablet, detail, settings, reload, token, setDe
                 </button>
               )}
             </div>
-            {step === 'review' ? (
+            {noPrice ? null : step === 'review' ? (
               <button onClick={() => goTo('sign', 'signer')} className="btn btn-md btn-primary">
                 <PenLine className="w-4 h-4" />
                 {t('Accepter et signer')}
@@ -1039,11 +1046,13 @@ function ClosedPanel({ q, justRefused, phone }: { q: QuoteRecord; justRefused: b
  * separate switches instead, so each can be kept or left out. Locked once the quote is signed or refused.
  */
 /** The client gives their CAA-Québec member number; the server applies the company's rate (and cap) to the subtotal. */
-function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote; pct: string | number | null; max: string | number | null; big: boolean; locked: boolean; onSave: (member: string | null) => Promise<void> }) {
+function ApiCaaBox({ detail, pct, max, big, locked, onSave, preview }: { detail: ApiQuote; pct: string | number | null; max: string | number | null; big: boolean; locked: boolean; onSave: (member: string | null) => Promise<void>; preview?: boolean }) {
   const saved = detail.caa_member_number ?? ''
   const [on, setOn] = useState(!!saved)
   const [no, setNo] = useState(saved)
   const [busy, setBusy] = useState(false)
+  // QA #40: the reason a number is refused, shown under the field (the page had no toast, so nothing showed).
+  const [problem, setProblem] = useState('')
   useEffect(() => {
     setOn(!!saved)
     setNo(saved)
@@ -1052,12 +1061,13 @@ function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote
   const save = async (member: string | null) => {
     if (busy) return
     // QA #40: same rule as the server (6 to 20 digits, spaces and dashes allowed), said before sending.
-    if (member !== null && !/^\d{6,20}$/.test(member.replace(/[\s-]/g, ''))) return toast(t('Numéro de membre CAA invalide : de 6 à 20 chiffres.'))
+    if (member !== null && !/^\d{6,20}$/.test(member.replace(/[\s-]/g, ''))) return setProblem(t('Numéro de membre CAA invalide : de 6 à 20 chiffres.'))
+    setProblem('')
     setBusy(true)
     try {
       await onSave(member)
     } catch (e) {
-      toast(errorMessage(e))
+      setProblem(errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -1092,7 +1102,7 @@ function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote
               : t('La carte de membre sera vérifiée le jour des travaux.')}
           </span>
         </span>
-        {saved && discount > 0 && <span className="ml-auto text-sm font-semibold tnum text-tone-good-ink whitespace-nowrap">− {money(discount)}</span>}
+        {saved && discount > 0 && <span className="ml-auto text-sm font-semibold tnum text-tone-good-ink whitespace-nowrap">− {money(discount, true)}</span>}
       </label>
       {on && !locked && (
         <form
@@ -1104,7 +1114,7 @@ function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote
         >
           <label className="flex flex-col gap-1 flex-1 min-w-[10rem] max-w-xs">
             <span className="label-caps">{t('No de membre CAA')}</span>
-            <input value={no} onChange={(e) => setNo(e.target.value)} maxLength={30} inputMode="numeric" className="form-input" />
+            <input value={no} onChange={(e) => (setNo(e.target.value), setProblem(''))} maxLength={30} inputMode="numeric" className={cn('form-input', problem && 'border-tone-critical')} aria-invalid={!!problem} />
           </label>
           {no.trim() !== saved && (
             <button className="btn btn-md btn-primary" disabled={!no.trim() || busy}>
@@ -1112,6 +1122,9 @@ function ApiCaaBox({ detail, pct, max, big, locked, onSave }: { detail: ApiQuote
               {saved ? t('Mettre à jour') : t('Appliquer le rabais')}
             </button>
           )}
+          {problem && <p role="alert" className="basis-full text-xs font-semibold text-tone-critical-ink">{problem}</p>}
+          {/* QA #80: the staff preview saves nothing; say so where the button is. */}
+          {preview && <p className="basis-full text-xs text-ink-mute">{t('Aperçu client : le rabais n’est pas appliqué ici. Le client l’applique depuis son lien, ou entrez le numéro dans l’onglet Prix de la soumission.')}</p>}
         </form>
       )}
       {locked && saved && <p className="text-xs text-ink-mute mt-2 pl-8 tnum">{t('No de membre : {no}', { no: saved })}</p>}

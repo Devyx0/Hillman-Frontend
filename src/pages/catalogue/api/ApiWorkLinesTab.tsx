@@ -10,7 +10,7 @@ import type { ApiWorkType, CatalogueScopeItem, CatalogueScopeSection, Obligation
 import { Card, Empty } from '../../../components/ui'
 import { Dropdown } from '../../../components/dropdown'
 import { toast } from '../../../lib/toast'
-import { cn } from '../../../lib/utils'
+import { cn, normalize } from '../../../lib/utils'
 import { t } from '../../../i18n'
 import { ClauseText } from '../CatalogueTabs'
 import { GUTTER_TOKENS } from '../data'
@@ -32,15 +32,19 @@ export function ApiWorkLinesTab() {
   const hasTokens = slug === 'sg'
   const total = sections.reduce((n, s) => n + s.items.length, 0)
 
+  // QA #54: the same line twice in a section is refused (case, accents and spaces ignored).
+  const same = (a: string, b: string) => normalize(a.replace(/\s+/g, ' ').trim()) === normalize(b.replace(/\s+/g, ' ').trim())
   const add = async () => {
     const text = draft.trim()
     if (!section || !text) return
+    if (section.items.some((l) => same(l.text, text))) return toast(t('Cette ligne existe déjà dans la section « {name} ».', { name: section.name }))
     if (await run(() => api.createCatalogueRow('scope-items', section.id, { text, sort_order: nextSort(section.items) }), t('Ligne ajoutée au catalogue'))) setDraft('')
   }
   const saveEdit = async () => {
     if (!editing) return
     const text = editing.text.trim()
     const before = lines.find((l) => l.id === editing.id)?.text
+    if (text && section?.items.some((l) => l.id !== editing.id && same(l.text, text))) return toast(t('Cette ligne existe déjà dans la section « {name} ».', { name: section.name }))
     if (text && text !== before && !(await run(() => api.updateCatalogueRow('scope-items', editing.id, { text }), t('Clause modifiée')))) return
     setEditing(null)
   }

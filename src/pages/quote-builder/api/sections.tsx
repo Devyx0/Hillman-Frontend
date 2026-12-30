@@ -18,8 +18,9 @@ import { editable, htmlToText, parseMoney, parseQty, textToHtml, type ApiQuoteSt
 import { Dropdown } from '../../../components/dropdown'
 import { NumberInput } from '../../../components/number-input'
 import { useLeaveGuard } from '../../../lib/leave-guard'
-import { confirmAction } from '../../../components/states'
+import { Notice, confirmAction } from '../../../components/states'
 import { AddressPicker, GoogleMapsLink } from '../../../components/address-picker'
+import { termsListStages } from './terms'
 
 type S = ApiQuoteState & { quote: ApiQuote }
 
@@ -100,6 +101,10 @@ export function ApiInfosSection({ s }: { s: S }) {
   const form = useSynced(toForm(quote))
   const f = form.value
   const set = (k: keyof typeof f, v: string) => form.setValue({ ...f, [k]: v })
+  // QA #72: on a signed quote the server refuses the work summary (what the client signed); the rep, source, date,
+  // job-site address and site note stay editable.
+  const signedLock = !!quote.accepted_at || ['signed', 'completed', 'paid'].includes(quote.status)
+  const lockTip = signedLock ? t('Soumission signée : créez une nouvelle version pour changer ce champ.') : undefined
   const save = async () => {
     const body: Record<string, string | null> = {}
     const orig = toForm(quote)
@@ -149,7 +154,7 @@ export function ApiInfosSection({ s }: { s: S }) {
           <input className="form-input bg-sand" value={quote.work_type ? t(quote.work_type.name) : '—'} readOnly title={t('Le type de travaux ne change pas après la création.')} />
         </Field>
         <Field label={t('Résumé des travaux')} className="sm:col-span-2">
-          <input className="form-input" value={f.work_summary} maxLength={300} onChange={(e) => set('work_summary', e.target.value)} placeholder={t('ex. Réfection complète, bardeaux Timberline')} />
+          <input className={cn('form-input', signedLock && 'bg-sand')} value={f.work_summary} maxLength={300} readOnly={signedLock} title={lockTip} onChange={(e) => set('work_summary', e.target.value)} placeholder={signedLock ? undefined : t('ex. Réfection complète, bardeaux Timberline')} />
         </Field>
         <div className="sm:col-span-2 pt-2 flex items-center justify-between gap-3">
           <p className="label-caps">{t('Adresse des travaux')}</p>
@@ -1010,15 +1015,28 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
 
   // QA #33: the reason a price can't be saved shows under its field.
   const [priceErr, setPriceErr] = useState<{ base?: string; discount?: string }>({})
-  const savePrice = () => {
-    const base = parseMoney(price.value.base)
-    const discount = parseMoney(price.value.discount)
+  const checkPrice = (v: typeof price.value) => {
+    const base = parseMoney(v.base)
+    const discount = parseMoney(v.discount)
     const errs: { base?: string; discount?: string } = {}
-    if (price.value.base.trim().startsWith('-')) errs.base = t('Le prix ne peut pas être négatif.')
+    if (v.base.trim().startsWith('-')) errs.base = t('Le prix ne peut pas être négatif.')
     else if (base === undefined) errs.base = t('Prix invalide (ex. 18450,00).')
-    if (price.value.discount.trim().startsWith('-')) errs.discount = t('L’escompte ne peut pas être négatif.')
+    if (v.discount.trim().startsWith('-')) errs.discount = t('L’escompte ne peut pas être négatif.')
     else if (discount === undefined) errs.discount = t('Escompte invalide (ex. 250,00).')
     else if (discount && base && Number(discount) > Number(base) + included) errs.discount = t('L’escompte ne peut pas dépasser le prix ({price}).', { price: money(Number(base) + included) })
+    return { base, discount, errs }
+  }
+  // QA #74: an error shown under a field goes as soon as the values are valid (it stayed until the next save).
+  const editPrice = (v: typeof price.value) => {
+    price.setValue(v)
+    setPriceErr((old) => {
+      if (!old.base && !old.discount) return old
+      const { errs } = checkPrice(v)
+      return { base: old.base && errs.base, discount: old.discount && errs.discount }
+    })
+  }
+  const savePrice = () => {
+    const { base, discount, errs } = checkPrice(price.value)
     setPriceErr(errs)
     if (errs.base || errs.discount) return
     void run(
@@ -1084,11 +1102,11 @@ export function ApiPrixSection({ s, extra, addons = true }: { s: S; extra?: Reac
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('Prix de base (avant taxes)')}>
-              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.base} onChange={(e) => price.setValue({ ...price.value, base: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.base} />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.base} onChange={(e) => editPrice({ ...price.value, base: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.base} />
               {priceErr.base && <span role="alert" className="text-2xs font-semibold text-tone-critical-ink">{priceErr.base}</span>}
             </Field>
             <Field label={t('Escompte')}>
-              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.discount} onChange={(e) => price.setValue({ ...price.value, discount: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.discount} />
+              <NumberInput className="form-input tnum text-right" wrapClassName="flex w-full" inputMode="decimal" value={price.value.discount} onChange={(e) => editPrice({ ...price.value, discount: e.target.value })} placeholder={zeroAmount()} aria-invalid={!!priceErr.discount} />
               {priceErr.discount && <span role="alert" className="text-2xs font-semibold text-tone-critical-ink">{priceErr.discount}</span>}
             </Field>
           </div>
@@ -1346,6 +1364,15 @@ export function ApiNotesSection({ s, extra }: { s: S; extra?: ReactNode }) {
         <Field label={t('Modalités de paiement')}>
           <textarea className="form-input py-2 min-h-28" rows={5} maxLength={2000} value={form.value.terms} onChange={(e) => form.setValue({ ...form.value, terms: e.target.value })} />
         </Field>
+        {/* QA #10: with a schedule, stage-by-stage text would print the terms twice on the PDF. */}
+        {quote.payment_schedule_id && termsListStages(form.value.terms) && (
+          <Notice>
+            <span>{t('Le calendrier des paiements est déjà imprimé sur le PDF : ce texte le répète.')}</span>{' '}
+            <button type="button" className="font-semibold underline underline-offset-2" onClick={() => form.setValue({ ...form.value, terms: '' })}>
+              {t('Retirer ce texte')}
+            </button>
+          </Notice>
+        )}
         <Field label={t('Notes imprimées sur la soumission')}>
           <textarea className="form-input py-2 min-h-28" rows={5} value={form.value.notes} onChange={(e) => form.setValue({ ...form.value, notes: e.target.value })} />
         </Field>

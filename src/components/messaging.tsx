@@ -216,7 +216,12 @@ export function ComposeDrawer({ kind, ctx, onClose }: { kind: MessageKind | null
     if (!API_MODE || !kind || kind === 'sequence' || !items || !pickDefault.current) return
     pickDefault.current = false
     const purpose = PREFERRED_PURPOSE[kind](ctx)
-    const first = items.find((x) => x.purpose === purpose) ?? items[0]
+    // QA #52: start with a template every field of which can be filled here (an appointment with no quote can't fill
+    // {no}); when none can, the box starts empty and the templates stay in the menu.
+    const v = mergeOf(ctx)
+    const fills = (x: ApiMessageTemplate) => !/\{[\p{Ll}_]+\}/u.test(fillTemplate(plainText(`${x.subject ?? ''} ${x.body}`), v))
+    const ordered = [...items.filter((x) => x.purpose === purpose), ...items.filter((x) => x.purpose !== purpose)]
+    const first = ordered.find(fills)
     if (first) applyApi(first)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiTemplates.items, kind])

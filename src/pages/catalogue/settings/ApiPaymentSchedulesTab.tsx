@@ -14,7 +14,7 @@ import { companyUuid, roleIn } from '../../../data/api-sync'
 import type { CompanyId } from '../../../data/mock'
 import { toast } from '../../../lib/toast'
 import { cn, money, pct } from '../../../lib/utils'
-import { t } from '../../../i18n'
+import { getLang, t } from '../../../i18n'
 import { CompanySelect, Intro, useScopeCompany } from './shared'
 
 type Step = { label: string; percent: string }
@@ -22,6 +22,12 @@ type Draft = { id: string | null; name: string; steps: Step[]; is_default: boole
 const toDraft = (s: ApiPaymentSchedule): Draft => ({ id: s.id, name: s.name, steps: s.steps.map((x) => ({ label: x.label, percent: String(Number(x.percent)) })), is_default: s.is_default, is_active: s.is_active })
 const sum = (steps: Step[]) => steps.reduce((n, s) => n + (Number(s.percent.replace(',', '.')) || 0), 0)
 const stepsValid = (steps: Step[]) => steps.length > 0 && Math.abs(sum(steps) - 100) < 0.001 && steps.every((s) => s.label.trim() && Number(s.percent.replace(',', '.')) > 0)
+
+/**
+ * QA #37: stage names are printed as typed on the client's quote, PDF and page, which are in French. The pre-filled
+ * names are French whatever the screen language (they used to follow it, so « End of the work » reached French PDFs).
+ */
+const DOC_LABEL = { end: 'Fin des travaux', step: 'Nouvelle étape' }
 
 export function ApiPaymentSchedulesTab() {
   const [company, setCompany, locked] = useScopeCompany()
@@ -69,7 +75,7 @@ export function ApiPaymentSchedulesTab() {
   }
   const addSchedule = async () => {
     if (!(await leave())) return
-    setDraft({ id: null, name: '', steps: [{ label: t('Fin des travaux'), percent: '100' }], is_default: !list?.length, is_active: true })
+    setDraft({ id: null, name: '', steps: [{ label: DOC_LABEL.end, percent: '100' }], is_default: !list?.length, is_active: true })
   }
   const setSteps = (fn: (l: Step[]) => Step[]) => setDraft((d) => (d ? { ...d, steps: fn(d.steps) } : d))
   const patch = (i: number, p: Partial<Step>) => setSteps((l) => l.map((s, k) => (k === i ? { ...s, ...p } : s)))
@@ -158,6 +164,7 @@ export function ApiPaymentSchedulesTab() {
           ) : (
             <div className="grid xl:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
               <Card title={t('Étapes de paiement')} icon={CalendarClock} pad={false}>
+                {getLang() !== 'fr' && <p className="px-4 pt-3 text-xs text-ink-mute">{t('Les noms des étapes sont imprimés tels quels sur les documents des clients : écrivez-les en français.')}</p>}
                 <div className="flex flex-wrap items-end gap-3 px-4 py-3 border-b border-hairline">
                   <Field label={t('Nom du calendrier')} className="flex-1 min-w-[200px]">
                     <input className="form-input h-9" value={draft.name} maxLength={100} disabled={!canEdit} placeholder={t('ex. 30 / 70')} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -200,7 +207,7 @@ export function ApiPaymentSchedulesTab() {
                 </ul>
                 <div className="flex flex-wrap items-center gap-2 p-3 border-t border-hairline bg-sand/40">
                   {canEdit && (
-                    <button className="btn btn-sm btn-secondary" onClick={() => setSteps((l) => [...l, { label: t('Nouvelle étape'), percent: String(Math.max(0, Math.round((100 - total) * 100) / 100)) }])}>
+                    <button className="btn btn-sm btn-secondary" onClick={() => setSteps((l) => [...l, { label: DOC_LABEL.step, percent: String(Math.max(0, Math.round((100 - total) * 100) / 100)) }])}>
                       <Plus className="w-4 h-4" />
                       {t('Étape')}
                     </button>

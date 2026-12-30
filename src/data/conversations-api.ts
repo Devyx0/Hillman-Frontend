@@ -12,6 +12,9 @@ import { getLang, locale, t } from '../i18n'
 import { formatHour } from '../lib/utils'
 import { phoneOrText } from '../api/mappers'
 
+/** Reasons the server gives for a text not sent for lack of consent (QA #88: retrying would be refused again). */
+const CONSENT_REASONS = new Set(['Consentement retiré', 'Aucun consentement'])
+
 export type ContactRef = { client_id: Uuid } | { lead_id: Uuid }
 
 /** How often an open thread and the inbox are re-read. */
@@ -127,7 +130,9 @@ export function toChatMessage(m: ApiConversationMessage): ChatMessage {
     // A text programmed for later (scheduled_for still ahead): « Programmé · when »; otherwise scheduled = being sent.
     state: m.status === 'scheduled' && m.scheduled_for && Date.parse(m.scheduled_for) > Date.now() - 60_000 ? 'scheduled' : m.status === 'scheduled' ? 'sending' : m.status === 'failed' || m.status === 'cancelled' ? 'failed' : out && m.status === 'sent' ? 'sent' : undefined,
     scheduledLabel: m.scheduled_for ? scheduledLabel(m.scheduled_for) : undefined,
-    error: m.status === 'cancelled' ? (m.failure_reason ? `${t('Annulé')} · ${m.failure_reason}` : t('Annulé')) : (m.failure_reason ?? undefined),
+    // QA #77: the server writes its reasons in French; known ones follow the screen language (provider texts stay as sent).
+    noRetry: !!m.failure_reason && CONSENT_REASONS.has(m.failure_reason),
+    error: m.status === 'cancelled' ? (m.failure_reason ? `${t('Annulé')} · ${t(m.failure_reason)}` : t('Annulé')) : m.failure_reason ? t(m.failure_reason) : undefined,
   }
 }
 

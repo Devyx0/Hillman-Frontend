@@ -38,12 +38,17 @@ function Row({ label, b, strong }: { label: React.ReactNode; b: GroupBucket; str
         {num(b.won_count)} · {moneyShort(toNum(b.won_amount))}
       </td>
       <td className="td text-right tnum">{num(b.refused_count)}</td>
-      <td className="td text-right tnum">{b.win_rate_pct === null ? '—' : pct(b.win_rate_pct, 1)}</td>
+      <td className="td text-right tnum">{signRate(b) === null ? '—' : pct(signRate(b)!, 1)}</td>
     </tr>
   )
 }
 
 type Bucket = ApiGroupSummary['group']
+/**
+ * QA #70: one close rate in the app, the Quotes page's: signed (signed, paid, completed) ÷ quotes of the period. The
+ * server's win_rate_pct (won ÷ decided) is not shown, so the two screens agree for the same company and period.
+ */
+const signRate = (b: GroupBucket) => (b.quotes_count ? Math.round((b.won_count / b.quotes_count) * 1000) / 10 : null)
 const cents = (s: string) => Math.round(Number(s) * 100)
 const amount = (c: number) => (c / 100).toFixed(2)
 
@@ -129,9 +134,9 @@ export function GroupSummaryCard() {
                 <th className="th text-right">{t('Gagnées')}</th>
                 <th className="th text-right">{t('Refusées')}</th>
                 {/* QA #70: what this rate measures (the Quotes page counts every quote). */}
-                <th className="th text-right" title={t('Gagnées ÷ (gagnées + refusées), pour la période choisie')}>
+                <th className="th text-right" title={t('Soumissions signées ÷ soumissions, pour la période choisie')}>
                   {t('Taux de signature')}
-                  <span className="block normal-case font-normal tracking-normal text-2xs text-ink-faint">{t('gagnées ÷ décidées')}</span>
+                  <span className="block normal-case font-normal tracking-normal text-2xs text-ink-faint">{t('signées ÷ soumissions')}</span>
                 </th>
               </tr>
             </thead>

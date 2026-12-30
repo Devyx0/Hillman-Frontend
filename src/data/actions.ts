@@ -9,7 +9,7 @@ import { t } from '../i18n'
 import { STATUS_API, clientTypeApi, manualStatusApi, refusalApi, stageApi } from '../api/mappers'
 import type { ApiQuote, ClientFields, DuplicateMatch, UpdateLeadBody, UpdateQuoteBody } from '../api/types'
 import { REF, cacheClient, cacheLead, cacheQuote, companyUuid, refreshClient, roleIn, sourceByName, uncache, workTypeByName } from './api-sync'
-import { formatPhone } from '../api/mappers'
+import { formatPhone, toNum } from '../api/mappers'
 import { CLIENTS, ME, QUOTES, REPS, type Client, type CompanyId, type Lead } from './mock'
 import { commit, isLegacyQuote, quoteById, type QuoteRecord } from './store'
 
@@ -236,7 +236,13 @@ export async function createQuote(input: QuoteInput): Promise<QuoteRecord> {
     work_summary: nz(input.workSummary),
   })
   cacheQuote(quote)
-  if (input.templateId) quote = await api.applyTemplate(quote.id, input.templateId)
+  if (input.templateId) {
+    quote = await api.applyTemplate(quote.id, input.templateId)
+    // QA #62: templates keep no selling price, so the quote started at $0. Its price starts at the suggested sell of
+    // the template's lines (the figure the Price tab offers); the rep can change it. A failure leaves the $0 quote.
+    const sell = quote.cost_lines.reduce((n, l) => n + Math.round(toNum(l.quantity) * toNum(l.unit_price) * 100) / 100, 0)
+    if (toNum(quote.base_price) <= 0 && sell > 0) quote = await api.updateQuote(quote.id, { base_price: sell.toFixed(2) }).catch(() => quote)
+  }
   const record = cacheQuote(quote)
   bumpClientQuotes(input.clientId)
   return record

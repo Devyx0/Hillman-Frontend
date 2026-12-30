@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { Toaster } from './components/Toaster'
 import { HashRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { AppProvider } from './context/AppContext'
 import { AuthProvider } from './auth/AuthContext'
@@ -90,6 +91,8 @@ export default function App() {
           </Route>
         </Routes>
         </Suspense>
+        {/* Outside Suspense: a lazy page loading must not drop a toast. */}
+        <Toaster />
       </HashRouter>
       </LanguageProvider>
       </AppProvider>

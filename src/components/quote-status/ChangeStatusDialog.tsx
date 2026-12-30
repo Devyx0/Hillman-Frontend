@@ -9,6 +9,7 @@
  * Statuses "Refusé", "Signé" and "Payé" open `ChangeStatusDialog`; the others apply right away.
  * Every change goes through `changeQuoteStatus` (store) so lists, pipeline and KPIs update.
  */
+import { canSetStatus } from './signed'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CalendarCheck, CircleCheck, CircleX, X } from 'lucide-react'
@@ -31,6 +32,7 @@ import { StatusBadge } from '../ui'
 
 /** Statuses that need details before they are applied. */
 export const STATUSES_WITH_DIALOG = ['Refusé', 'Signé', 'Payé']
+
 
 export interface StatusDetails {
   reason?: string
@@ -228,6 +230,13 @@ export function useChangeStatus({ via, silent }: { via?: StatusChange['via']; si
       if (API_MODE && !PICKABLE_STATUSES.includes(status)) {
         toast(t('Ce statut ne peut pas être choisi manuellement.'))
         return resolve(false)
+      }
+      // QA #71: a signed quote does not go back to an open status; a new version is made instead.
+      const locked = ids.filter((id) => !canSetStatus(quoteById(id), status))
+      if (locked.length) {
+        toast(locked.length > 1 ? t('{n} soumissions signées ignorées : une soumission signée ne revient pas en arrière. Créez une nouvelle version.', { n: locked.length }) : t('Une soumission signée ne revient pas en arrière. Créez une nouvelle version.'))
+        ids.splice(0, ids.length, ...ids.filter((id) => !locked.includes(id)))
+        if (!ids.length) return resolve(false)
       }
       if (STATUSES_WITH_DIALOG.includes(status)) setPending({ ids, status, resolve })
       else void apply(ids, status, {}).then(resolve)

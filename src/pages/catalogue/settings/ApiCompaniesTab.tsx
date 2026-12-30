@@ -4,6 +4,7 @@
  * 2 MB max, no SVG), PATCH …/sending (the SMS number and e-mail sender: ApiSendingCard). Same layout as the demo screen.
  * What the API does not store (fax, displayed e-mail, footer image) keeps its local behaviour.
  */
+import { formatPhone, isValidPhone } from '../../../api/mappers'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, Check, LoaderCircle, Percent, RotateCcw, ShieldCheck, Target, Trash2, Upload, Wallet } from 'lucide-react'
 import * as api from '../../../api/endpoints'
@@ -108,7 +109,9 @@ function check(k: FormKey, raw: string): Checked {
       if (!v) return { error: 'Entrez la raison sociale.' }
       return v.length > 200 ? { error: 'Maximum {n} caractères.', n: 200 } : { value: v }
     case 'phone':
-      return optionalText(v, 30)
+      // QA #57: the same rule as client records (10 digits, North American), shown as « 418 555-0123 ».
+      if (!v) return { value: null }
+      return /^[\d\s().+-]+$/.test(v) && isValidPhone(v) ? { value: formatPhone(v) || v } : { error: 'Numéro de téléphone invalide (10 chiffres attendus).' }
     case 'website': {
       if (!v) return { value: null }
       // The API wants a full link; « hillman.ca » is sent as « https://hillman.ca ».

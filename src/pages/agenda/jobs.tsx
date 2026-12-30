@@ -363,7 +363,11 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
   const toggleRep = (id: string) => setRepIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
   const [reason, setReason] = useState(editing?.reason ?? 'Congé')
   const [start, setStart] = useState(dayIso(editing?.day ?? TODAY_INDEX + 1))
-  const [days, setDays] = useState(editing?.days ?? 1)
+  // QA #89: the field keeps what is typed (it used to snap back to 1 when cleared, so typing 2 gave 12).
+  const [daysText, setDaysText] = useState(String(editing?.days ?? 1))
+  const daysNum = /^\d+$/.test(daysText.trim()) ? Number(daysText.trim()) : NaN
+  const daysError = !Number.isInteger(daysNum) || daysNum < 1 || daysNum > 60 ? t('Entre 1 et 60 jours.') : ''
+  const days = daysError ? 1 : daysNum
   const [partial, setPartial] = useState(editing?.start !== undefined)
   const [from, setFrom] = useState(hhmm(editing?.start ?? 8))
   const [to, setTo] = useState(hhmm(editing?.end ?? 12))
@@ -396,7 +400,7 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
 
   const [busy, setBusy] = useState(false)
   const save = async () => {
-    if (busy || !chosen.length) return
+    if (busy || !chosen.length || (!partial && daysError)) return
     const base = { reason, day, days: len, start: partial ? fromHhmm(from) : undefined, end: partial ? fromHhmm(to) : undefined, note: note.trim() || undefined }
     let done = 0
     if (API_MODE) {
@@ -481,7 +485,8 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
           </Field>
           {!partial && (
             <Field label={t('Nombre de jours')}>
-              <input type="number" min={1} max={60} className="form-input tnum" value={days} disabled={!canEdit} onChange={(e) => setDays(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} />
+              <input type="number" inputMode="numeric" min={1} max={60} className={cn('form-input tnum', daysError && 'border-tone-critical')} value={daysText} disabled={!canEdit} aria-invalid={!!daysError} onChange={(e) => setDaysText(e.target.value)} />
+              {daysError && <span className="text-xs text-tone-critical-ink mt-1 block">{daysError}</span>}
             </Field>
           )}
         </div>
@@ -532,11 +537,11 @@ function AbsenceForm({ editing, onClose }: { editing?: Absence; onClose: () => v
         {partial && fromHhmm(to) <= fromHhmm(from) && <Notice tone="critical">{t('L’heure de fin doit être après l’heure de début.')}</Notice>}
         {canEdit && (
           <div className="flex gap-2">
-            <button className="btn btn-md btn-primary flex-1" disabled={busy || !chosen.length || !start || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={() => void save()}>
+            <button className="btn btn-md btn-primary flex-1" disabled={busy || !chosen.length || !start || (!partial && !!daysError) || (partial && fromHhmm(to) <= fromHhmm(from))} onClick={() => void save()}>
               <Ban className="w-4 h-4" />
               {t('Enregistrer')}
             </button>
-            {editing && can('delete') && (
+            {editing && (can('delete') || canEdit) && (
               <button className="btn btn-md btn-ghost hover:text-tone-critical-ink" onClick={remove}>
                 <Trash2 className="w-4 h-4" />
                 {t('Supprimer')}

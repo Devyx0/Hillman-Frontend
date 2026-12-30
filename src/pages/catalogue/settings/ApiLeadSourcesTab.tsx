@@ -40,12 +40,15 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: '
 
 type Load<T> = { status: 'loading' | 'ready' | 'error'; rows: T[]; error?: string }
 
+const sameName = (a: string, b: string) => normalize(a.replace(/\s+/g, ' ').trim()) === normalize(b.replace(/\s+/g, ' ').trim())
+
 export function ApiLeadSourcesTab() {
   const [company, setCompany, locked] = useScopeCompany()
   const [sources, setSources] = useState<Load<ApiLeadSource>>({ status: 'loading', rows: [] })
   const [attempt, setAttempt] = useState(0)
   // Bumped after each source write so the keys card re-reads the source names.
   const [version, setVersion] = useState(0)
+  const [activeKeys, setActiveKeys] = useState<number | null>(null)
   const groupAdmin = isGroupAdmin()
 
   useEffect(() => {
@@ -94,9 +97,9 @@ export function ApiLeadSourcesTab() {
       </div>
       <Intro>{t('Chaque lead reçu par ces canaux arrive dans la liste des leads, avec la compagnie et la source déjà remplies.')}</Intro>
       <div className="grid lg:grid-cols-2 gap-4 items-start" key={company}>
-        <ApiIntakeKeysCard company={company} sources={sources.rows.filter((s) => s.is_active)} groupAdmin={groupAdmin} version={version} />
+        <ApiIntakeKeysCard company={company} sources={sources.rows.filter((s) => s.is_active)} groupAdmin={groupAdmin} version={version} onActive={setActiveKeys} />
         {/* Google, phone forwarding and the form page address have no backend: they run as a demo on this device. */}
-        <WebsiteFormCard company={company} />
+        <WebsiteFormCard company={company} activeKeys={activeKeys} />
         <GoogleCard company={company} />
         <PhoneCard company={company} />
       </div>
@@ -133,7 +136,8 @@ function ApiSourcesCard({ state, onRetry, reload, editable }: { state: Load<ApiL
   const add = async () => {
     const name = draft.trim()
     if (!name || busy) return
-    if (all.some((s) => s.name === name)) return toast(t('Cette source existe déjà'))
+    // QA #58: « google » is the same source as « Google » (capitals, accents and spaces ignored).
+    if (all.some((s) => sameName(s.name, name))) return toast(t('Cette source existe déjà'))
     if (await write('add', () => api.createLeadSource({ name }), t('Source ajoutée'))) setDraft('')
   }
 
@@ -142,7 +146,7 @@ function ApiSourcesCard({ state, onRetry, reload, editable }: { state: Load<ApiL
     const name = editing.name.trim()
     const s = all.find((x) => x.id === editing.id)
     if (!s || !name || name === s.name) return setEditing(null)
-    if (all.some((x) => x.id !== s.id && x.name === name)) return toast(t('Cette source existe déjà'))
+    if (all.some((x) => x.id !== s.id && sameName(x.name, name))) return toast(t('Cette source existe déjà'))
     if (await write(s.id, () => api.updateLeadSource(s.id, { name }), t('Source renommée'))) setEditing(null)
   }
 
@@ -265,10 +269,13 @@ function ApiSourcesCard({ state, onRetry, reload, editable }: { state: Load<ApiL
 }
 
 // ── Intake keys (website forms, ad platforms) ───────────────────────────────
-function ApiIntakeKeysCard({ company, sources, groupAdmin, version }: { company: CompanyId; sources: ApiLeadSource[]; groupAdmin: boolean; version: number }) {
+function ApiIntakeKeysCard({ company, sources, groupAdmin, version, onActive }: { company: CompanyId; sources: ApiLeadSource[]; groupAdmin: boolean; version: number; onActive?: (n: number | null) => void }) {
   const uuid = companyUuid(company)
   const canManage = roleIn(company) === 'admin' || groupAdmin
   const [state, setState] = useState<Load<ApiIntakeKey>>({ status: 'loading', rows: [] })
+  // QA #83: active keys that receive this company's leads (its own and the group's), for the website form card.
+  const activeCount = state.status === 'ready' ? state.rows.filter((k) => k.is_active && (k.company_id === null || k.company_id === uuid)).length : null
+  useEffect(() => onActive?.(activeCount), [activeCount, onActive])
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState<Uuid | null>(null)
   const [editing, setEditing] = useState<{ id: Uuid; name: string } | null>(null)
@@ -438,6 +445,11 @@ function CreateKeyModal({ company, sources, groupAdmin, onClose, onCreated }: { 
   const [f, setF] = useState({ name: '', source: '', company: initial as string })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // QA #84: the error goes as soon as the form is changed (it stayed after the name was typed).
+  const editF = (next: typeof f) => {
+    setF(next)
+    setError(null)
+  }
   const [created, setCreated] = useState<{ name: string; key: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const closing = useRef(false)
@@ -517,10 +529,10 @@ function CreateKeyModal({ company, sources, groupAdmin, onClose, onCreated }: { 
     <Modal open onClose={() => void close()} title={t('Nouvelle clé de réception')}>
       <form onSubmit={submit} noValidate className="space-y-4">
         <Field label={t('Nom')}>
-          <input className="form-input" value={f.name} maxLength={KEY_NAME_MAX} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('ex. Site web Signature Gouttières')} autoFocus />
+          <input className="form-input" value={f.name} maxLength={KEY_NAME_MAX} onChange={(e) => editF({ ...f, name: e.target.value })} placeholder={t('ex. Site web Signature Gouttières')} autoFocus />
         </Field>
         <Field label={t('Source attribuée')}>
-          <Dropdown className="form-input" value={f.source} placeholder={t('Choisir une source')} onChange={(e) => setF({ ...f, source: e.target.value })} aria-label={t('Source attribuée')}>
+          <Dropdown className="form-input" value={f.source} placeholder={t('Choisir une source')} onChange={(e) => editF({ ...f, source: e.target.value })} aria-label={t('Source attribuée')}>
             {sources.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -529,7 +541,7 @@ function CreateKeyModal({ company, sources, groupAdmin, onClose, onCreated }: { 
           </Dropdown>
         </Field>
         <Field label={t('Compagnie')}>
-          <Dropdown className="form-input" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} aria-label={t('Compagnie')}>
+          <Dropdown className="form-input" value={f.company} onChange={(e) => editF({ ...f, company: e.target.value })} aria-label={t('Compagnie')}>
             {adminCompanies.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

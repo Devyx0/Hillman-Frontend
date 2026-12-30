@@ -1,4 +1,5 @@
 import { LEADS, QUOTES, type CompanyId } from './mock'
+import { localDate } from '../api/mappers'
 import { QUOTE_STAGE, leadStage } from './leads'
 import type { LeadStage } from '../api/types'
 import { API_MODE } from '../api/config'
@@ -87,7 +88,8 @@ export function buildDeals(leads: typeof LEADS = LEADS): Deal[] {
   }
   const quotesOf = (l: (typeof LEADS)[number]) => {
     const own = byLead.get(l.id) ?? []
-    const since = (l.receivedAt ?? '').slice(0, 10)
+    // QA #16: the Québec calendar day of the timestamp (its first 10 characters are the UTC day, a day ahead after 19 h).
+    const since = localDate(l.receivedAt)
     const clientId = (l as { clientId?: string }).clientId
     const client = clientId ? (byClient.get(clientId) ?? []).filter((q) => q.company === l.company && (!since || q.date >= since)) : []
     return [...own, ...client]

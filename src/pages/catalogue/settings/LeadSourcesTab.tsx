@@ -207,7 +207,8 @@ document.getElementById('hillman-soumission').addEventListener('submit', async (
 })
 </script>`
 
-export function WebsiteFormCard({ company }: { company: CompanyId }) {
+/** `activeKeys` (API mode): active intake keys for the company; the badge follows them (QA #83), not the demo state. */
+export function WebsiteFormCard({ company, activeKeys }: { company: CompanyId; activeKeys?: number | null }) {
   useStore()
   const { user } = useAuth()
   const conn = CONNECTIONS[company]
@@ -236,7 +237,11 @@ export function WebsiteFormCard({ company }: { company: CompanyId }) {
   }
 
   return (
-    <Card title={t('Formulaire du site web')} icon={Globe} actions={<ConnectionBadge state={conn.websiteForm.state} />}>
+    <Card
+      title={t('Formulaire du site web')}
+      icon={Globe}
+      actions={activeKeys === undefined ? <ConnectionBadge state={conn.websiteForm.state} /> : activeKeys === null ? null : <ConnectionBadge state={activeKeys > 0 ? 'connecte' : 'non_configure'} />}
+    >
       <div className="space-y-3">
         <Field label={t('Page du formulaire')}>
           <div className="flex gap-2">

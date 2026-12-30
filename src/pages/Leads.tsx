@@ -158,7 +158,7 @@ export default function Leads({ viewSwitch }: { viewSwitch?: ReactNode }) {
     <Page className="lg:max-w-none">
       <PageHeader
         title={access.seesAll.leads ? t('Leads') : t('Vos leads')}
-        subtitle={access.seesAll.leads ? undefined : t('Les leads qui vous sont assignés')}
+        subtitle={access.seesAll.leads ? undefined : t('Les leads qui vous sont assignés ou que vous avez créés')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {viewSwitch}

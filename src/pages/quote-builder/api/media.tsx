@@ -63,7 +63,9 @@ export function ApiPhotosSection({ s }: { s: S }) {
         continue
       }
       setUploading((n) => n + 1)
-      await run(() => api.uploadPhoto(quote.id, file, { filename: file.name, title: file.name.replace(/\.[^.]+$/, '') }))
+      const after = await run(() => api.uploadPhoto(quote.id, file, { filename: file.name, title: file.name.replace(/\.[^.]+$/, '') }))
+      // QA #9: the PDF prints the main photo only. With none chosen yet, the first photo added becomes the main one.
+      if (after && !after.photos.some((p) => p.is_primary) && after.photos[0]) await run(() => api.updatePhoto(quote.id, after.photos[0].id, { is_primary: true }))
       setUploading((n) => n - 1)
     }
     if (input.current) input.current.value = ''
@@ -101,6 +103,14 @@ export function ApiPhotosSection({ s }: { s: S }) {
         </>
       }
     >
+      {quote.photos.length > 0 && (
+        <p className="text-xs text-ink-mute mb-3 flex items-center gap-1.5">
+          <Star className="w-3.5 h-3.5 shrink-0" />
+          {quote.photos.some((p) => p.is_primary)
+            ? t('Seule la photo principale (★), avec son dessin, est imprimée sur la soumission PDF.')
+            : t('Aucune photo principale : le PDF n’aura pas de photo. Choisissez-en une avec ★.')}
+        </p>
+      )}
       {quote.photos.length === 0 && (
         <Empty icon={Camera} title={t('Aucune photo')}>
           {t('JPEG, PNG, WebP ou HEIC, 15 Mo maximum.')}

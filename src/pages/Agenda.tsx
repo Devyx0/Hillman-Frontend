@@ -10,6 +10,7 @@ import { quoteById, quoteByNo, request, useStore } from '../data/store'
 import { ABSENCES, dayDate, dayFromIso, jobById, type Absence, type AppointmentRecord, type JobRecord } from '../data/calendar'
 import { normalize } from '../lib/utils'
 import { API_MODE } from '../api/config'
+import { repsOf } from '../data/api-sync'
 import { errorMessage } from '../api/http'
 import { ScheduleConflictError, calendarSyncInfo, conflictLabel, ensureAgenda, moveVisit } from '../data/agenda-api'
 import { confirmAction } from '../components/states'
@@ -68,6 +69,14 @@ export default function Agenda() {
   const allReps = can('calendar.allReps')
   const reps = allReps ? agendaReps().filter((r) => r.company === 'all' || inScope(scope, r.company)) : agendaReps().filter((r) => r.id === user?.repId)
   const visibleRepIds = reps.filter((r) => !filters.rep || r.id === filters.rep).map((r) => r.id)
+  // QA #76: the appointment form offers the company's active reps only (people seen on records are not reps the
+  // server accepts). « Toutes les compagnies »: the reps of the companies shown.
+  const formReps = API_MODE
+    ? (() => {
+        const ids = new Set((scope === 'all' ? COMPANIES.map((c) => c.id) : [scope]).flatMap((c) => repsOf(c as CompanyId).map((r) => r.id)))
+        return reps.filter((r) => ids.has(r.id))
+      })()
+    : reps
   const q = normalize(query.trim())
   // Estimates: appointments of the shown reps, by type and search; absences / busy blocks only when not narrowing.
   const evts = calendarEvents(visibleRepIds).filter((e) => {
@@ -450,7 +459,12 @@ export default function Agenda() {
           open
           prefill={form.prefill}
           editing={form.editing}
-          reps={reps}
+          reps={(() => {
+            const list = formReps.length || !API_MODE ? formReps : reps
+            // Editing an appointment of a rep no longer offered (inactive): keep them so the field isn't blank.
+            const own = form.editing && !list.some((r) => r.id === form.editing!.repId) ? agendaReps().find((r) => r.id === form.editing!.repId) : undefined
+            return own ? [own, ...list] : list
+          })()}
           onClose={() => setForm(null)}
           onSaved={(a) => {
             if (view === 'mois') setView('semaine')

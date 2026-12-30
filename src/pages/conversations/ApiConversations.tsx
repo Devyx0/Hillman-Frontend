@@ -148,10 +148,13 @@ export default function ApiConversations() {
   }, [owner, rows])
   const ownersById = useMemo(() => new Map(rows.map((r) => [r.id, ownersOf(r)])), [rows, version, ownersRead]) // eslint-disable-line react-hooks/exhaustive-deps
   // The reps of the companies in scope (and anyone already seen as an owner).
+  // QA #86: someone who sees only their own conversations is offered only the owners of those (other reps showed
+  // an empty list); managers get every rep of the companies shown.
+  const seesAllConv = access.seesAll.conversations
   const ownerOptions = useMemo(() => {
-    const ids = new Set([...scopeReps(scope).map((r) => r.id), ...[...ownersById.values()].flat()])
+    const ids = new Set([...(seesAllConv ? scopeReps(scope).map((r) => r.id) : []), ...[...ownersById.values()].flat()])
     return [...ids].map((id) => ({ id, name: repById(id)?.name ?? '—' })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [ownersById, scope])
+  }, [ownersById, scope, seesAllConv])
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     const digits = q.replace(/\D/g, '')
